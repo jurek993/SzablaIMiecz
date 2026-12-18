@@ -59,7 +59,11 @@ export function scoreRow(
     );
   });
   const cardsSum = cards.reduce(
-    (sum, instance) => sum + scoreCard(instance, options),
+    (sum, instance) => {
+      const strength = scoreCard(instance, options);
+      if (strength === 0 || getDefinition(instance).hero) return sum + strength;
+      return sum + Math.max(1, strength - (side.rowDebuff[row] || 0));
+    },
     0,
   );
   const moraleLevel = Math.max(
@@ -100,13 +104,15 @@ export function scoreBattleCard(
     state.sides[playerId].horn[row] && state.sides[playerId].morale[row] > -2
       ? 2
       : 0;
+  const rowDebuff = state.sides[playerId].rowDebuff[row];
 
   return Math.max(
     1,
     baseStrength +
       instance.bonus +
       (instance.terrainPenalty || 0) -
-      instance.damage +
+      instance.damage -
+      rowDebuff +
       hornBonus,
   );
 }

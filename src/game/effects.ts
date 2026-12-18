@@ -379,6 +379,43 @@ const liberumVetoEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const typhusEffect: CardEffectHandler = (context) => {
+  const { state, actor, row } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const consumed = consumeCard(context, state, []);
+  let nextState = consumed.state;
+  const events = [...consumed.events];
+
+  for (const target of [actor, opponent]) {
+    const side = nextState.sides[target];
+    const rowDebuff = side.rowDebuff[row] + 1;
+    nextState = {
+      ...nextState,
+      sides: {
+        ...nextState.sides,
+        [target]: {
+          ...side,
+          rowDebuff: { ...side.rowDebuff, [row]: rowDebuff },
+        },
+      },
+    };
+    events.push({
+      type: 'row-debuff-changed',
+      actor,
+      target,
+      row,
+      delta: 1,
+      rowDebuff,
+    });
+
+    const moraleResult = context.adjustMorale(nextState, target, row, -1);
+    nextState = moraleResult.state;
+    events.push(...moraleResult.events);
+  }
+
+  return { state: nextState, events };
+};
+
 const scorchEffect: CardEffectHandler = (context) => {
   const targets = (['player', 'ai'] as const).flatMap((playerId) =>
     (['close', 'ranged', 'siege'] as const).flatMap((row) =>
@@ -456,6 +493,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['sp_barb_ambush', barbarianAmbushEffect],
   ['sp_gemuse_kebab', kebabEffect],
   ['sp_liberum_veto', liberumVetoEffect],
+  ['hist_tyfus', typhusEffect],
 ]);
 
 export function resolveCardEffect(

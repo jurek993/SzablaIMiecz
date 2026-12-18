@@ -23,6 +23,7 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     activeOrder: null,
     orderTriggered: false,
     morale: { close: 0, ranged: 0, siege: 0 },
+    rowDebuff: { close: 0, ranged: 0, siege: 0 },
     deck: [],
     hand: [],
     grave: [],

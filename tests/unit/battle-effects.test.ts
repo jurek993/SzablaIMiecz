@@ -738,4 +738,85 @@ describe('registered weather card effects', () => {
       morale: 1,
     });
   });
+
+  it('applies Typhus row strength and morale penalties symmetrically', () => {
+    const typhus = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_tyfus',
+    );
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && !card.hero && !card.special && !card.traitor,
+    );
+    const closeUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!typhus || !rangedUnit || !closeUnit) {
+      throw new Error('Expected Typhus and unit definitions for both rows');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'typhus', definitionId: typhus.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'player-close', definitionId: closeUnit.id, damage: 0, bonus: 0 },
+            ],
+            ranged: [
+              { uid: 'player-ranged', definitionId: rangedUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              { uid: 'ai-ranged', definitionId: rangedUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'typhus',
+      row: 'ranged',
+    });
+
+    expect(result.state.sides.player.rowDebuff).toEqual({
+      close: 0,
+      ranged: 1,
+      siege: 0,
+    });
+    expect(result.state.sides.ai.rowDebuff).toEqual({
+      close: 0,
+      ranged: 1,
+      siege: 0,
+    });
+    expect(result.state.sides.player.morale.ranged).toBe(-1);
+    expect(result.state.sides.ai.morale.ranged).toBe(-1);
+    expect(scoreBattleRow(result.state, 'player', 'ranged').cardsSum).toBe(
+      Math.max(1, rangedUnit.str - 1),
+    );
+    expect(scoreBattleRow(result.state, 'player', 'close').cardsSum).toBe(
+      closeUnit.str,
+    );
+  });
 });

@@ -36,6 +36,7 @@ export interface BattleSideState {
   activeOrder: BattleOrder | null;
   orderTriggered: boolean;
   morale: Record<BattleRow, number>;
+  rowDebuff: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
   grave: CardInstance[];
@@ -211,6 +212,14 @@ export type BattleEvent =
       row: BattleRow;
     }
   | {
+      type: 'row-debuff-changed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      delta: number;
+      rowDebuff: number;
+    }
+  | {
       type: 'card-returned';
       actor: PlayerId;
       cardUid: string;
@@ -337,6 +346,7 @@ function createSideState(
     activeOrder: null,
     orderTriggered: false,
     morale: { close: 0, ranged: 0, siege: 0 },
+    rowDebuff: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck),
     hand: copyInstances(hand),
     grave: [],
@@ -409,6 +419,7 @@ function prepareSideForNextRound(
       activeOrder: null,
       orderTriggered: false,
       morale: { close: 0, ranged: 0, siege: 0 },
+      rowDebuff: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
       grave: [...side.grave, ...discarded],
