@@ -1,0 +1,1269 @@
+{
+  "source": "legacy/game-reference.html",
+  "sourceSha256": "6daee1c51272b886597d1c4879bcf8b71a4a9fcf1096853f29019387127bc8d1",
+  "sourceBytes": 25632978,
+  "extractedAssetBytes": 18499086,
+  "extractedAssetCount": 140,
+  "assets": [
+    {
+      "sourceId": "logo_sim",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/logo_sim.webp",
+      "bytes": 39738,
+      "sha256": "26541a145cd62587c7453bb8153b36bc7c6d17373687939afe235c9f39effbf2"
+    },
+    {
+      "sourceId": "bg_cinematic_battle",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_cinematic_battle.webp",
+      "bytes": 69246,
+      "sha256": "6327c6959240807286acd6d2c8da4c7641bb45a0380a709349ae8592c2fd931a"
+    },
+    {
+      "sourceId": "bg_cinematic_table",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_cinematic_table.webp",
+      "bytes": 59136,
+      "sha256": "950fe81f519157a51ee9ee0348e9b54e7b36f299e8ee9b43e46f1cdd0bd3fb84"
+    },
+    {
+      "sourceId": "bg_table",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_table.webp",
+      "bytes": 46930,
+      "sha256": "21387a02b53264e2f2672cab79eafe713e0eb385c91e7b71292bc6168719143f"
+    },
+    {
+      "sourceId": "pl_jan_iii_sobieski",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_jan_iii_sobieski.webp",
+      "bytes": 14898,
+      "sha256": "5d76cd8562d9c8054e17266f8bdf0f2d6c1009bff8abfdda818457854965a164"
+    },
+    {
+      "sourceId": "pl_husaria",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_husaria.webp",
+      "bytes": 13510,
+      "sha256": "8539bb414b3bb430ed20d234cf78783b6beed1854ccb0b1dcef1e93e8757be35"
+    },
+    {
+      "sourceId": "pl_szlachcic",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_szlachcic.webp",
+      "bytes": 12388,
+      "sha256": "7071b2f19ecc94dfde790b4191ff339a4e3da9683836e647c2e9ca0cc67bec4a"
+    },
+    {
+      "sourceId": "pl_rycerz_ziemi",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_rycerz_ziemi.webp",
+      "bytes": 13200,
+      "sha256": "6d218c462d81b8607f43b6c3f19216eb45819eb1f5431f8d9d9468be5efd1ed2"
+    },
+    {
+      "sourceId": "pl_krolowa_bona",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_krolowa_bona.webp",
+      "bytes": 13324,
+      "sha256": "b1212bd540d050b6e67ee5df80168e377870dfadc3a0f2b27516e44623ad0857"
+    },
+    {
+      "sourceId": "pl_kozak",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_kozak.webp",
+      "bytes": 12812,
+      "sha256": "b83b8ca07b2a25798cfe84d8c3588c2b949d5c2215a73c0825e204efeb653801"
+    },
+    {
+      "sourceId": "pl_armaty_rzeczypospolitej",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_armaty_rzeczypospolitej.webp",
+      "bytes": 12568,
+      "sha256": "99cfd59583b0bb0104dbad08431b2f7ff1d190a7ca497713b087f4d8347d77c6"
+    },
+    {
+      "sourceId": "pl_ksiadz",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_ksiadz.webp",
+      "bytes": 11792,
+      "sha256": "ebf9e87cb7a8112dc1b92a576b181d15b013112b1ad00010b74fd23242a663f5"
+    },
+    {
+      "sourceId": "pl_hetman",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_hetman.webp",
+      "bytes": 11914,
+      "sha256": "6206e311bb29dd2d5c3c55ad6ee3316d07a50d4389700e303b315d53d7ee39d6"
+    },
+    {
+      "sourceId": "pl_tatarzy",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_tatarzy.webp",
+      "bytes": 13194,
+      "sha256": "5fb9cabfbba8f9d06d48da62d7a024b26e9feb84a7144424240e4521829355b6"
+    },
+    {
+      "sourceId": "pl_janusz_radziwill",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_janusz_radziwill.webp",
+      "bytes": 8608,
+      "sha256": "9d6110e7c572a38aa019623406f4346a15dfad433120ec3e2f6aee795b1761c2"
+    },
+    {
+      "sourceId": "os_abaza_mehmed_pasza",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_abaza_mehmed_pasza.webp",
+      "bytes": 21272,
+      "sha256": "e86b00f200096e575ab610cd3aa65e2be3e4b95b28a6f40c1c2f92f6211548f1"
+    },
+    {
+      "sourceId": "fr_markiz_de_cinq_mars",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_markiz_de_cinq_mars.webp",
+      "bytes": 6704,
+      "sha256": "52ad52d991ccee69e43b25105ea6ce8225a0efee9aeb3d1648f04225906cb0ac"
+    },
+    {
+      "sourceId": "es_lope_de_aguirre",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_lope_de_aguirre.webp",
+      "bytes": 7992,
+      "sha256": "9c44cc533283cfebd8226e2c9cb7b8be2fcf0e77ab477b9b7c8efc0b039e999c"
+    },
+    {
+      "sourceId": "fr_ludwik_xiii",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_ludwik_xiii.webp",
+      "bytes": 6828,
+      "sha256": "f028a881267c411a503ee1410278d896e5c3df55e875243bc1bd9d7af119d66d"
+    },
+    {
+      "sourceId": "fr_dartagnan",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_dartagnan.webp",
+      "bytes": 7476,
+      "sha256": "79e44320c10fff5cdccc39efb3c97cccdfd16425a4b4fcd8c0977077d84020f4"
+    },
+    {
+      "sourceId": "fr_richelieu",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_richelieu.webp",
+      "bytes": 5306,
+      "sha256": "14e9022554569608913d58035e7d0cc1b085d260946a723a13a000ac007d3a03"
+    },
+    {
+      "sourceId": "fr_muszkieter_krolewski",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_muszkieter_krolewski.webp",
+      "bytes": 6970,
+      "sha256": "ff17e9c69697c671ca114284f435876b4d0d23a77631804af1224ba8ce0c8dc4"
+    },
+    {
+      "sourceId": "fr_dragon_gwardii",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_dragon_gwardii.webp",
+      "bytes": 7616,
+      "sha256": "f4aba41efa1959306757903cdd4f74ef4a3f9a65c877d7bd31a854c75a825eb3"
+    },
+    {
+      "sourceId": "fr_krolewska_kolubryna",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_krolewska_kolubryna.webp",
+      "bytes": 9550,
+      "sha256": "f0fecef2b0331651be4452b4072fd7c1331e03e451bc3c20910e4831dbc0268a"
+    },
+    {
+      "sourceId": "fr_dobosz_gwardii",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_dobosz_gwardii.webp",
+      "bytes": 6032,
+      "sha256": "7e0cda74ef1d1df4e65cacb656ccb988d9e2a001ddf4589643ef304bb9a7709b"
+    },
+    {
+      "sourceId": "fr_medyk_gwardii",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_medyk_gwardii.webp",
+      "bytes": 9398,
+      "sha256": "4a3344a02d4b246156c82a3f6e5fedf0bcbdfc96dca7b71ce9c3c6e25d634abb"
+    },
+    {
+      "sourceId": "fr_halabardnik_kardynala",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_halabardnik_kardynala.webp",
+      "bytes": 7684,
+      "sha256": "45ee6dc895fb74773ee357cf51352b5eff4b7afd01dd8c95aedd3871cba56415"
+    },
+    {
+      "sourceId": "fr_strzelec_gwardii",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_strzelec_gwardii.webp",
+      "bytes": 8706,
+      "sha256": "6bf1b887c3989cbc700c1f28c397c4e75c44f32efa2aeb29b33de58b3135e076"
+    },
+    {
+      "sourceId": "os_janczar",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_janczar.webp",
+      "bytes": 19160,
+      "sha256": "7fe1c03786fe907924e7335064b7189d9d4dccc66f3fd4fcd283e19087e7d7e6"
+    },
+    {
+      "sourceId": "os_spahis",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_spahis.webp",
+      "bytes": 20918,
+      "sha256": "38d6b3507b4f00607ede89c0deb5c6da3095d86110d810aad23696b0382df813"
+    },
+    {
+      "sourceId": "os_lucznik_osmanski",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_lucznik_osmanski.webp",
+      "bytes": 15186,
+      "sha256": "95a6768ae2a3815878431dfaf1e2054d5fc0f91aa2c0ab819a0a91e61bb6220c"
+    },
+    {
+      "sourceId": "os_artyleria_topczu",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_artyleria_topczu.webp",
+      "bytes": 18876,
+      "sha256": "d19576be51bfd5bb7690785a0414b6410c4c2dec11573e69559609b9f6cca1a8"
+    },
+    {
+      "sourceId": "os_pasza_gwardia",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_pasza_gwardia.webp",
+      "bytes": 18552,
+      "sha256": "bce48416040df963d07808997070352779fe06742869c68ac9c62a3cf5be55c2"
+    },
+    {
+      "sourceId": "os_sultan_murad_iv",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_sultan_murad_iv.webp",
+      "bytes": 23490,
+      "sha256": "2293f13e471043d6a88b62300868193bd0e96f5207dbb7841081db53d289dae0"
+    },
+    {
+      "sourceId": "os_szpieg_porty",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_szpieg_porty.webp",
+      "bytes": 24888,
+      "sha256": "30578c41d0f467836a57426a8302df51899acd49a85c57cbc278170245c36d9a"
+    },
+    {
+      "sourceId": "os_deli_jezdzcy",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_deli_jezdzcy.webp",
+      "bytes": 18032,
+      "sha256": "0b1928f793193611476d50aaa10b910cf4617264a256e4427a488883e118bcb7"
+    },
+    {
+      "sourceId": "os_medyk_hekim",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_medyk_hekim.webp",
+      "bytes": 25124,
+      "sha256": "f1bbb99348a649e1f81cbc00872195cf3235281bcdc9ccd415acd396141f2861"
+    },
+    {
+      "sourceId": "os_azab",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_azab.webp",
+      "bytes": 17254,
+      "sha256": "0c594acb41acda180993156379082a4369130f310337dde144450d86616bfe00"
+    },
+    {
+      "sourceId": "es_konkwistador",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_konkwistador.webp",
+      "bytes": 11624,
+      "sha256": "4538840ead02d3d38f40e794b3109b8b50f258222debedde7117425c252f7081"
+    },
+    {
+      "sourceId": "es_konny_konkwistador",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_konny_konkwistador.webp",
+      "bytes": 12628,
+      "sha256": "001d69b45239b38a8b1eebd092bc7405a928362f690da95b00f7e622c4bf0a9c"
+    },
+    {
+      "sourceId": "es_arkebuzer_tercio",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_arkebuzer_tercio.webp",
+      "bytes": 11224,
+      "sha256": "eae92818a6f9d46ecb80a1ff86ed86b82e229ba0981f6a2328d9c30aade26715"
+    },
+    {
+      "sourceId": "es_rodelero",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_rodelero.webp",
+      "bytes": 10786,
+      "sha256": "07ee7a47d42891f6d657650a1845594696e631a326760d334fa75eb12d6f2287"
+    },
+    {
+      "sourceId": "es_kapelan_misjonarz",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_kapelan_misjonarz.webp",
+      "bytes": 9168,
+      "sha256": "b4c72a566deb875be40a57dc1af7c3e15b0c222358da0aeb0056136652e974e7"
+    },
+    {
+      "sourceId": "es_filip_iv",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_filip_iv.webp",
+      "bytes": 9886,
+      "sha256": "7a786e4a5362aa1b37e344c9dacbf492a494c64d7fde0bcfcd7c3496d23fe34d"
+    },
+    {
+      "sourceId": "es_inkwizytor",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_inkwizytor.webp",
+      "bytes": 5508,
+      "sha256": "38686db49702e32469d33a7ea45c9a8d959197d3cca3cfc2d24f597da3ee7e45"
+    },
+    {
+      "sourceId": "es_pikinier_tercio",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_pikinier_tercio.webp",
+      "bytes": 10618,
+      "sha256": "1d5d301ba66e82c7c5814b599382b9fe63abee149e9b1d0cacecbf312bb2861c"
+    },
+    {
+      "sourceId": "es_galeon_dziala",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_galeon_dziala.webp",
+      "bytes": 14084,
+      "sha256": "2c5df54a3bca8e6b917bb2e1188c5e814b3cd56578ecff569a326b00367d8307"
+    },
+    {
+      "sourceId": "es_szermierz_destreza",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_szermierz_destreza.webp",
+      "bytes": 9598,
+      "sha256": "308b4f770282c3f44383f2d56eba26d9a2e9ce4196fb8d16da15347329051f73"
+    },
+    {
+      "sourceId": "sp_frost",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_frost.webp",
+      "bytes": 15384,
+      "sha256": "f767b9a1e79e39e9a46b997f86cc7f891adf41982b01764be6cf6cd61d5082e4"
+    },
+    {
+      "sourceId": "sp_fog",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_fog.webp",
+      "bytes": 5778,
+      "sha256": "0a8d9478c34c0233c29e51e82d47f889919a3d4d075343586376b0721473b9b8"
+    },
+    {
+      "sourceId": "sp_rain",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_rain.webp",
+      "bytes": 13050,
+      "sha256": "9d15cf1f87ce6d4b2fb46824e8bba0745e9059ff44039bdb160ca3a16b94fbcb"
+    },
+    {
+      "sourceId": "sp_clear",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_clear.webp",
+      "bytes": 10286,
+      "sha256": "3feb3b8e6674243dffb5ccb2331749f48786d123da4a05a5e4b565ccd3ae5e6b"
+    },
+    {
+      "sourceId": "sp_horn",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_horn.webp",
+      "bytes": 14694,
+      "sha256": "1d56d37672c97dd8f8346cf8e8c2eeefdf120a81762cac9a46829a7cb85d7401"
+    },
+    {
+      "sourceId": "sp_scorch",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_scorch.webp",
+      "bytes": 11938,
+      "sha256": "68e7018a82db7ceacab1eafd7c702d264259950975206ae4f363feac7a1021f3"
+    },
+    {
+      "sourceId": "sp_decoy",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/sp_decoy.webp",
+      "bytes": 14002,
+      "sha256": "d2f4216eae70053b745cb8726e691dbb7161eb5f109bf6ae9d3ec52ab211bf61"
+    },
+    {
+      "sourceId": "pl_liberum_veto",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/pl_liberum_veto.webp",
+      "bytes": 13954,
+      "sha256": "eb3c482d54dbafd3189756e072822734113eeb8f303baea3e2e4338dff39ccea"
+    },
+    {
+      "sourceId": "es_azteckie_zloto",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/es_azteckie_zloto.webp",
+      "bytes": 16560,
+      "sha256": "8a80eeadb5c4fceeb1b414b7dcc3ebfacfa6804ab743fb905b7b46c60ec89246"
+    },
+    {
+      "sourceId": "os_gemuse_kebab",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/os_gemuse_kebab.webp",
+      "bytes": 16910,
+      "sha256": "6e2906075f17f2b1706c49896db57d2c33e6236ab254e7c40bf673aed46abcfb"
+    },
+    {
+      "sourceId": "fr_biala_flaga",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/fr_biala_flaga.webp",
+      "bytes": 10090,
+      "sha256": "882ce5f2091b2bef6f5a823549efa3508ec109c15e5ddedffff97bff2ea4b94a"
+    },
+    {
+      "sourceId": "bg_board_poland",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_board_poland.webp",
+      "bytes": 65266,
+      "sha256": "5525ef00c92460e45a2eb3c327e688f77122e9b2ddb1ed36b82db3a175261835"
+    },
+    {
+      "sourceId": "bg_board_ottoman",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_board_ottoman.webp",
+      "bytes": 56124,
+      "sha256": "c00a07b0a93df96d78abba356ed19b460475a99cd37dbda043b91042bdf38e82"
+    },
+    {
+      "sourceId": "bg_board_france",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_board_france.webp",
+      "bytes": 44016,
+      "sha256": "72dbd44889280e58b86982256256784b387887560883a96468f7d075868bc83e"
+    },
+    {
+      "sourceId": "bg_board_spain",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_board_spain.webp",
+      "bytes": 73858,
+      "sha256": "828b23a67619fa52a9a74b54dfd105d08c3e28603cc9e67e3d704d1f3e3a9204"
+    },
+    {
+      "sourceId": "bg_menu_europe",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_menu_europe.webp",
+      "bytes": 12526,
+      "sha256": "09e75f9a7c2255eee2c1df534c1e1ca30361d2ba3974126464fc7fbbaf63ea5c"
+    },
+    {
+      "sourceId": "bg_camp_europe",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/bg_camp_europe.webp",
+      "bytes": 136986,
+      "sha256": "6179529fdada261d7bcfb2bd49c081616c461eb1ac548a850e1e0b420c3265f4"
+    },
+    {
+      "sourceId": "emblem_poland",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/emblem_poland.webp",
+      "bytes": 5338,
+      "sha256": "68c965d2ce92af2844cc3a1be3b323151b7ba873f78ec3d398bd4835e24bd3b6"
+    },
+    {
+      "sourceId": "emblem_france",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/emblem_france.webp",
+      "bytes": 5020,
+      "sha256": "78b59bce9b1c51521561c0d21e2a5df839641a30b46ba8a06faa65b6b8f7066d"
+    },
+    {
+      "sourceId": "emblem_spain",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/emblem_spain.webp",
+      "bytes": 5000,
+      "sha256": "bd3c0ed479de0f9c7cd4958ff15846882e7590447ec1d66022b2e53ee434f6a3"
+    },
+    {
+      "sourceId": "emblem_ottoman",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/emblem_ottoman.webp",
+      "bytes": 4862,
+      "sha256": "bb0a552693740bde9dda053b7a9aa2783227e2d36dc9720596be0429ae928e61"
+    },
+    {
+      "sourceId": "br_l1",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_l1.webp",
+      "bytes": 9616,
+      "sha256": "42c4bb4a54b688f13e299d4172cf0840fcfccd64c8d53f66e132c5c8df9e07e8"
+    },
+    {
+      "sourceId": "br_l2",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_l2.webp",
+      "bytes": 9262,
+      "sha256": "63b2553da95a1d9732f08a0c55eb663f355df6469789b448d7cf333a7bbff12f"
+    },
+    {
+      "sourceId": "br_l3",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_l3.webp",
+      "bytes": 8344,
+      "sha256": "22de21a41754ce0f05656cdf4a3b0e5f8e769efd6adb227fdcd84cbc4d7a4a76"
+    },
+    {
+      "sourceId": "br_l4",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_l4.webp",
+      "bytes": 8260,
+      "sha256": "dbcec994bc90f246bb92dc79010274771f2e04a4ec3f28311b7def98cdfb58b9"
+    },
+    {
+      "sourceId": "br_l5",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_l5.webp",
+      "bytes": 11648,
+      "sha256": "4f5292c519b358e85ec62687b8f0138762f9fa94d1cbdc8da53ba551c366d6f8"
+    },
+    {
+      "sourceId": "emblem_barbarian",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/emblem_barbarian.webp",
+      "bytes": 3972,
+      "sha256": "e74d5ac0425407d1a14e48d4516efdc10f1a58ead4ce2bc228757ae4ace0ec6b"
+    },
+    {
+      "sourceId": "br_watazka",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_watazka.webp",
+      "bytes": 11638,
+      "sha256": "916b40325bf0b80940ec5e2e6540ffe99ca488978a27b2e2bc14263a626b4ed6"
+    },
+    {
+      "sourceId": "br_rabus",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_rabus.webp",
+      "bytes": 11974,
+      "sha256": "33b28ec66e77a3d854fba09f9ebce29b1f76734a373a5d766f22989b0fabc706"
+    },
+    {
+      "sourceId": "br_najemnik",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_najemnik.webp",
+      "bytes": 10174,
+      "sha256": "eaeb1483dcb0a5ab491bd55b2f9ba571966a60f27fbaa36ebbbbeeda1a611003"
+    },
+    {
+      "sourceId": "br_strzelec",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_strzelec.webp",
+      "bytes": 11008,
+      "sha256": "fe0406a3a1c56643c1411395e097de0314f86ee98f302e596d176754ff281aea"
+    },
+    {
+      "sourceId": "br_hajduk",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_hajduk.webp",
+      "bytes": 12518,
+      "sha256": "a2caf1cef5730e3d5ce5136870792e94abe49eae17f6b184da5cc972a2c93390"
+    },
+    {
+      "sourceId": "br_znachor",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_znachor.webp",
+      "bytes": 12768,
+      "sha256": "6d19b12dcf34db736781e02f241158cad3083aaa57edf5ac7c1682093a880f2c"
+    },
+    {
+      "sourceId": "br_armata",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_armata.webp",
+      "bytes": 11520,
+      "sha256": "1088a0bcaf2383c1063d37fcfe43180633ba92a67cb75f8451adcb7e3e227c57"
+    },
+    {
+      "sourceId": "br_podpalacz",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_podpalacz.webp",
+      "bytes": 10176,
+      "sha256": "4638f9baf3da062843fdc8d7d302bb23ab564b056dfd734ac8aa4488f97b2cbb"
+    },
+    {
+      "sourceId": "br_saper",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_saper.webp",
+      "bytes": 10450,
+      "sha256": "7cfe91918c9a829a0d20c9417ff4bc5720b1d054e5517170938604d01863f99b"
+    },
+    {
+      "sourceId": "br_szpicel",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_szpicel.webp",
+      "bytes": 7764,
+      "sha256": "0d8892458b6f121d8558b006f52b42ca31855da8e8aa445cf30fd372b378792a"
+    },
+    {
+      "sourceId": "br_zasadzka",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/br_zasadzka.webp",
+      "bytes": 9648,
+      "sha256": "546d1113cc6e2f6529fabee145f08be47c5997f33353ad901afbe5d893c3885b"
+    },
+    {
+      "sourceId": "hist_pl_lisowczycy",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_pl_lisowczycy.webp",
+      "bytes": 12766,
+      "sha256": "247feccac1248ba78f07d01d1b7184b338ec2bfd080d2c895539f666e663f90f"
+    },
+    {
+      "sourceId": "hist_pl_wybraniecka",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_pl_wybraniecka.webp",
+      "bytes": 13848,
+      "sha256": "368f543676e980a67dc90aed81551efe06b9bea11f3f78f2311b3e9b19b31647"
+    },
+    {
+      "sourceId": "hist_pl_tabor",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_pl_tabor.webp",
+      "bytes": 16262,
+      "sha256": "0561fb28faa6cb176b431de570c0e9eafa773edbef42c2354464f93eee3f7499"
+    },
+    {
+      "sourceId": "hist_pl_kordecki",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_pl_kordecki.webp",
+      "bytes": 12982,
+      "sha256": "8b95f58c313e8a7808bcca3cb5d6f031ec3d3f608c78130ead0d61615dd67640"
+    },
+    {
+      "sourceId": "hist_pl_pasek",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_pl_pasek.webp",
+      "bytes": 9256,
+      "sha256": "a6ff611412905779a2d64004c41353396864c057a48628a396015eb28dea2c41"
+    },
+    {
+      "sourceId": "hist_fr_conde",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_fr_conde.webp",
+      "bytes": 6716,
+      "sha256": "3ae6bc5d398d39d0816e066d2c2d7c0adaa3746d41e2d1dab5ae8d38d3a1c70d"
+    },
+    {
+      "sourceId": "hist_fr_gwardia_szw",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_fr_gwardia_szw.webp",
+      "bytes": 10296,
+      "sha256": "5e58b77c4e97b90fb5cb5efab92358dd532f7ef1cea8115346f0abbeb51eaaec"
+    },
+    {
+      "sourceId": "hist_fr_cabinet_noir",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_fr_cabinet_noir.webp",
+      "bytes": 7208,
+      "sha256": "240111290e7c50156af3c2f794a02cceb70d0d4dba782710e7bb26e38076d1e0"
+    },
+    {
+      "sourceId": "hist_fr_vauban",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_fr_vauban.webp",
+      "bytes": 9276,
+      "sha256": "44a6e36eaeef8353aaf002d5ceb12578ec308b659a19f717eac9d6af43f03898"
+    },
+    {
+      "sourceId": "hist_fr_dragoni",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_fr_dragoni.webp",
+      "bytes": 9526,
+      "sha256": "f9f672a660f00658bb02d2c92b3d7759448941fb3c54ce234b65cbb9694921b7"
+    },
+    {
+      "sourceId": "hist_es_tercio_flandes",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_es_tercio_flandes.webp",
+      "bytes": 13740,
+      "sha256": "1de7521c60cf529cd7a04af7a0babddd6172014e6596c6f6d29fcbeb89b5c85b"
+    },
+    {
+      "sourceId": "hist_es_herreruelos",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_es_herreruelos.webp",
+      "bytes": 11156,
+      "sha256": "f10dc7a8c18481780ef41e9216bea2cc3f9985e058bda4ef5b3cd0f1e481f078"
+    },
+    {
+      "sourceId": "hist_es_galeon",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_es_galeon.webp",
+      "bytes": 11176,
+      "sha256": "8bb38bc53420c4b0d41ed30455443e3694a202373c0ab2917928f2d41e80f555"
+    },
+    {
+      "sourceId": "hist_es_alba",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_es_alba.webp",
+      "bytes": 7272,
+      "sha256": "b0b2f7f71fbc7de132c00633838a16a89b251d6beb5a12e344251fa639fdd745"
+    },
+    {
+      "sourceId": "hist_es_potosi",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_es_potosi.webp",
+      "bytes": 11610,
+      "sha256": "a6e9abe145cbd1c0730181a42f8b03562d1a5520b4214ba73145dd17d0f72189"
+    },
+    {
+      "sourceId": "hist_os_sipahowie",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_os_sipahowie.webp",
+      "bytes": 16796,
+      "sha256": "3d85114a6412986236a5cc31bdb6fdb2cc840ff6e7889e4fa718e7e0e1f7fb5d"
+    },
+    {
+      "sourceId": "hist_os_akinci",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_os_akinci.webp",
+      "bytes": 20730,
+      "sha256": "9d6f5f4bdf57f0d4314a13365fb429de0e2cce828ac480226c41cae6ea9b83ed"
+    },
+    {
+      "sourceId": "hist_os_deliler",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_os_deliler.webp",
+      "bytes": 18884,
+      "sha256": "bd72c600920a100b7c1a40171d66222034354533e01e23432da56bddd5aa1c6a"
+    },
+    {
+      "sourceId": "hist_os_humbaraci",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_os_humbaraci.webp",
+      "bytes": 18944,
+      "sha256": "9fafb20f2475be11bb556c0b4a7560a5564474fc5b9c01d7f338e51e66970a33"
+    },
+    {
+      "sourceId": "hist_os_kociol",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_os_kociol.webp",
+      "bytes": 21256,
+      "sha256": "a1a0b9e83e919075a5ee7800d1e5ec8a3847b3260357afccdfd4ad8b1c907a20"
+    },
+    {
+      "sourceId": "hist_nt_dziala_szw",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_dziala_szw.webp",
+      "bytes": 9076,
+      "sha256": "5275451994353b6312c942b1fbed613ec685c4b98df8fea4323122bf760a66b3"
+    },
+    {
+      "sourceId": "hist_nt_kontrmarsz",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_kontrmarsz.webp",
+      "bytes": 9408,
+      "sha256": "1704e27913ade5915716a008526ac5cd91f634cfd3f3cfc1596afb661115731c"
+    },
+    {
+      "sourceId": "hist_nt_kozacy_zap",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_kozacy_zap.webp",
+      "bytes": 11554,
+      "sha256": "a73d44940f45b8fc27c41a9b09b0d99c07d44215fe6b62e243b199bb5614b269"
+    },
+    {
+      "sourceId": "hist_nt_tatarzy_kr",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_tatarzy_kr.webp",
+      "bytes": 12650,
+      "sha256": "1193070f3f1b27573b75d9cf84cadd3eab5f270a32eafbb29b82e55d9d3a1332"
+    },
+    {
+      "sourceId": "hist_nt_markietanka",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_markietanka.webp",
+      "bytes": 10960,
+      "sha256": "468f324a2fb9b492dc2aad086a156c2ce76a0360cdb1651e54cf99db44977b34"
+    },
+    {
+      "sourceId": "hist_nt_tyfus",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_tyfus.webp",
+      "bytes": 7936,
+      "sha256": "603f6a7df32d7479798b613c2b7a704da0343aaf1ca692d082e840afe4eb6fc0"
+    },
+    {
+      "sourceId": "hist_nt_chirurg",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_chirurg.webp",
+      "bytes": 11692,
+      "sha256": "9963036f29723206f072571e3dce1eb1314aec1fc0e5ca6a430f859d19521665"
+    },
+    {
+      "sourceId": "hist_nt_dzik",
+      "sourceObject": "ASSETS",
+      "category": "graphics",
+      "mime": "image/webp",
+      "file": "assets/graphics/hist_nt_dzik.webp",
+      "bytes": 14068,
+      "sha256": "7cbc8339a66ddb2d6418c3ea7f8a6988c691dcb5a457ffde9e8ef1541f0abf60"
+    },
+    {
+      "sourceId": "poland",
+      "sourceObject": "AUDIO_ASSETS",
+      "category": "audio",
+      "mime": "audio/mpeg",
+      "file": "assets/audio/music/poland.mp3",
+      "bytes": 3819355,
+      "sha256": "7967529936cd1770591fbb77f8d74d872e01fb6a4709efbdbdae5146fd7b07e7"
+    },
+    {
+      "sourceId": "france",
+      "sourceObject": "AUDIO_ASSETS",
+      "category": "audio",
+      "mime": "audio/mp4",
+      "file": "assets/audio/music/france.m4a",
+      "bytes": 2626060,
+      "sha256": "6175c79ac3b36fa3c24035add810fce0674f095af037e8be861838fc6fa4881e"
+    },
+    {
+      "sourceId": "spain",
+      "sourceObject": "AUDIO_ASSETS",
+      "category": "audio",
+      "mime": "audio/mpeg",
+      "file": "assets/audio/music/spain.mp3",
+      "bytes": 4197120,
+      "sha256": "d7da49b48200c223f9d3474b40e28b27382a971147aeca670d98739701885f86"
+    },
+    {
+      "sourceId": "ottoman",
+      "sourceObject": "AUDIO_ASSETS",
+      "category": "audio",
+      "mime": "audio/mpeg",
+      "file": "assets/audio/music/ottoman.mp3",
+      "bytes": 5680128,
+      "sha256": "3eb0317fccb060abe80c836f9a8da682d3062d98f82d91daff3ccf58174769fb"
+    },
+    {
+      "sourceId": "cavalry",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/cavalry.wav",
+      "bytes": 18910,
+      "sha256": "86a8ea6cbe1c793d5e8dd7991d1e7f161b1c727d377ed35848adf6b0a781783e"
+    },
+    {
+      "sourceId": "saber",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/saber.wav",
+      "bytes": 17152,
+      "sha256": "3884fbb4ac67bb8e11faa14c7e630ee0a33a79d602daad5f1c2258c4c7c0a900"
+    },
+    {
+      "sourceId": "musket",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/musket.wav",
+      "bytes": 14940,
+      "sha256": "3e39d69d2bd2578872e07c8bebccffd1a1713323e8598b3fe57f41e92288a198"
+    },
+    {
+      "sourceId": "cannon",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/cannon.wav",
+      "bytes": 23826,
+      "sha256": "79e70926fe9402f54494b6da5635fdf53badd65da55e6c34cf7f72639d3f7ac1"
+    },
+    {
+      "sourceId": "bow",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/bow.wav",
+      "bytes": 14588,
+      "sha256": "9d19ee00702241c6a996e56d304e7bed57e000b663974f564aaf617f4c9e2f5d"
+    },
+    {
+      "sourceId": "medic",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/medic.wav",
+      "bytes": 23796,
+      "sha256": "fe4f95e4a32ba9b9252ed6ef5987d448a6e0d8cbf7f3a9309be5b9f21798a878"
+    },
+    {
+      "sourceId": "spy",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/spy.wav",
+      "bytes": 17826,
+      "sha256": "788d7d06fbcc821adad104dbc46cd99b77fcf783bbd085adfdb5c72cf70cdf98"
+    },
+    {
+      "sourceId": "hero",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/hero.wav",
+      "bytes": 24044,
+      "sha256": "dda2e33b11e775887dddcf02de3bfc05b8ca7f1dd454247ce87921a77884d7dd"
+    },
+    {
+      "sourceId": "morale",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/morale.wav",
+      "bytes": 21164,
+      "sha256": "fa00bdd5f532d0c65349831ed470da8864b37744b2c53ce1a16de531615fec27"
+    },
+    {
+      "sourceId": "bond",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/bond.wav",
+      "bytes": 20826,
+      "sha256": "490ac68915cd26bbe55474bc29ae1500d7fb84e04a903c6a92b14989b1b71381"
+    },
+    {
+      "sourceId": "traitor",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/traitor.wav",
+      "bytes": 23916,
+      "sha256": "d97f088808c1890ddb13c1b5830ead094eea624ed3ee8bca2aa8123820c50056"
+    },
+    {
+      "sourceId": "coins",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/coins.wav",
+      "bytes": 23220,
+      "sha256": "7387e11ea9870617bda9315044436fd36b858a4102fbac4e214cb35a43399f37"
+    },
+    {
+      "sourceId": "goblets",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/goblets.wav",
+      "bytes": 21306,
+      "sha256": "7209c337c509ff3c0a5b9530a014798943cad5adbd179d8049dc9a7517ff1076"
+    },
+    {
+      "sourceId": "kebab",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/kebab.wav",
+      "bytes": 19316,
+      "sha256": "8a6134309fa2dd30c3e0dfc2b73ebf816e5a1b5dd04ed2356ff766413638d285"
+    },
+    {
+      "sourceId": "retreat",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/retreat.wav",
+      "bytes": 13582,
+      "sha256": "3733978f540adf86a4c957690b347db3587e8101e48e7000d47ab379d455ad88"
+    },
+    {
+      "sourceId": "card_swap",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/card_swap.wav",
+      "bytes": 6428,
+      "sha256": "cb1cc7ef0612ebbf2392224ca39b166b6df1284ecdf328f8d83483539cd6cb37"
+    },
+    {
+      "sourceId": "destroy",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/destroy.wav",
+      "bytes": 16468,
+      "sha256": "2b467c3b94825881cc232b510a6883dd662b17a30357107c4f65491e39cc8db6"
+    },
+    {
+      "sourceId": "sapper",
+      "sourceObject": "SFX_ASSETS",
+      "category": "audio",
+      "mime": "audio/wav",
+      "file": "assets/audio/sfx/sapper.wav",
+      "bytes": 13120,
+      "sha256": "70ded526eddbfabc60a21799b0723e415bee18161896adc534cf5fa42dcc318d"
+    },
+    {
+      "sourceId": "ASSET_MOTIF_POLAND",
+      "sourceObject": "CSS campaign motif",
+      "category": "graphics",
+      "mime": "image/svg+xml",
+      "file": "assets/graphics/campaign_motif_poland.svg",
+      "bytes": 290,
+      "sha256": "953031e7abf39c87338566e6133db530a6724327117638b971c54c7dd699c9cb"
+    },
+    {
+      "sourceId": "ASSET_MOTIF_FRANCE",
+      "sourceObject": "CSS campaign motif",
+      "category": "graphics",
+      "mime": "image/svg+xml",
+      "file": "assets/graphics/campaign_motif_france.svg",
+      "bytes": 331,
+      "sha256": "d151f8abae56bf3d0e3e7c361381a78ea808df0234e4dfc6987d2a1f9a6a64ea"
+    },
+    {
+      "sourceId": "ASSET_MOTIF_SPAIN",
+      "sourceObject": "CSS campaign motif",
+      "category": "graphics",
+      "mime": "image/svg+xml",
+      "file": "assets/graphics/campaign_motif_spain.svg",
+      "bytes": 263,
+      "sha256": "55931e544533eb06c0e7bbccaa5fe3eee768f5cb71ff938e8196f8e780f986ae"
+    },
+    {
+      "sourceId": "ASSET_MOTIF_OTTOMAN",
+      "sourceObject": "CSS campaign motif",
+      "category": "graphics",
+      "mime": "image/svg+xml",
+      "file": "assets/graphics/campaign_motif_ottoman.svg",
+      "bytes": 289,
+      "sha256": "4e920180b0a5359cf7555a9be58325f972f17cdb6872a4b0d0949b3ae891d41e"
+    }
+  ]
+}

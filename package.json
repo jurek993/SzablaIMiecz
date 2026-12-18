@@ -9,6 +9,7 @@
     "test": "vitest run --passWithNoTests",
     "test:sim": "vitest run --passWithNoTests tests/sim",
     "test:e2e": "playwright test",
+    "assets:extract:v35": "node scripts/extract-v35-assets.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
