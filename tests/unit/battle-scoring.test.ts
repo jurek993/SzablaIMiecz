@@ -249,4 +249,55 @@ describe('battle scoring', () => {
       ),
     ).toBe(unit.str + 1);
   });
+
+  it('applies adjacent Tabor and Cauldron support to eligible units', () => {
+    const tabor = CARD_DEFINITIONS.find((card) => card.ability === 'hist_tabor');
+    const cauldron = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kociol',
+    );
+    const infantry = CARD_DEFINITIONS.find(
+      (card) =>
+        card.id !== cauldron?.id &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        (card.subTags?.includes('piechota') ||
+          card.subTags?.includes('janczarzy')),
+    );
+    const cavalry = CARD_DEFINITIONS.find(
+      (card) =>
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.subTags?.includes('piechota') &&
+        !card.subTags?.includes('janczarzy'),
+    );
+    if (!tabor || !cauldron || !infantry || !cavalry) {
+      throw new Error('Expected Tabor, Cauldron, infantry, and cavalry definitions');
+    }
+
+    const taborTarget = instance(infantry.id, 'tabor-target');
+    const taborState = battleState('plain', {
+      ranged: [taborTarget, instance(tabor.id, 'tabor')],
+    });
+    expect(
+      scoreBattleCard(taborState, 'player', 'ranged', taborTarget),
+    ).toBe(infantry.str + 1);
+
+    const infantryTarget = instance(infantry.id, 'infantry-target');
+    const cauldronState = battleState('plain', {
+      ranged: [infantryTarget, instance(cauldron.id, 'cauldron')],
+    });
+    expect(
+      scoreBattleCard(cauldronState, 'player', 'ranged', infantryTarget),
+    ).toBe(infantry.str + 1);
+
+    const cavalryTarget = instance(cavalry.id, 'cavalry-target');
+    const cavalryState = battleState('plain', {
+      ranged: [cavalryTarget, instance(cauldron.id, 'cauldron')],
+    });
+    expect(
+      scoreBattleCard(cavalryState, 'player', 'ranged', cavalryTarget),
+    ).toBe(cavalry.str);
+  });
 });

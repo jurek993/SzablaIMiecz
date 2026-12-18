@@ -44,7 +44,36 @@ interface BattleScoringEffectContext {
 
 type BattleScoringEffect = (context: BattleScoringEffectContext) => number;
 
+function isAdjacentScoringSource({
+  state,
+  playerId,
+  row,
+  instance,
+  sourcePlayerId,
+  sourceRow,
+  source,
+}: BattleScoringEffectContext): boolean {
+  if (sourcePlayerId !== playerId || sourceRow !== row) return false;
+  const cards = state.sides[playerId].board[row];
+  const targetIndex = cards.findIndex((card) => card.uid === instance.uid);
+  const sourceIndex = cards.findIndex((card) => card.uid === source.uid);
+  return targetIndex >= 0 && Math.abs(targetIndex - sourceIndex) === 1;
+}
+
 const battleScoringEffects = new Map<string, BattleScoringEffect>([
+  [
+    'hist_tabor',
+    (context) => (isAdjacentScoringSource(context) ? 1 : 0),
+  ],
+  [
+    'hist_kociol',
+    (context) =>
+      isAdjacentScoringSource(context) &&
+      (getDefinition(context.instance).subTags?.includes('piechota') ||
+        getDefinition(context.instance).subTags?.includes('janczarzy'))
+        ? 1
+        : 0,
+  ],
   [
     'hist_wybraniecka',
     ({ state, playerId, instance, sourcePlayerId, source }) => {
