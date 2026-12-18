@@ -36,6 +36,19 @@ type CardEffectHandler = (
   context: CardEffectContext,
 ) => BattleActionResult;
 
+function moraleEffect(rows: readonly BattleRow[]): CardEffectHandler {
+  return ({ state, actor, adjustMorale }) => {
+    let nextState = state;
+    const events: BattleActionResult['events'] = [];
+    for (const row of rows) {
+      const result = adjustMorale(nextState, actor, row, 1);
+      nextState = result.state;
+      events.push(...result.events);
+    }
+    return { state: nextState, events };
+  };
+}
+
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -976,6 +989,8 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
   ['medic', medicEffect],
+  ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
+  ['hist_alba', moraleEffect(['ranged'])],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

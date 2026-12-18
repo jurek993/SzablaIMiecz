@@ -1405,4 +1405,44 @@ describe('registered weather card effects', () => {
       cardUid: 'strongest',
     });
   });
+
+  it('raises morale in the specified rows when playing Kordecki or Alba', () => {
+    const cases = [
+      {
+        ability: 'hist_kordecki',
+        rows: ['close', 'ranged', 'siege'] as const,
+      },
+      { ability: 'hist_alba', rows: ['ranged'] as const },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      const card = CARD_DEFINITIONS.find(
+        (definition) => definition.ability === testCase.ability,
+      );
+      if (!card) throw new Error(`Expected ${testCase.ability} definition`);
+
+      const initial = createBattleState({
+        seed: 912 + index,
+        terrainId: 'forest',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [{ uid: testCase.ability, definitionId: card.id, damage: 0, bonus: 0 }],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: testCase.ability,
+        row: 'ranged',
+      });
+
+      for (const row of ['close', 'ranged', 'siege'] as const) {
+        expect(result.state.sides.player.morale[row]).toBe(
+          testCase.rows.some((targetRow) => targetRow === row) ? 1 : 0,
+        );
+      }
+    }
+  });
 });
