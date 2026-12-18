@@ -40,6 +40,14 @@ const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
 
+function getCardDefinition(instance: CardInstance): CardDefinition {
+  const definition = cardDefinitions.get(instance.definitionId);
+  if (!definition) {
+    throw new RangeError(`Unknown card definition: ${instance.definitionId}`);
+  }
+  return definition;
+}
+
 function consumeCard(
   { actor, card, definition, row }: CardEffectContext,
   nextState: BattleState,
@@ -708,6 +716,50 @@ const spyEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const medicEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const side = state.sides[actor];
+  const revivable = side.grave
+    .filter((instance) => {
+      const definition = cardDefinitions.get(instance.definitionId);
+      return (
+        definition &&
+        !definition.hero &&
+        !definition.special &&
+        !definition.traitor &&
+        definition.ability !== 'spy'
+      );
+    })
+    .sort(
+      (left, right) =>
+        getCardDefinition(right).str - getCardDefinition(left).str,
+    )[0];
+  if (!revivable) return { state, events: [] };
+
+  const definition = cardDefinitions.get(revivable.definitionId);
+  if (!definition) {
+    throw new RangeError(`Unknown card definition: ${revivable.definitionId}`);
+  }
+  const row = getBattleRow(definition.row, 'close');
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          grave: side.grave.filter((card) => card.uid !== revivable.uid),
+          board: {
+            ...side.board,
+            [row]: [...side.board[row], { ...revivable }],
+          },
+        },
+      },
+    },
+    events: [{ type: 'unit-revived', actor, row, cardUid: revivable.uid }],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -943,6 +995,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_tyfus', typhusEffect],
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
+  ['medic', medicEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

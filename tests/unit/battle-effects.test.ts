@@ -1264,4 +1264,79 @@ describe('registered weather card effects', () => {
       cardUid: 'siege-target',
     });
   });
+
+  it('revives the strongest eligible unit from the grave when playing a medic', () => {
+    const medic = CARD_DEFINITIONS.find((card) => card.ability === 'medic');
+    const eligible = CARD_DEFINITIONS.filter(
+      (card) =>
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        card.ability !== 'spy',
+    ).sort((left, right) => right.str - left.str);
+    const strongest = eligible[0];
+    const weaker = eligible.find((card) => card.str < strongest?.str);
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    const spy = CARD_DEFINITIONS.find((card) => card.ability === 'spy');
+    if (!medic || !strongest || !weaker || !hero || !spy) {
+      throw new Error('Expected medic, eligible units, hero, and spy definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'medic', definitionId: medic.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          grave: [
+            { uid: 'weaker', definitionId: weaker.id, damage: 0, bonus: 0 },
+            { uid: 'spy', definitionId: spy.id, damage: 0, bonus: 0 },
+            { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            { uid: 'strongest', definitionId: strongest.id, damage: 0, bonus: 0 },
+          ],
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'medic',
+      row: 'ranged',
+    });
+    const revivedRow =
+      strongest.row === 'ranged'
+        ? 'ranged'
+        : strongest.row === 'siege'
+          ? 'siege'
+          : 'close';
+
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'weaker',
+      'spy',
+      'hero',
+    ]);
+    expect(result.state.sides.player.board[revivedRow]).toContainEqual({
+      uid: 'strongest',
+      definitionId: strongest.id,
+      damage: 0,
+      bonus: 0,
+    });
+    expect(result.events).toContainEqual({
+      type: 'unit-revived',
+      actor: 'player',
+      row: revivedRow,
+      cardUid: 'strongest',
+    });
+  });
 });

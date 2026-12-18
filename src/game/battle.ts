@@ -257,6 +257,12 @@ export type BattleEvent =
       row: BattleRow;
       cardUid: string;
     }
+  | {
+      type: 'unit-revived';
+      actor: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -1215,15 +1221,44 @@ export function applyBattleAction(
     };
     const remainsActive = state.sides[opponent].passed;
     const resultState = salwaDamageResult?.state ?? state;
+    const stateBeforeNextTurn: BattleState = {
+      ...resultState,
+      phase: turnPhase(action.actor),
+      activePlayer: action.actor,
+      sides: {
+        ...resultState.sides,
+        [action.actor]: actorStateAfterPlay,
+      },
+    };
+    const effectResult = resolveCardEffect(definition.ability, {
+      state: stateBeforeNextTurn,
+      actor: action.actor,
+      card: playedInstance,
+      definition,
+      row: action.row,
+      dealDamage: (currentState, target, row, cardUid, amount) =>
+        applyBattleAction(currentState, {
+          type: 'DEAL_DAMAGE',
+          actor: action.actor,
+          target,
+          row,
+          cardUid,
+          amount,
+        }),
+      adjustMorale: (currentState, target, row, delta) =>
+        applyBattleAction(currentState, {
+          type: 'ADJUST_MORALE',
+          actor: action.actor,
+          target,
+          row,
+          delta,
+        }),
+    });
     return {
       state: {
-        ...resultState,
+        ...(effectResult?.state ?? stateBeforeNextTurn),
         phase: turnPhase(remainsActive ? action.actor : opponent),
         activePlayer: remainsActive ? action.actor : opponent,
-        sides: {
-          ...resultState.sides,
-          [action.actor]: actorStateAfterPlay,
-        },
       },
       events: [
         {
@@ -1241,6 +1276,7 @@ export function applyBattleAction(
           ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'salwa' as const }]
           : []),
         ...(salwaDamageResult?.events ?? []),
+        ...(effectResult?.events ?? []),
       ],
     };
   }
