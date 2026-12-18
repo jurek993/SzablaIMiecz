@@ -70,6 +70,9 @@ describe('battle round lifecycle', () => {
             firstSiegeDmgReduced: true,
             fireTokens: 2,
             powder: 3,
+            ordersUsed: { natarcie: true, salwa: false, manewr: false },
+            activeOrder: 'natarcie',
+            orderTriggered: true,
           },
           ai: {
             ...ended.state.sides.ai,
@@ -116,6 +119,9 @@ describe('battle round lifecycle', () => {
     expect(nextRound.state.sides.player.powder).toBe(3);
     expect(nextRound.state.sides.ai.fireTokens).toBe(0);
     expect(nextRound.state.sides.ai.powder).toBe(2);
+    expect(nextRound.state.sides.player.activeOrder).toBeNull();
+    expect(nextRound.state.sides.player.orderTriggered).toBe(false);
+    expect(nextRound.state.sides.player.ordersUsed.natarcie).toBe(true);
     expect(nextRound.events).toEqual([
       {
         type: 'round-started',

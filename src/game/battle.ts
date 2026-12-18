@@ -4,6 +4,7 @@ import { TERRAIN_DEFINITIONS } from '../content/terrains';
 
 export type PlayerId = 'player' | 'ai';
 export type BattleRow = 'close' | 'ranged' | 'siege';
+export type BattleOrder = 'natarcie' | 'salwa' | 'manewr';
 export type BattlePhase =
   | 'PLAYER_TURN'
   | 'AI_TURN'
@@ -29,6 +30,9 @@ export interface BattleSideState {
   vaubanShieldUsed: boolean;
   fireTokens: number;
   powder: number;
+  ordersUsed: Record<BattleOrder, boolean>;
+  activeOrder: BattleOrder | null;
+  orderTriggered: boolean;
   morale: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
@@ -70,6 +74,10 @@ export interface CreateBattleStateInput {
 export type BattleAction = {
   type: 'PASS';
   actor: PlayerId;
+} | {
+  type: 'CHOOSE_ORDER';
+  actor: PlayerId;
+  order: BattleOrder;
 } | {
   type: 'ADJUST_MORALE';
   actor: PlayerId;
@@ -152,6 +160,16 @@ export type BattleEvent =
       delta: number;
       powder: number;
     }
+  | {
+      type: 'order-selected';
+      actor: PlayerId;
+      order: BattleOrder;
+    }
+  | {
+      type: 'order-triggered';
+      actor: PlayerId;
+      order: BattleOrder;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -180,7 +198,10 @@ export type BattleActionErrorCode =
   | 'INVALID_FIRE_SPEND'
   | 'INVALID_POWDER_SOURCE'
   | 'INSUFFICIENT_POWDER'
-  | 'INVALID_POWDER_TARGET';
+  | 'INVALID_POWDER_TARGET'
+  | 'ORDER_ALREADY_USED'
+  | 'ORDER_ALREADY_SELECTED'
+  | 'ORDER_SELECTION_CLOSED';
 
 export class BattleActionError extends Error {
   constructor(
@@ -255,6 +276,9 @@ function createSideState(
     vaubanShieldUsed: false,
     fireTokens: 0,
     powder: startingPowder,
+    ordersUsed: { natarcie: false, salwa: false, manewr: false },
+    activeOrder: null,
+    orderTriggered: false,
     morale: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck),
     hand: copyInstances(hand),
@@ -324,6 +348,8 @@ function prepareSideForNextRound(
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
       fireTokens: 0,
+      activeOrder: null,
+      orderTriggered: false,
       morale: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
@@ -412,6 +438,43 @@ export function applyBattleAction(
       'ALREADY_PASSED',
       `${action.actor} has already passed this round`,
     );
+  }
+
+  if (action.type === 'CHOOSE_ORDER') {
+    if (actorState.ordersUsed[action.order]) {
+      throw new BattleActionError(
+        'ORDER_ALREADY_USED',
+        `${action.order} has already been used this battle`,
+      );
+    }
+    if (actorState.activeOrder !== null) {
+      throw new BattleActionError(
+        'ORDER_ALREADY_SELECTED',
+        `${actorState.activeOrder} is already active this round`,
+      );
+    }
+    if (Object.values(actorState.board).some((row) => row.length > 0)) {
+      throw new BattleActionError(
+        'ORDER_SELECTION_CLOSED',
+        'Orders must be selected before playing a card this round',
+      );
+    }
+
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.actor]: {
+            ...actorState,
+            ordersUsed: { ...actorState.ordersUsed, [action.order]: true },
+            activeOrder: action.order,
+            orderTriggered: false,
+          },
+        },
+      },
+      events: [{ type: 'order-selected', actor: action.actor, order: action.order }],
+    };
   }
 
   if (action.type === 'ADJUST_MORALE') {
@@ -775,6 +838,11 @@ export function applyBattleAction(
       );
     }
 
+    const triggersNatarcie =
+      actorState.activeOrder === 'natarcie' &&
+      !actorState.orderTriggered &&
+      action.row === 'close' &&
+      !definition.hero;
     const hand = [...actorState.hand];
     hand.splice(handIndex, 1);
     let fireTokens = actorState.fireTokens;
@@ -807,12 +875,16 @@ export function applyBattleAction(
     }
     const playedInstance = {
       ...instance,
-      bonus: instance.bonus + (spendFireBoost ? 2 : 0),
+      bonus:
+        instance.bonus +
+        (spendFireBoost ? 2 : 0) +
+        (triggersNatarcie ? 3 : 0),
     };
     const actorStateAfterPlay: BattleSideState = {
       ...actorState,
       hand,
       fireTokens,
+      orderTriggered: actorState.orderTriggered || triggersNatarcie,
       board: {
         ...actorState.board,
         [action.row]: [
@@ -841,6 +913,9 @@ export function applyBattleAction(
           row: action.row,
         },
         ...fireEvents,
+        ...(triggersNatarcie
+          ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'natarcie' as const }]
+          : []),
       ],
     };
   }
