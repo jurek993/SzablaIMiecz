@@ -325,4 +325,69 @@ describe('battle scoring', () => {
       scoreBattleCard(differentRowState, 'player', 'close', first),
     ).toBe(bond.str);
   });
+
+  it('applies officer aura and row synergy unless weather suppresses them', () => {
+    const officer = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'morale' && card.row === 'close',
+    );
+    const formation = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'row_synergy' && card.row === 'close',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.ability !== 'morale' &&
+        card.ability !== 'row_synergy' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!officer || !formation || !unit) {
+      throw new Error('Expected officer, formation, and close unit definitions');
+    }
+
+    const target = instance(unit.id, 'target');
+    const auraState = battleState('plain', {
+      close: [target, instance(officer.id, 'officer')],
+    });
+    expect(scoreBattleCard(auraState, 'player', 'close', target)).toBe(
+      unit.str + 1,
+    );
+    const frostedAura = {
+      ...auraState,
+      weather: { ...auraState.weather, frost: true },
+    };
+    expect(scoreBattleCard(frostedAura, 'player', 'close', target)).toBe(
+      unit.minWeatherStr || 1,
+    );
+
+    const formationCard = instance(formation.id, 'formation');
+    const formationState = battleState('plain', {
+      close: [
+        formationCard,
+        instance(unit.id, 'unit-one'),
+        instance(unit.id, 'unit-two'),
+      ],
+    });
+    expect(
+      scoreBattleCard(
+        formationState,
+        'player',
+        'close',
+        formationCard,
+      ),
+    ).toBe(formation.str + 2);
+    const frostedFormation = {
+      ...formationState,
+      weather: { ...formationState.weather, frost: true },
+    };
+    expect(
+      scoreBattleCard(
+        frostedFormation,
+        'player',
+        'close',
+        formationCard,
+      ),
+    ).toBe(formation.minWeatherStr || 1);
+  });
 });

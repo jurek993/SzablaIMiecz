@@ -45,6 +45,14 @@ interface BattleScoringEffectContext {
 
 type BattleScoringEffect = (context: BattleScoringEffectContext) => number;
 
+function isBattleRowWeathered(state: BattleState, row: BattleRow): boolean {
+  return (
+    (row === 'close' && state.weather.frost) ||
+    (row === 'ranged' && state.weather.fog) ||
+    (row === 'siege' && state.weather.rain)
+  );
+}
+
 function isAdjacentScoringSource({
   state,
   playerId,
@@ -62,6 +70,35 @@ function isAdjacentScoringSource({
 }
 
 const battleScoringEffects = new Map<string, BattleScoringEffect>([
+  [
+    'morale',
+    ({ state, playerId, row, instance, sourcePlayerId, sourceRow, source }) =>
+      sourcePlayerId === playerId &&
+      sourceRow === row &&
+      source.uid !== instance.uid &&
+      !isBattleRowWeathered(state, row)
+        ? 1
+        : 0,
+  ],
+  [
+    'row_synergy',
+    ({ state, playerId, row, instance, sourcePlayerId, sourceRow, source }) => {
+      if (
+        sourcePlayerId !== playerId ||
+        sourceRow !== row ||
+        source.uid !== instance.uid ||
+        isBattleRowWeathered(state, row)
+      ) {
+        return 0;
+      }
+      return Math.max(
+        0,
+        state.sides[playerId].board[row].filter(
+          (card) => card.uid !== instance.uid,
+        ).length,
+      );
+    },
+  ],
   [
     'bond',
     ({
@@ -289,10 +326,7 @@ export function scoreBattleCard(
   if (definition.ability === 'hist_dzik' && !options.includeDzik) return 0;
   if (definition.hero) return definition.str;
 
-  const weathered =
-    (row === 'close' && state.weather.frost) ||
-    (row === 'ranged' && state.weather.fog) ||
-    (row === 'siege' && state.weather.rain);
+  const weathered = isBattleRowWeathered(state, row);
   const baseStrength = weathered
     ? definition.minWeatherStr || 1
     : definition.str;
