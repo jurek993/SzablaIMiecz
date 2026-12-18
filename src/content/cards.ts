@@ -1,0 +1,57 @@
+import { z } from 'zod';
+import { CARD_DATA } from './cards.data';
+
+export const CardDefinitionSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    str: z.number().int(),
+    row: z.string().min(1),
+    ability: z.string(),
+    faction: z.string().min(1),
+    source: z.enum(['faction', 'special', 'historical']),
+    armTag: z.string().optional(),
+    bondKey: z.string().optional(),
+    canReserve: z.boolean().optional(),
+    desc: z.string().optional(),
+    effectIcon: z.string().optional(),
+    factionKey: z.string().optional(),
+    factionSpecial: z.boolean().optional(),
+    flavor: z.string().optional(),
+    givesPowder: z.boolean().optional(),
+    hero: z.boolean().optional(),
+    immovable: z.boolean().optional(),
+    lore: z.string().optional(),
+    minWeatherStr: z.number().finite().optional(),
+    poolGroup: z.string().optional(),
+    special: z.boolean().optional(),
+    subTags: z.array(z.string()).optional(),
+    traitor: z.boolean().optional(),
+    unique: z.boolean().optional(),
+    usesPowder: z.boolean().optional(),
+  })
+  .strict();
+
+export type CardDefinition = z.infer<typeof CardDefinitionSchema>;
+
+export const CardDefinitionsSchema = z
+  .array(CardDefinitionSchema)
+  .length(94)
+  .superRefine((cards, context) => {
+    const seenIds = new Set<string>();
+
+    cards.forEach((card, index) => {
+      if (seenIds.has(card.id)) {
+        context.addIssue({
+          code: 'custom',
+          path: [index, 'id'],
+          message: `Duplicate card id: ${card.id}`,
+        });
+      }
+
+      seenIds.add(card.id);
+    });
+  });
+
+export const CARD_DEFINITIONS: CardDefinition[] =
+  CardDefinitionsSchema.parse(CARD_DATA);
