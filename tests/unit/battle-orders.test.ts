@@ -236,4 +236,193 @@ describe('battle orders', () => {
     expect(result.state.sides.player.orderTriggered).toBe(true);
     expect(result.state.sides.ai.board.close[0].damage).toBe(2);
   });
+
+  it('lets Manewr move a mobile unit without consuming the play turn', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    );
+    if (!unit) throw new Error('Expected a mobile close-row unit');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const selected = applyBattleAction(state, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'manewr',
+    });
+    const withUnit = {
+      ...selected.state,
+      sides: {
+        ...selected.state.sides,
+        player: {
+          ...selected.state.sides.player,
+          board: {
+            ...selected.state.sides.player.board,
+            close: [
+              { uid: 'mover', definitionId: unit.id, damage: 1, bonus: 2 },
+            ],
+          },
+        },
+      },
+    };
+    const moved = applyBattleAction(withUnit, {
+      type: 'USE_MANEUVER',
+      actor: 'player',
+      operation: { type: 'move', cardUid: 'mover', toRow: 'ranged' },
+    });
+
+    expect(moved.state.activePlayer).toBe('player');
+    expect(moved.state.phase).toBe('PLAYER_TURN');
+    expect(moved.state.sides.player.board.close).toEqual([]);
+    expect(moved.state.sides.player.board.ranged).toEqual([
+      { uid: 'mover', definitionId: unit.id, damage: 1, bonus: 2 },
+    ]);
+    expect(moved.state.sides.player.orderTriggered).toBe(true);
+    expect(moved.events).toContainEqual({
+      type: 'order-triggered',
+      actor: 'player',
+      order: 'manewr',
+    });
+    expect(() =>
+      applyBattleAction(moved.state, {
+        type: 'USE_MANEUVER',
+        actor: 'player',
+        operation: { type: 'move', cardUid: 'mover', toRow: 'close' },
+      }),
+    ).toThrow(BattleActionError);
+  });
+
+  it('swaps one hand card with a selected card in its own deck', () => {
+    const handCard = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const deckCard = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!handCard || !deckCard) throw new Error('Expected hand and deck units');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'hand', definitionId: handCard.id, damage: 0, bonus: 0 }],
+        deck: [{ uid: 'deck', definitionId: deckCard.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const selected = applyBattleAction(state, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'manewr',
+    });
+    const swapped = applyBattleAction(selected.state, {
+      type: 'USE_MANEUVER',
+      actor: 'player',
+      operation: { type: 'exchange', handCardUid: 'hand', deckCardUid: 'deck' },
+    });
+
+    expect(swapped.state.activePlayer).toBe('player');
+    expect(swapped.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'deck',
+    ]);
+    expect(swapped.state.sides.player.deck.map((card) => card.uid)).toEqual([
+      'hand',
+    ]);
+    expect(swapped.state.sides.player.orderTriggered).toBe(true);
+  });
+
+  it('rejects moving an immovable unit', () => {
+    const tabor = CARD_DEFINITIONS.find((card) => card.immovable);
+    if (!tabor) throw new Error('Expected an immovable unit');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const selected = applyBattleAction(state, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'manewr',
+    });
+    const withTabor = {
+      ...selected.state,
+      sides: {
+        ...selected.state.sides,
+        player: {
+          ...selected.state.sides.player,
+          board: {
+            ...selected.state.sides.player.board,
+            ranged: [
+              { uid: 'tabor', definitionId: tabor.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(() =>
+      applyBattleAction(withTabor, {
+        type: 'USE_MANEUVER',
+        actor: 'player',
+        operation: { type: 'move', cardUid: 'tabor', toRow: 'close' },
+      }),
+    ).toThrow(BattleActionError);
+  });
+
+  it('rejects moving a close unit across a non-adjacent row', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close-row unit');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const selected = applyBattleAction(state, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'manewr',
+    });
+    const withUnit = {
+      ...selected.state,
+      sides: {
+        ...selected.state.sides,
+        player: {
+          ...selected.state.sides.player,
+          board: {
+            ...selected.state.sides.player.board,
+            close: [{ uid: 'unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    expect(() =>
+      applyBattleAction(withUnit, {
+        type: 'USE_MANEUVER',
+        actor: 'player',
+        operation: { type: 'move', cardUid: 'unit', toRow: 'siege' },
+      }),
+    ).toThrow(BattleActionError);
+  });
 });

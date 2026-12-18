@@ -79,6 +79,18 @@ export type BattleAction = {
   actor: PlayerId;
   order: BattleOrder;
 } | {
+  type: 'USE_MANEUVER';
+  actor: PlayerId;
+  operation: {
+    type: 'move';
+    cardUid: string;
+    toRow: BattleRow;
+  } | {
+    type: 'exchange';
+    handCardUid: string;
+    deckCardUid: string;
+  };
+} | {
   type: 'ADJUST_MORALE';
   actor: PlayerId;
   target: PlayerId;
@@ -171,6 +183,19 @@ export type BattleEvent =
       actor: PlayerId;
       order: BattleOrder;
     }
+  | {
+      type: 'card-moved';
+      actor: PlayerId;
+      cardUid: string;
+      fromRow: BattleRow;
+      toRow: BattleRow;
+    }
+  | {
+      type: 'cards-exchanged';
+      actor: PlayerId;
+      handCardUid: string;
+      deckCardUid: string;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -203,7 +228,10 @@ export type BattleActionErrorCode =
   | 'ORDER_ALREADY_USED'
   | 'ORDER_ALREADY_SELECTED'
   | 'ORDER_SELECTION_CLOSED'
-  | 'INVALID_ORDER_TARGET';
+  | 'INVALID_ORDER_TARGET'
+  | 'ORDER_NOT_AVAILABLE'
+  | 'INVALID_MANEUVER'
+  | 'CARD_NOT_IN_DECK';
 
 export class BattleActionError extends Error {
   constructor(
@@ -476,6 +504,136 @@ export function applyBattleAction(
         },
       },
       events: [{ type: 'order-selected', actor: action.actor, order: action.order }],
+    };
+  }
+
+  if (action.type === 'USE_MANEUVER') {
+    const operation = action.operation;
+    if (actorState.activeOrder !== 'manewr' || actorState.orderTriggered) {
+      throw new BattleActionError(
+        'ORDER_NOT_AVAILABLE',
+        'Manewr is not available this round',
+      );
+    }
+
+    if (operation.type === 'move') {
+      let fromRow: BattleRow | undefined;
+      let cardIndex = -1;
+      for (const row of ['close', 'ranged', 'siege'] as const) {
+        const index = actorState.board[row].findIndex(
+          (instance) => instance.uid === operation.cardUid,
+        );
+        if (index >= 0) {
+          fromRow = row;
+          cardIndex = index;
+          break;
+        }
+      }
+
+      const card = fromRow
+        ? actorState.board[fromRow][cardIndex]
+        : undefined;
+      const definition = card && cardDefinitions.get(card.definitionId);
+      if (
+        !fromRow ||
+        !card ||
+        !definition ||
+        definition.hero ||
+        definition.special ||
+        definition.traitor ||
+        definition.immovable
+      ) {
+        throw new BattleActionError(
+          'INVALID_MANEUVER',
+          `Card ${operation.cardUid} cannot be moved`,
+        );
+      }
+
+      const validRows =
+        definition.row === 'agile'
+          ? (fromRow === 'close' && operation.toRow === 'ranged') ||
+            (fromRow === 'ranged' && operation.toRow === 'close')
+          : Math.abs(
+              ['close', 'ranged', 'siege'].indexOf(fromRow) -
+                ['close', 'ranged', 'siege'].indexOf(operation.toRow),
+            ) === 1;
+      if (!validRows) {
+        throw new BattleActionError(
+          'INVALID_MANEUVER',
+          `Card ${operation.cardUid} cannot move from ${fromRow} to ${operation.toRow}`,
+        );
+      }
+
+      const board = {
+        ...actorState.board,
+        [fromRow]: actorState.board[fromRow].filter(
+          (_, index) => index !== cardIndex,
+        ),
+        [operation.toRow]: [
+          ...actorState.board[operation.toRow],
+          card,
+        ],
+      };
+      return {
+        state: {
+          ...state,
+          sides: {
+            ...state.sides,
+            [action.actor]: { ...actorState, board, orderTriggered: true },
+          },
+        },
+        events: [
+          {
+            type: 'card-moved',
+            actor: action.actor,
+            cardUid: card.uid,
+            fromRow,
+            toRow: operation.toRow,
+          },
+          { type: 'order-triggered', actor: action.actor, order: 'manewr' },
+        ],
+      };
+    }
+
+    const handIndex = actorState.hand.findIndex(
+      (instance) => instance.uid === operation.handCardUid,
+    );
+    const deckIndex = actorState.deck.findIndex(
+      (instance) => instance.uid === operation.deckCardUid,
+    );
+    if (handIndex < 0) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_HAND',
+        `Card ${operation.handCardUid} is not in ${action.actor}'s hand`,
+      );
+    }
+    if (deckIndex < 0) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_DECK',
+        `Card ${operation.deckCardUid} is not in ${action.actor}'s deck`,
+      );
+    }
+
+    const hand = [...actorState.hand];
+    const deck = [...actorState.deck];
+    [hand[handIndex], deck[deckIndex]] = [deck[deckIndex], hand[handIndex]];
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.actor]: { ...actorState, hand, deck, orderTriggered: true },
+        },
+      },
+      events: [
+        {
+          type: 'cards-exchanged',
+          actor: action.actor,
+          handCardUid: operation.handCardUid,
+          deckCardUid: operation.deckCardUid,
+        },
+        { type: 'order-triggered', actor: action.actor, order: 'manewr' },
+      ],
     };
   }
 
