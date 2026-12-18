@@ -1526,4 +1526,124 @@ describe('registered weather card effects', () => {
       bonus: 2,
     });
   });
+
+  it('lowers enemy close morale with Deliler and strikes when morale reaches panic', () => {
+    const deliler = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_deliler',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!deliler || !target) {
+      throw new Error('Expected Deliler and close-row unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'deliler', definitionId: deliler.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'deliler',
+      row: 'close',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.ai.morale.close).toBe(-1);
+    expect(result.state.sides.ai.board.close).toContainEqual({
+      uid: 'target',
+      definitionId: target.id,
+      damage: 2,
+      bonus: 0,
+    });
+    expect(result.events).toContainEqual({
+      type: 'damage-applied',
+      actor: 'player',
+      target: 'ai',
+      row: 'close',
+      cardUid: 'target',
+      amount: 2,
+    });
+  });
+
+  it('does not let Deliler strike when enemy close morale stays above panic', () => {
+    const deliler = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_deliler',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!deliler || !target) {
+      throw new Error('Expected Deliler and close-row unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'deliler', definitionId: deliler.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          morale: { ...created.sides.ai.morale, close: 1 },
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'deliler',
+      row: 'close',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.ai.morale.close).toBe(0);
+    expect(result.state.sides.ai.board.close[0]?.damage).toBe(0);
+    expect(result.events.some((event) => event.type === 'damage-applied')).toBe(
+      false,
+    );
+  });
 });

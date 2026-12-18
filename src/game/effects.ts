@@ -817,6 +817,35 @@ const lisowczycyEffect: CardEffectHandler = (context) => {
   };
 };
 
+const delilerEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid, dealDamage, adjustMorale } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const moraleResult = adjustMorale(state, opponent, 'close', -1);
+  if (moraleResult.state.sides[opponent].morale.close > -1) {
+    return moraleResult;
+  }
+
+  const candidates = moraleResult.state.sides[opponent].board.close.filter(
+    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+  );
+  const target = candidates.find(
+    (instance) => instance.uid === targetCardUid,
+  ) ?? candidates[0];
+  if (!target) return moraleResult;
+
+  const damageResult = dealDamage(
+    moraleResult.state,
+    opponent,
+    'close',
+    target.uid,
+    2,
+  );
+  return {
+    state: damageResult.state,
+    events: [...moraleResult.events, ...damageResult.events],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -1056,6 +1085,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],
   ['hist_lisowczycy', lisowczycyEffect],
+  ['hist_deliler', delilerEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],
