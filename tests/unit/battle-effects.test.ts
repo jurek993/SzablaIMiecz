@@ -2161,4 +2161,247 @@ describe('registered weather card effects', () => {
       );
     }
   });
+
+  it.each([
+    ['boost_ranged_2', 'ranged'],
+    ['boost_siege_2', 'siege'],
+  ] as const)(
+    'boosts an eligible ally with %s',
+    (ability, expectedRow) => {
+      const effectCard = CARD_DEFINITIONS.find(
+        (card) => card.ability === ability,
+      );
+      const allies = (['close', 'ranged', 'siege'] as const).map((row) => {
+        const definition = CARD_DEFINITIONS.find(
+          (card) =>
+            card.row === row &&
+            !card.hero &&
+            !card.special &&
+            !card.traitor,
+        );
+        if (!definition) throw new Error(`Expected ${row} unit definition`);
+        return {
+          row,
+          card: {
+            uid: `ally-${row}`,
+            definitionId: definition.id,
+            damage: 0,
+            bonus: 0,
+          },
+        };
+      });
+      if (!effectCard) throw new Error(`Expected ${ability} definition`);
+
+      const created = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [
+            {
+              uid: 'effect-card',
+              definitionId: effectCard.id,
+              damage: 0,
+              bonus: 0,
+            },
+          ],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const initial = {
+        ...created,
+        sides: {
+          ...created.sides,
+          player: {
+            ...created.sides.player,
+            board: {
+              ...created.sides.player.board,
+              close: allies.filter((entry) => entry.row === 'close').map((entry) => entry.card),
+              ranged: allies.filter((entry) => entry.row === 'ranged').map((entry) => entry.card),
+              siege: allies.filter((entry) => entry.row === 'siege').map((entry) => entry.card),
+            },
+          },
+        },
+      };
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'effect-card',
+        row: 'close',
+      });
+
+      expect(
+        result.state.sides.player.board[expectedRow].find(
+          (card) => card.uid === `ally-${expectedRow}`,
+        )?.bonus,
+      ).toBe(2);
+      expect(
+        result.state.sides.player.board.close.find((card) =>
+          card.uid.startsWith('ally-'),
+        )?.bonus,
+      ).toBe(0);
+    },
+  );
+
+  it('uses the seeded RNG to select a target for a general ally boost', () => {
+    const effectCard = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'boost_ally_2',
+    );
+    const closeUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const siegeUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'siege' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!effectCard || !closeUnit || !siegeUnit) {
+      throw new Error('Expected effect and ally unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'effect-card', definitionId: effectCard.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'close-ally', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+            siege: [{ uid: 'siege-ally', definitionId: siegeUnit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const random = nextRandom(initial.rngState);
+    const expectedUid = ['close-ally', 'siege-ally'][
+      Math.floor(random.value * 2)
+    ];
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'effect-card',
+      row: 'ranged',
+    });
+
+    expect(result.state.rngState).toBe(random.nextState);
+    expect(
+      result.state.sides.player.board.close.find(
+        (card) => card.uid === expectedUid,
+      )?.bonus ??
+        result.state.sides.player.board.siege.find(
+          (card) => card.uid === expectedUid,
+        )?.bonus,
+    ).toBe(2);
+    expect(result.events).toContainEqual({
+      type: 'card-boosted',
+      actor: 'player',
+      row: expectedUid === 'close-ally' ? 'close' : 'siege',
+      cardUid: expectedUid,
+      delta: 2,
+    });
+  });
+
+  it.each([
+    ['boost_ally_2', 'ranged'],
+    ['boost_ranged_2', 'close'],
+    ['boost_siege_2', 'close'],
+  ] as const)(
+    'boosts itself with %s when there is no eligible ally',
+    (ability, row) => {
+      const effectCard = CARD_DEFINITIONS.find(
+        (card) => card.ability === ability,
+      );
+      if (!effectCard) throw new Error(`Expected ${ability} definition`);
+
+      const initial = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [
+            {
+              uid: 'effect-card',
+              definitionId: effectCard.id,
+              damage: 0,
+              bonus: 0,
+            },
+          ],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'effect-card',
+        row,
+      });
+
+      expect(result.state.sides.player.board[row]).toContainEqual({
+        uid: 'effect-card',
+        definitionId: effectCard.id,
+        damage: 0,
+        bonus: 2,
+      });
+    },
+  );
+
+  it('boosts the first non-hero ally in the selected Agile row', () => {
+    const agile = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'agile_boost_1',
+    );
+    const closeUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!agile || !closeUnit || !rangedUnit) {
+      throw new Error('Expected Agile and ally unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'agile', definitionId: agile.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'close-ally', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+            ranged: [{ uid: 'ranged-ally', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'agile',
+      row: 'ranged',
+    });
+
+    expect(result.state.sides.player.board.ranged[0]?.bonus).toBe(1);
+    expect(result.state.sides.player.board.close[0]?.bonus).toBe(0);
+  });
 });

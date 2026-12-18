@@ -51,6 +51,102 @@ function moraleEffect(rows: readonly BattleRow[]): CardEffectHandler {
   };
 }
 
+function boostUnit(
+  state: BattleState,
+  actor: PlayerId,
+  row: BattleRow,
+  cardUid: string,
+  amount: number,
+): BattleActionResult {
+  const side = state.sides[actor];
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          board: {
+            ...side.board,
+            [row]: side.board[row].map((instance) =>
+              instance.uid === cardUid
+                ? { ...instance, bonus: instance.bonus + amount }
+                : instance,
+            ),
+          },
+        },
+      },
+    },
+    events: [
+      {
+        type: 'card-boosted',
+        actor,
+        row,
+        cardUid,
+        delta: amount,
+      },
+    ],
+  };
+}
+
+type UnitBoostAbility =
+  | 'boost_ally_2'
+  | 'boost_ranged_2'
+  | 'boost_siege_2';
+
+function unitBoostEffect(ability: UnitBoostAbility): CardEffectHandler {
+  return ({ state, actor, card, row }) => {
+    const preferredRow =
+      ability === 'boost_ranged_2'
+        ? 'ranged'
+        : ability === 'boost_siege_2'
+          ? 'siege'
+          : undefined;
+    const candidateRows: readonly BattleRow[] = preferredRow
+      ? [preferredRow]
+      : ['close', 'ranged', 'siege'];
+    const candidates = candidateRows.flatMap((candidateRow) =>
+      state.sides[actor].board[candidateRow]
+        .filter(
+          (instance) =>
+            instance.uid !== card.uid && !getCardDefinition(instance).hero,
+        )
+        .map((instance) => ({ row: candidateRow, instance })),
+    );
+    if (candidates.length === 0) {
+      return boostUnit(state, actor, row, card.uid, 2);
+    }
+
+    let nextState = state;
+    let selectedIndex = 0;
+    if (candidates.length > 1) {
+      const random = nextRandom(state.rngState);
+      nextState = { ...state, rngState: random.nextState };
+      selectedIndex = Math.floor(random.value * candidates.length);
+    }
+    const selected = candidates[selectedIndex];
+    if (!selected) {
+      throw new RangeError(`Unable to select a target for ${ability}`);
+    }
+    return boostUnit(
+      nextState,
+      actor,
+      selected.row,
+      selected.instance.uid,
+      2,
+    );
+  };
+}
+
+const agileBoostEffect: CardEffectHandler = ({ state, actor, card, row }) => {
+  const target = state.sides[actor].board[row].find(
+    (instance) => instance.uid !== card.uid && !getCardDefinition(instance).hero,
+  );
+  return target
+    ? boostUnit(state, actor, row, target.uid, 1)
+    : { state, events: [] };
+};
+
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -1436,6 +1532,10 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['horn', hornEffect],
   ['decoy', decoyEffect],
   ['scorch', scorchEffect],
+  ['boost_ally_2', unitBoostEffect('boost_ally_2')],
+  ['boost_ranged_2', unitBoostEffect('boost_ranged_2')],
+  ['boost_siege_2', unitBoostEffect('boost_siege_2')],
+  ['agile_boost_1', agileBoostEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],
