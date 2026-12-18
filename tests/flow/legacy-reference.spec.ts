@@ -1102,3 +1102,553 @@ test('Rozkaz Manewr deterministycznie przenosi jednostkę bez zużycia zagrania 
   await expect(page.locator('#manewrActionBtn')).toBeHidden();
   expect(pageErrors).toEqual([]);
 });
+
+test('spending one Fire token adds +2 strength to a close unit only', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const referencePath = resolve(process.cwd(), 'legacy/game-reference.html');
+  const source = await readFile(referencePath, 'utf8');
+  const instrumented = source.replace(
+    '  ai: null\n};\n\nfunction makeSide',
+    '  ai: null\n};\nwindow.__legacyCharacterizationState = STATE;\n\nfunction makeSide',
+  );
+  expect(instrumented).not.toBe(source);
+
+  await page.setContent(instrumented, { waitUntil: 'load' });
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as unknown as { __legacyCharacterizationState?: unknown }).__legacyCharacterizationState))
+    .toBe('object');
+
+  const result = await page.evaluate(() => {
+    type Card = {
+      uid: string;
+      name: string;
+      str: number;
+      row: string;
+      hero: boolean;
+      special: boolean;
+      traitor: boolean;
+      ability: string;
+      bonus: number;
+      damage: number;
+    };
+    type Side = {
+      board: { close: Card[]; ranged: Card[]; siege: Card[] };
+      fireTokens: number;
+      [key: string]: unknown;
+    };
+    type CharacterizationWindow = Window & {
+      __legacyCharacterizationState: {
+        player: Side;
+        ai: Side;
+        phase: string;
+        terrain: string;
+        season: string;
+        weather: { frost: boolean; fog: boolean; rain: boolean };
+      };
+      makeSide: (factionId: string, leaderIdx: number) => Side;
+      executeCardEffect: (
+        actor: 'player',
+        card: Card,
+        row: 'close',
+        chosenTargetUid: null,
+        opts: { spendFireBoost: boolean },
+      ) => unknown;
+      calcCardStrength: (side: Side, row: 'close', card: Card) => number;
+    };
+    const win = window as unknown as CharacterizationWindow;
+    const state = win.__legacyCharacterizationState;
+    state.phase = 'PLAYER_TURN';
+    state.terrain = 'plain';
+    state.season = 'summer';
+    state.weather = { frost: false, fog: false, rain: false };
+    state.player = win.makeSide('france', 0);
+    state.ai = win.makeSide('ottoman', 0);
+    state.player.fireTokens = 1;
+
+    const fireUnit: Card = {
+      uid: 'test-fire-unit',
+      name: 'Test fire unit',
+      str: 5,
+      row: 'close',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability: 'test_unit',
+      bonus: 0,
+      damage: 0,
+    };
+    win.executeCardEffect('player', fireUnit, 'close', null, { spendFireBoost: true });
+
+    const afterFireSpend = {
+      fireTokens: state.player.fireTokens,
+      bonus: fireUnit.bonus,
+      strength: win.calcCardStrength(state.player, 'close', fireUnit),
+      closeUids: state.player.board.close.map((card) => card.uid),
+    };
+
+    const noFireUnit: Card = {
+      ...fireUnit,
+      uid: 'test-no-fire-unit',
+      name: 'Test unit without fire',
+      bonus: 0,
+      damage: 0,
+    };
+    win.executeCardEffect('player', noFireUnit, 'close', null, { spendFireBoost: true });
+
+    return {
+      afterFireSpend,
+      withoutToken: {
+        fireTokens: state.player.fireTokens,
+        bonus: noFireUnit.bonus,
+        strength: win.calcCardStrength(state.player, 'close', noFireUnit),
+        closeUids: state.player.board.close.map((card) => card.uid),
+      },
+    };
+  });
+
+  expect(result.afterFireSpend).toEqual({
+    fireTokens: 0,
+    bonus: 2,
+    strength: 7,
+    closeUids: ['test-fire-unit'],
+  });
+  expect(result.withoutToken).toEqual({
+    fireTokens: 0,
+    bonus: 0,
+    strength: 5,
+    closeUids: ['test-fire-unit', 'test-no-fire-unit'],
+  });
+  expect(pageErrors).toEqual([]);
+});
+
+test('spending one Powder with Swedish cannons damages only the chosen enemy', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const referencePath = resolve(process.cwd(), 'legacy/game-reference.html');
+  const source = await readFile(referencePath, 'utf8');
+  const instrumented = source.replace(
+    '  ai: null\n};\n\nfunction makeSide',
+    '  ai: null\n};\nwindow.__legacyCharacterizationState = STATE;\n\nfunction makeSide',
+  );
+  expect(instrumented).not.toBe(source);
+
+  await page.setContent(instrumented, { waitUntil: 'load' });
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as unknown as { __legacyCharacterizationState?: unknown }).__legacyCharacterizationState))
+    .toBe('object');
+
+  const result = await page.evaluate(() => {
+    type Card = {
+      uid: string;
+      name: string;
+      str: number;
+      row: string;
+      hero: boolean;
+      special: boolean;
+      traitor: boolean;
+      ability: string;
+      bonus: number;
+      damage: number;
+    };
+    type Side = {
+      board: { close: Card[]; ranged: Card[]; siege: Card[] };
+      powder: number;
+      grave: Card[];
+      [key: string]: unknown;
+    };
+    type CharacterizationWindow = Window & {
+      __legacyCharacterizationState: {
+        player: Side;
+        ai: Side;
+        phase: string;
+        terrain: string;
+        season: string;
+        weather: { frost: boolean; fog: boolean; rain: boolean };
+      };
+      makeSide: (factionId: string, leaderIdx: number) => Side;
+      executeCardEffect: (
+        actor: 'player',
+        card: Card,
+        row: 'siege',
+        chosenTargetUid: string,
+        opts: Record<string, never>,
+      ) => unknown;
+    };
+    const win = window as unknown as CharacterizationWindow;
+    const state = win.__legacyCharacterizationState;
+    state.phase = 'PLAYER_TURN';
+    state.terrain = 'plain';
+    state.season = 'summer';
+    state.weather = { frost: false, fog: false, rain: false };
+    state.player = win.makeSide('france', 0);
+    state.ai = win.makeSide('ottoman', 0);
+    state.player.powder = 1;
+
+    const selectedTarget: Card = {
+      uid: 'test-powder-target',
+      name: 'Selected target',
+      str: 8,
+      row: 'close',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability: 'test_unit',
+      bonus: 0,
+      damage: 0,
+    };
+    const otherTarget: Card = { ...selectedTarget, uid: 'test-powder-other', str: 5 };
+    state.ai.board.close = [selectedTarget, otherTarget];
+
+    const cannon: Card = {
+      uid: 'test-swedish-cannons',
+      name: 'Swedish cannons',
+      str: 5,
+      row: 'siege',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability: 'hist_dziala_szw',
+      bonus: 0,
+      damage: 0,
+    };
+    win.executeCardEffect('player', cannon, 'siege', selectedTarget.uid, {});
+
+    return {
+      powder: state.player.powder,
+      selectedDamage: selectedTarget.damage,
+      otherDamage: otherTarget.damage,
+      enemyBoardUids: state.ai.board.close.map((card) => card.uid),
+      enemyGraveUids: state.ai.grave.map((card) => card.uid),
+      cannonBoardUids: state.player.board.siege.map((card) => card.uid),
+    };
+  });
+
+  expect(result.powder).toBe(0);
+  expect(result.selectedDamage).toBe(2);
+  expect(result.otherDamage).toBe(0);
+  expect(result.enemyBoardUids).toEqual(['test-powder-target', 'test-powder-other']);
+  expect(result.enemyGraveUids).toEqual([]);
+  expect(result.cannonBoardUids).toEqual(['test-swedish-cannons']);
+  expect(pageErrors).toEqual([]);
+});
+
+test('morale changes row score by its current tier and cannot score an empty row', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const referencePath = resolve(process.cwd(), 'legacy/game-reference.html');
+  const source = await readFile(referencePath, 'utf8');
+  const instrumented = source.replace(
+    '  ai: null\n};\n\nfunction makeSide',
+    '  ai: null\n};\nwindow.__legacyCharacterizationState = STATE;\n\nfunction makeSide',
+  );
+  expect(instrumented).not.toBe(source);
+
+  await page.setContent(instrumented, { waitUntil: 'load' });
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as unknown as { __legacyCharacterizationState?: unknown }).__legacyCharacterizationState))
+    .toBe('object');
+
+  const result = await page.evaluate(() => {
+    type Card = {
+      uid: string;
+      name: string;
+      str: number;
+      row: string;
+      hero: boolean;
+      special: boolean;
+      traitor: boolean;
+      ability: string;
+      bonus: number;
+      damage: number;
+    };
+    type Side = {
+      board: { close: Card[]; ranged: Card[]; siege: Card[] };
+      morale: { close: number; ranged: number; siege: number };
+      [key: string]: unknown;
+    };
+    type RowScore = {
+      cardsSum: number;
+      moraleDelta: number;
+      total: number;
+      moraleLvl: number;
+      hasUnits: boolean;
+    };
+    type CharacterizationWindow = Window & {
+      __legacyCharacterizationState: {
+        player: Side;
+        ai: Side;
+        terrain: string;
+        season: string;
+        weather: { frost: boolean; fog: boolean; rain: boolean };
+      };
+      makeSide: (factionId: string, leaderIdx: number) => Side;
+      getRowScoreBreakdown: (side: Side, row: 'close' | 'siege') => RowScore;
+    };
+    const win = window as unknown as CharacterizationWindow;
+    const state = win.__legacyCharacterizationState;
+    state.terrain = 'plain';
+    state.season = 'summer';
+    state.weather = { frost: false, fog: false, rain: false };
+    state.player = win.makeSide('france', 0);
+    state.ai = win.makeSide('ottoman', 0);
+
+    const unit: Card = {
+      uid: 'test-morale-unit',
+      name: 'Test morale unit',
+      str: 5,
+      row: 'close',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability: 'test_unit',
+      bonus: 0,
+      damage: 0,
+    };
+    state.player.board.close = [unit];
+
+    const tiers = [-2, -1, 0, 1, 2].map((level) => {
+      state.player.morale.close = level;
+      const score = win.getRowScoreBreakdown(state.player, 'close');
+      return {
+        level,
+        cardsSum: score.cardsSum,
+        moraleDelta: score.moraleDelta,
+        total: score.total,
+        moraleLvl: score.moraleLvl,
+        hasUnits: score.hasUnits,
+      };
+    });
+
+    state.player.morale.siege = 2;
+    const emptyRow = win.getRowScoreBreakdown(state.player, 'siege');
+    return {
+      tiers,
+      emptyRow: {
+        cardsSum: emptyRow.cardsSum,
+        moraleDelta: emptyRow.moraleDelta,
+        total: emptyRow.total,
+        hasUnits: emptyRow.hasUnits,
+      },
+    };
+  });
+
+  expect(result.tiers).toEqual([
+    { level: -2, cardsSum: 5, moraleDelta: -3, total: 2, moraleLvl: -2, hasUnits: true },
+    { level: -1, cardsSum: 5, moraleDelta: -1, total: 4, moraleLvl: -1, hasUnits: true },
+    { level: 0, cardsSum: 5, moraleDelta: 0, total: 5, moraleLvl: 0, hasUnits: true },
+    { level: 1, cardsSum: 5, moraleDelta: 1, total: 6, moraleLvl: 1, hasUnits: true },
+    { level: 2, cardsSum: 5, moraleDelta: 3, total: 8, moraleLvl: 2, hasUnits: true },
+  ]);
+  expect(result.emptyRow).toEqual({ cardsSum: 0, moraleDelta: 0, total: 0, hasUnits: false });
+  expect(pageErrors).toEqual([]);
+});
+
+test('Dzik helps turn a one-point deficit into a round win at resolution time', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const referencePath = resolve(process.cwd(), 'legacy/game-reference.html');
+  const source = await readFile(referencePath, 'utf8');
+  const instrumented = source.replace(
+    '  ai: null\n};\n\nfunction makeSide',
+    '  ai: null\n};\nwindow.__legacyCharacterizationState = STATE;\n\nfunction makeSide',
+  );
+  expect(instrumented).not.toBe(source);
+
+  await page.setContent(instrumented, { waitUntil: 'load' });
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as unknown as { __legacyCharacterizationState?: unknown }).__legacyCharacterizationState))
+    .toBe('object');
+
+  const result = await page.evaluate(() => {
+    type Card = {
+      uid: string;
+      name: string;
+      str: number;
+      row: string;
+      hero: boolean;
+      special: boolean;
+      traitor: boolean;
+      ability: string;
+      bonus: number;
+      damage: number;
+      [key: string]: unknown;
+    };
+    type Side = {
+      board: { close: Card[]; ranged: Card[]; siege: Card[] };
+      grave: Card[];
+      gems: number;
+      [key: string]: unknown;
+    };
+    type CharacterizationWindow = Window & {
+      __legacyCharacterizationState: {
+        player: Side;
+        ai: Side;
+        phase: string;
+        round: number;
+        terrain: string;
+        season: string;
+        weather: { frost: boolean; fog: boolean; rain: boolean };
+      };
+      makeSide: (factionId: string, leaderIdx: number) => Side;
+      calcTotalScore: (side: Side, includeBoar?: boolean) => number;
+      resolveRound: () => void;
+    };
+    const win = window as unknown as CharacterizationWindow;
+    const state = win.__legacyCharacterizationState;
+    state.phase = 'ROUND_PENDING';
+    state.round = 1;
+    state.terrain = 'fortress';
+    state.season = 'summer';
+    state.weather = { frost: false, fog: false, rain: false };
+    state.player = win.makeSide('france', 0);
+    state.ai = win.makeSide('ottoman', 0);
+    state.player.gems = 2;
+    state.ai.gems = 2;
+
+    const card = (uid: string, str: number, ability = 'test_unit'): Card => ({
+      uid,
+      name: uid,
+      str,
+      row: 'close',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability,
+      bonus: 0,
+      damage: 0,
+    });
+    const boar = card('test-dzik', 4, 'hist_dzik');
+    state.player.board.close = [card('test-player-unit', 5), boar];
+    state.ai.board.close = [card('test-ai-unit', 6)];
+
+    const before = {
+      player: win.calcTotalScore(state.player, false),
+      ai: win.calcTotalScore(state.ai, false),
+    };
+    win.resolveRound();
+
+    return {
+      before,
+      phase: state.phase,
+      playerGems: state.player.gems,
+      aiGems: state.ai.gems,
+      scoreLine: document.getElementById('resultScoreLine')?.textContent,
+      resultTitle: document.getElementById('resultTitle')?.textContent,
+      resultModalOpen: document.getElementById('resultModal')?.classList.contains('open'),
+      playerBoardUids: state.player.board.close.map((unit) => unit.uid),
+      playerGraveUids: state.player.grave.map((unit) => unit.uid),
+      boarCountFlag: boar._boarCountNow,
+    };
+  });
+
+  expect(result.before).toEqual({ player: 5, ai: 6 });
+  expect(result.phase).toBe('ROUND_END');
+  expect(result.playerGems).toBe(2);
+  expect(result.aiGems).toBe(1);
+  expect(result.scoreLine).toBe('9 : 6');
+  expect(result.resultTitle).toContain('Wygrywasz Rundę 1');
+  expect(result.resultModalOpen).toBe(true);
+  expect(result.playerBoardUids).toEqual(['test-player-unit', 'test-dzik']);
+  expect(result.playerGraveUids).toEqual([]);
+  expect(result.boarCountFlag).toBeUndefined();
+  expect(pageErrors).toEqual([]);
+});
+
+test('round-end draw reduces both gems and opens the result modal', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const referencePath = resolve(process.cwd(), 'legacy/game-reference.html');
+  const source = await readFile(referencePath, 'utf8');
+  const instrumented = source.replace(
+    '  ai: null\n};\n\nfunction makeSide',
+    '  ai: null\n};\nwindow.__legacyCharacterizationState = STATE;\n\nfunction makeSide',
+  );
+  expect(instrumented).not.toBe(source);
+
+  await page.setContent(instrumented, { waitUntil: 'load' });
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as unknown as { __legacyCharacterizationState?: unknown }).__legacyCharacterizationState))
+    .toBe('object');
+
+  const result = await page.evaluate(() => {
+    type Card = {
+      uid: string;
+      name: string;
+      str: number;
+      row: string;
+      hero: boolean;
+      special: boolean;
+      traitor: boolean;
+      ability: string;
+      bonus: number;
+      damage: number;
+    };
+    type Side = {
+      board: { close: Card[]; ranged: Card[]; siege: Card[] };
+      gems: number;
+    };
+    type CharacterizationWindow = Window & {
+      __legacyCharacterizationState: {
+        player: Side;
+        ai: Side;
+        phase: string;
+        round: number;
+        terrain: string;
+        season: string;
+        weather: { frost: boolean; fog: boolean; rain: boolean };
+      };
+      makeSide: (factionId: string, leaderIdx: number) => Side;
+      resolveRound: () => void;
+    };
+    const win = window as unknown as CharacterizationWindow;
+    const state = win.__legacyCharacterizationState;
+    state.phase = 'ROUND_PENDING';
+    state.round = 1;
+    state.terrain = 'plain';
+    state.season = 'summer';
+    state.weather = { frost: false, fog: false, rain: false };
+    state.player = win.makeSide('spain', 0);
+    state.ai = win.makeSide('ottoman', 0);
+    state.player.gems = 2;
+    state.ai.gems = 2;
+
+    const unit = (uid: string): Card => ({
+      uid,
+      name: uid,
+      str: 5,
+      row: 'siege',
+      hero: false,
+      special: false,
+      traitor: false,
+      ability: 'test_unit',
+      bonus: 0,
+      damage: 0,
+    });
+    state.player.board.siege = [unit('test-player-tie-unit')];
+    state.ai.board.siege = [unit('test-ai-tie-unit')];
+    win.resolveRound();
+
+    return {
+      phase: state.phase,
+      playerGems: state.player.gems,
+      aiGems: state.ai.gems,
+      scoreLine: document.getElementById('resultScoreLine')?.textContent,
+      resultTitle: document.getElementById('resultTitle')?.textContent,
+      resultModalOpen: document.getElementById('resultModal')?.classList.contains('open'),
+    };
+  });
+
+  expect(result.phase).toBe('ROUND_END');
+  expect(result.playerGems).toBe(1);
+  expect(result.aiGems).toBe(1);
+  expect(result.scoreLine).toBe('5 : 5');
+  expect(result.resultTitle).toContain('Remis w Rundzie 1');
+  expect(result.resultModalOpen).toBe(true);
+  expect(pageErrors).toEqual([]);
+});
