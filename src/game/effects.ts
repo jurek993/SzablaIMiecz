@@ -1349,6 +1349,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['medic', medicEffect],
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],
+  ['hist_gwardia_szw', moraleEffect(['close'])],
   ['hist_lisowczycy', lisowczycyEffect],
   ['hist_tatarzy_kr', tatarzyEffect],
   ['hist_deliler', delilerEffect],

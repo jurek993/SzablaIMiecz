@@ -1412,8 +1412,18 @@ describe('registered weather card effects', () => {
       {
         ability: 'hist_kordecki',
         rows: ['close', 'ranged', 'siege'] as const,
+        playRow: 'ranged' as const,
       },
-      { ability: 'hist_alba', rows: ['ranged'] as const },
+      {
+        ability: 'hist_alba',
+        rows: ['ranged'] as const,
+        playRow: 'ranged' as const,
+      },
+      {
+        ability: 'hist_gwardia_szw',
+        rows: ['close'] as const,
+        playRow: 'close' as const,
+      },
     ];
 
     for (const [index, testCase] of cases.entries()) {
@@ -1436,7 +1446,7 @@ describe('registered weather card effects', () => {
         type: 'PLAY_CARD',
         actor: 'player',
         cardUid: testCase.ability,
-        row: 'ranged',
+        row: testCase.playRow,
       });
 
       for (const row of ['close', 'ranged', 'siege'] as const) {
