@@ -85,6 +85,17 @@ export type BattleAction = {
   amount: number;
   fromSiegeEffect?: boolean;
 } | {
+  type: 'GAIN_POWDER';
+  actor: PlayerId;
+  sourceCardUid: string;
+} | {
+  type: 'USE_POWDER';
+  actor: PlayerId;
+  sourceCardUid: string;
+  target: PlayerId;
+  row: BattleRow;
+  cardUid: string;
+} | {
   type: 'PLAY_CARD';
   actor: PlayerId;
   cardUid: string;
@@ -135,6 +146,12 @@ export type BattleEvent =
       fireTokens: number;
       reason: 'close-boost' | 'unit-played';
     }
+  | {
+      type: 'powder-changed';
+      actor: PlayerId;
+      delta: number;
+      powder: number;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -160,7 +177,10 @@ export type BattleActionErrorCode =
   | 'INVALID_MORALE_DELTA'
   | 'CARD_NOT_ON_BOARD'
   | 'INVALID_DAMAGE_AMOUNT'
-  | 'INVALID_FIRE_SPEND';
+  | 'INVALID_FIRE_SPEND'
+  | 'INVALID_POWDER_SOURCE'
+  | 'INSUFFICIENT_POWDER'
+  | 'INVALID_POWDER_TARGET';
 
 export class BattleActionError extends Error {
   constructor(
@@ -273,6 +293,18 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
 
 function turnPhase(actor: PlayerId): BattlePhase {
   return actor === 'player' ? 'PLAYER_TURN' : 'AI_TURN';
+}
+
+function findOwnedCard(
+  side: BattleSideState,
+  cardUid: string,
+): CardInstance | undefined {
+  return (
+    side.hand.find((instance) => instance.uid === cardUid) ??
+    Object.values(side.board)
+      .flat()
+      .find((instance) => instance.uid === cardUid)
+  );
 }
 
 function prepareSideForNextRound(
@@ -416,6 +448,109 @@ export function applyBattleAction(
           delta,
           morale,
         },
+      ],
+    };
+  }
+
+  if (action.type === 'GAIN_POWDER') {
+    const source = findOwnedCard(actorState, action.sourceCardUid);
+    const definition = source && cardDefinitions.get(source.definitionId);
+    if (!definition?.givesPowder) {
+      throw new BattleActionError(
+        'INVALID_POWDER_SOURCE',
+        `Card ${action.sourceCardUid} cannot generate Powder`,
+      );
+    }
+
+    const powder = Math.min(3, actorState.powder + 1);
+    const delta = powder - actorState.powder;
+    if (delta === 0) return { state, events: [] };
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.actor]: { ...actorState, powder },
+        },
+      },
+      events: [
+        {
+          type: 'powder-changed',
+          actor: action.actor,
+          delta,
+          powder,
+        },
+      ],
+    };
+  }
+
+  if (action.type === 'USE_POWDER') {
+    if (actorState.powder < 1) {
+      throw new BattleActionError(
+        'INSUFFICIENT_POWDER',
+        `${action.actor} has no Powder to spend`,
+      );
+    }
+
+    const source = findOwnedCard(actorState, action.sourceCardUid);
+    const sourceDefinition = source && cardDefinitions.get(source.definitionId);
+    if (!sourceDefinition?.usesPowder) {
+      throw new BattleActionError(
+        'INVALID_POWDER_SOURCE',
+        `Card ${action.sourceCardUid} cannot use Powder`,
+      );
+    }
+    if (action.target === action.actor) {
+      throw new BattleActionError(
+        'INVALID_POWDER_TARGET',
+        'Powder damage must target the opposing side',
+      );
+    }
+
+    const targetCard = state.sides[action.target].board[action.row].find(
+      (instance) => instance.uid === action.cardUid,
+    );
+    const targetDefinition =
+      targetCard && cardDefinitions.get(targetCard.definitionId);
+    if (
+      !targetCard ||
+      !targetDefinition ||
+      targetDefinition.hero ||
+      targetDefinition.special ||
+      targetDefinition.traitor
+    ) {
+      throw new BattleActionError(
+        'INVALID_POWDER_TARGET',
+        `Card ${action.cardUid} cannot be damaged by Powder`,
+      );
+    }
+
+    const damageResult = applyBattleAction(state, {
+      type: 'DEAL_DAMAGE',
+      actor: action.actor,
+      target: action.target,
+      row: action.row,
+      cardUid: action.cardUid,
+      amount: 2,
+      fromSiegeEffect: sourceDefinition.row === 'siege',
+    });
+    const updatedActor = damageResult.state.sides[action.actor];
+    return {
+      state: {
+        ...damageResult.state,
+        sides: {
+          ...damageResult.state.sides,
+          [action.actor]: { ...updatedActor, powder: updatedActor.powder - 1 },
+        },
+      },
+      events: [
+        {
+          type: 'powder-changed',
+          actor: action.actor,
+          delta: -1,
+          powder: updatedActor.powder - 1,
+        },
+        ...damageResult.events,
       ],
     };
   }

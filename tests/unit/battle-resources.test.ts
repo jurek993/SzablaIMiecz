@@ -145,4 +145,180 @@ describe('battle resources', () => {
       expect.objectContaining({ type: 'fire-changed' }),
     );
   });
+
+  it('gains Powder from a qualifying card up to the three-token cap', () => {
+    const supplier = CARD_DEFINITIONS.find((card) => card.givesPowder);
+    if (!supplier) throw new Error('Expected a Powder-supplying card');
+
+    const initial = stateWithHand(supplier.id, 'port');
+    const gained = applyBattleAction(initial, {
+      type: 'GAIN_POWDER',
+      actor: 'player',
+      sourceCardUid: 'unit',
+    });
+    const capped = applyBattleAction(
+      {
+        ...gained.state,
+        sides: {
+          ...gained.state.sides,
+          player: { ...gained.state.sides.player, powder: 3 },
+        },
+      },
+      {
+        type: 'GAIN_POWDER',
+        actor: 'player',
+        sourceCardUid: 'unit',
+      },
+    );
+
+    expect(initial.sides.player.powder).toBe(2);
+    expect(gained.state.sides.player.powder).toBe(3);
+    expect(gained.events).toContainEqual({
+      type: 'powder-changed',
+      actor: 'player',
+      delta: 1,
+      powder: 3,
+    });
+    expect(capped.state.sides.player.powder).toBe(3);
+    expect(capped.events).toEqual([]);
+  });
+
+  it('spends Powder to damage only the selected non-hero enemy', () => {
+    const cannon = CARD_DEFINITIONS.find((card) => card.usesPowder);
+    const target = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    if (!cannon || !target) {
+      throw new Error('Expected a Powder-using card and a combat unit');
+    }
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...state,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          powder: 1,
+          board: {
+            ...state.sides.player.board,
+            siege: [
+              {
+                uid: 'cannon',
+                definitionId: cannon.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            close: [
+              {
+                uid: 'selected',
+                definitionId: target.id,
+                damage: 0,
+                bonus: 0,
+              },
+              {
+                uid: 'other',
+                definitionId: target.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'USE_POWDER',
+      actor: 'player',
+      sourceCardUid: 'cannon',
+      target: 'ai',
+      row: 'close',
+      cardUid: 'selected',
+    });
+
+    expect(result.state.sides.player.powder).toBe(0);
+    expect(result.state.sides.ai.board.close[0].damage).toBe(2);
+    expect(result.state.sides.ai.board.close[1].damage).toBe(0);
+    expect(result.events).toContainEqual({
+      type: 'powder-changed',
+      actor: 'player',
+      delta: -1,
+      powder: 0,
+    });
+  });
+
+  it('rejects Powder use without spending a Powder token', () => {
+    const cannon = CARD_DEFINITIONS.find((card) => card.usesPowder);
+    const target = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    if (!cannon || !target) {
+      throw new Error('Expected a Powder-using card and a combat unit');
+    }
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const withoutPowder = {
+      ...state,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          powder: 0,
+          board: {
+            ...state.sides.player.board,
+            siege: [
+              {
+                uid: 'cannon',
+                definitionId: cannon.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            close: [
+              {
+                uid: 'target',
+                definitionId: target.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(() =>
+      applyBattleAction(withoutPowder, {
+        type: 'USE_POWDER',
+        actor: 'player',
+        sourceCardUid: 'cannon',
+        target: 'ai',
+        row: 'close',
+        cardUid: 'target',
+      }),
+    ).toThrow(BattleActionError);
+  });
 });
