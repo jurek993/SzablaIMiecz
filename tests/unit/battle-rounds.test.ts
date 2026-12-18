@@ -70,6 +70,7 @@ describe('battle round lifecycle', () => {
             rowDebuff: { close: 2, ranged: 1, siege: 3 },
             firstSiegeDmgReduced: true,
             playedSiegeThisRound: true,
+            unitDiedThisRound: true,
             horn: { close: true, ranged: false, siege: true },
             fireTokens: 2,
             powder: 3,
@@ -112,6 +113,7 @@ describe('battle round lifecycle', () => {
     expect(nextRound.state.sides.player.passed).toBe(false);
     expect(nextRound.state.sides.player.leaderUsed).toBe(false);
     expect(nextRound.state.sides.player.playedSiegeThisRound).toBe(false);
+    expect(nextRound.state.sides.player.unitDiedThisRound).toBe(false);
     expect(nextRound.state.sides.player.morale).toEqual({
       close: 0,
       ranged: 0,

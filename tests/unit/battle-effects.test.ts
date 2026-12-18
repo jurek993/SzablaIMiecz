@@ -1938,4 +1938,108 @@ describe('registered weather card effects', () => {
       bonus: 2,
     });
   });
+
+  it('draws, discards, and gains strength with Pasek after a unit dies', () => {
+    const pasek = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_pasek',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.ability !== 'hist_kociol' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    const otherDefinitions = CARD_DEFINITIONS.filter(
+      (card) => card.id !== pasek?.id,
+    );
+    const discardDefinition = otherDefinitions[0];
+    const drawDefinition = otherDefinitions[1];
+    if (!pasek || !unit || !discardDefinition || !drawDefinition) {
+      throw new Error('Expected Pasek and supporting card definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'pasek', definitionId: pasek.id, damage: 0, bonus: 0 },
+          {
+            uid: 'to-discard',
+            definitionId: discardDefinition.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          deck: [
+            {
+              uid: 'drawn',
+              definitionId: drawDefinition.id,
+              damage: 0,
+              bonus: 0,
+            },
+          ],
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'doomed', definitionId: unit.id, damage: 0, bonus: 0 }],
+          },
+        },
+        ai: { ...created.sides.ai, passed: true },
+      },
+    };
+    const withoutDeath = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'pasek',
+      row: 'ranged',
+      discardCardUid: 'to-discard',
+    });
+    expect(
+      withoutDeath.state.sides.player.board.ranged[0]?.bonus,
+    ).toBe(0);
+
+    const death = applyBattleAction(initial, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      cardUid: 'doomed',
+      amount: unit.str,
+    });
+    expect(death.state.sides.player.unitDiedThisRound).toBe(true);
+
+    const result = applyBattleAction(death.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'pasek',
+      row: 'ranged',
+      discardCardUid: 'to-discard',
+    });
+
+    expect(result.state.sides.player.board.ranged).toContainEqual({
+      uid: 'pasek',
+      definitionId: pasek.id,
+      damage: 0,
+      bonus: 2,
+    });
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'drawn',
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
+      'to-discard',
+    );
+  });
 });

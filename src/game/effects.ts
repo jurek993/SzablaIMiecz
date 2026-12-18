@@ -63,6 +63,46 @@ function getCardDefinition(instance: CardInstance): CardDefinition {
   return definition;
 }
 
+function drawAndDiscardCard(
+  context: CardEffectContext,
+  state: BattleState,
+): BattleActionResult {
+  const { actor, discardCardUid } = context;
+  const drawResult = drawCards(state, actor, 1);
+  const side = drawResult.state.sides[actor];
+  let discarded: CardInstance | undefined;
+  if (discardCardUid) {
+    discarded = side.hand.find((instance) => instance.uid === discardCardUid);
+    if (!discarded) {
+      throw new RangeError(`Card ${discardCardUid} is not in ${actor}'s hand`);
+    }
+  } else {
+    discarded = [...side.hand].sort(
+      (left, right) =>
+        getCardDefinition(left).str - getCardDefinition(right).str,
+    )[0];
+  }
+
+  if (!discarded) return drawResult;
+  return {
+    state: {
+      ...drawResult.state,
+      sides: {
+        ...drawResult.state.sides,
+        [actor]: {
+          ...side,
+          hand: side.hand.filter((instance) => instance.uid !== discarded.uid),
+          grave: [...side.grave, discarded],
+        },
+      },
+    },
+    events: [
+      ...drawResult.events,
+      { type: 'card-discarded', actor, cardUid: discarded.uid },
+    ],
+  };
+}
+
 function consumeCard(
   { actor, card, definition, row }: CardEffectContext,
   nextState: BattleState,
@@ -185,6 +225,7 @@ function destroyUnit(
       ...state.sides,
       [target]: {
         ...side,
+        unitDiedThisRound: true,
         board: {
           ...side.board,
           [row]: side.board[row].filter((card) => card.uid !== cardUid),
@@ -828,7 +869,7 @@ const lisowczycyEffect: CardEffectHandler = (context) => {
 };
 
 const tatarzyEffect: CardEffectHandler = (context) => {
-  const { state, actor, targetCardUid, discardCardUid, dealDamage } = context;
+  const { state, actor, targetCardUid, dealDamage } = context;
   const selected = getRangedDamageTarget(state, actor, targetCardUid);
   if (!selected) return { state, events: [] };
 
@@ -848,51 +889,11 @@ const tatarzyEffect: CardEffectHandler = (context) => {
   );
   if (!wasKilled) return damageResult;
 
-  const side = damageResult.state.sides[actor];
-  const deck = [...side.deck];
-  const drawn = deck.pop();
-  const hand = drawn ? [...side.hand, drawn] : [...side.hand];
-  let discarded: CardInstance | undefined;
-  if (discardCardUid) {
-    discarded = hand.find((instance) => instance.uid === discardCardUid);
-    if (!discarded) {
-      throw new RangeError(`Card ${discardCardUid} is not in ${actor}'s hand`);
-    }
-  } else {
-    discarded = [...hand].sort(
-      (left, right) =>
-        getCardDefinition(left).str - getCardDefinition(right).str,
-    )[0];
-  }
-
-  const nextHand = discarded
-    ? hand.filter((instance) => instance.uid !== discarded?.uid)
-    : hand;
-  const nextState: BattleState = {
-    ...damageResult.state,
-    sides: {
-      ...damageResult.state.sides,
-      [actor]: {
-        ...side,
-        deck,
-        hand: nextHand,
-        grave: discarded ? [...side.grave, discarded] : side.grave,
-      },
-    },
+  const drawDiscardResult = drawAndDiscardCard(context, damageResult.state);
+  return {
+    state: drawDiscardResult.state,
+    events: [...damageResult.events, ...drawDiscardResult.events],
   };
-  const events: BattleActionResult['events'] = [...damageResult.events];
-  if (drawn) {
-    events.push({
-      type: 'cards-drawn',
-      actor,
-      count: 1,
-      cardUids: [drawn.uid],
-    });
-  }
-  if (discarded) {
-    events.push({ type: 'card-discarded', actor, cardUid: discarded.uid });
-  }
-  return { state: nextState, events };
 };
 
 const delilerEffect: CardEffectHandler = (context) => {
@@ -1064,6 +1065,49 @@ const sipahowieEffect: CardEffectHandler = ({ state, actor, card, row }) => {
     events: [
       { type: 'card-boosted', actor, row, cardUid: card.uid, delta: 2 },
     ],
+  };
+};
+
+const pasekEffect: CardEffectHandler = (context) => {
+  const { state, actor, card, row } = context;
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+  if (state.sides[actor].unitDiedThisRound) {
+    const side = nextState.sides[actor];
+    const playedCard = side.board[row].find(
+      (instance) => instance.uid === card.uid,
+    );
+    if (!playedCard) {
+      throw new RangeError(`Played card ${card.uid} is missing from the board`);
+    }
+    const bonus = playedCard.bonus + 2;
+    nextState = {
+      ...nextState,
+      sides: {
+        ...nextState.sides,
+        [actor]: {
+          ...side,
+          board: {
+            ...side.board,
+            [row]: side.board[row].map((instance) =>
+              instance.uid === card.uid ? { ...instance, bonus } : instance,
+            ),
+          },
+        },
+      },
+    };
+    events.push({
+      type: 'card-boosted',
+      actor,
+      row,
+      cardUid: card.uid,
+      delta: 2,
+    });
+  }
+  const drawDiscardResult = drawAndDiscardCard(context, nextState);
+  return {
+    state: drawDiscardResult.state,
+    events: [...events, ...drawDiscardResult.events],
   };
 };
 
@@ -1311,6 +1355,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_humbaraci', humbaraciEffect],
   ['hist_akinci', akinciEffect],
   ['hist_sipahowie', sipahowieEffect],
+  ['hist_pasek', pasekEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

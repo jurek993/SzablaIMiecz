@@ -30,6 +30,7 @@ export interface BattleSideState {
   firstSiegeDmgReduced: boolean;
   vaubanShieldUsed: boolean;
   playedSiegeThisRound: boolean;
+  unitDiedThisRound: boolean;
   horn: Record<BattleRow, boolean>;
   fireTokens: number;
   powder: number;
@@ -385,6 +386,7 @@ function createSideState(
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
     playedSiegeThisRound: false,
+    unitDiedThisRound: false,
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: startingPowder,
@@ -461,6 +463,7 @@ function prepareSideForNextRound(
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
       playedSiegeThisRound: false,
+      unitDiedThisRound: false,
       horn: { close: false, ranged: false, siege: false },
       fireTokens: 0,
       activeOrder: null,
@@ -975,6 +978,7 @@ export function applyBattleAction(
     let grave = targetState.grave;
 
     if (killed) {
+      targetState = { ...targetState, unitDiedThisRound: true };
       const deceased = {
         ...damagedCard,
         damage: 0,
