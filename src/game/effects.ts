@@ -18,6 +18,7 @@ interface CardEffectContext {
   row: BattleRow;
   targetCardUid?: string;
   targetCardUids?: string[];
+  targetPosition?: number;
   discardCardUid?: string;
   portChoice?: 'powder' | 'exchange';
   dealDamage: (
@@ -390,6 +391,70 @@ const galeonEffect: CardEffectHandler = (context) => {
   }
 
   return { state: nextState, events };
+};
+
+const herreruelosEffect: CardEffectHandler = ({
+  state,
+  actor,
+  targetCardUid,
+  targetPosition,
+}) => {
+  if (!targetCardUid) return { state, events: [] };
+  const side = state.sides[actor];
+  const ranged = [...side.board.ranged];
+  const targetIndex = ranged.findIndex(
+    (instance) => instance.uid === targetCardUid,
+  );
+  const target = ranged[targetIndex];
+  if (
+    !target ||
+    getCardDefinition(target).hero ||
+    getCardDefinition(target).immovable
+  ) {
+    throw new RangeError(`Card ${targetCardUid} cannot be moved by Herreruelos`);
+  }
+  ranged.splice(targetIndex, 1);
+  if (
+    typeof targetPosition !== 'number' ||
+    !Number.isInteger(targetPosition) ||
+    targetPosition < 0 ||
+    targetPosition > ranged.length
+  ) {
+    throw new RangeError('Herreruelos requires a valid Ranged position');
+  }
+  ranged.splice(targetPosition, 0, {
+    ...target,
+    bonus: target.bonus + 1,
+  });
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          board: { ...side.board, ranged },
+        },
+      },
+    },
+    events: [
+      {
+        type: 'card-moved',
+        actor,
+        cardUid: target.uid,
+        fromRow: 'ranged',
+        toRow: 'ranged',
+      },
+      {
+        type: 'card-boosted',
+        actor,
+        row: 'ranged',
+        cardUid: target.uid,
+        delta: 1,
+      },
+    ],
+  };
 };
 
 const cardDefinitions = new Map(
@@ -1791,6 +1856,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['volley_2', volleyEffect],
   ['hist_dziala_szw', swedishCannonEffect],
   ['hist_galeon', galeonEffect],
+  ['hist_herreruelos', herreruelosEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

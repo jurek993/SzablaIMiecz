@@ -3004,4 +3004,91 @@ describe('registered weather card effects', () => {
       }),
     ).toThrow(RangeError);
   });
+
+  it('moves a selected Herreruelos ally to the requested position and boosts it', () => {
+    const herreruelos = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_herreruelos',
+    );
+    const rangedUnits = CARD_DEFINITIONS.filter(
+      (card) =>
+        card.row === 'ranged' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    ).slice(0, 3);
+    if (!herreruelos || rangedUnits.length < 3) {
+      throw new Error('Expected Herreruelos and movable Ranged units');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'herreruelos',
+            definitionId: herreruelos.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            ranged: rangedUnits.map((definition, index) => ({
+              uid: `ranged-${index}`,
+              definitionId: definition.id,
+              damage: 0,
+              bonus: 0,
+            })),
+          },
+        },
+      },
+    };
+    const action = {
+      type: 'PLAY_CARD' as const,
+      actor: 'player' as const,
+      cardUid: 'herreruelos',
+      row: 'close' as const,
+      targetCardUid: 'ranged-1',
+    };
+
+    expect(() => applyBattleAction(initial, action)).toThrow(RangeError);
+
+    const result = applyBattleAction(initial, {
+      ...action,
+      targetPosition: 2,
+    });
+
+    expect(result.state.sides.player.board.ranged).toMatchObject([
+      { uid: 'ranged-0', bonus: 0 },
+      { uid: 'ranged-2', bonus: 0 },
+      { uid: 'ranged-1', bonus: 1 },
+    ]);
+    expect(result.events).toContainEqual({
+      type: 'card-moved',
+      actor: 'player',
+      cardUid: 'ranged-1',
+      fromRow: 'ranged',
+      toRow: 'ranged',
+    });
+    expect(result.events).toContainEqual({
+      type: 'card-boosted',
+      actor: 'player',
+      row: 'ranged',
+      cardUid: 'ranged-1',
+      delta: 1,
+    });
+  });
 });

@@ -129,6 +129,7 @@ export type BattleAction = {
   salwaTargetUid?: string;
   targetCardUid?: string;
   targetCardUids?: string[];
+  targetPosition?: number;
   discardCardUid?: string;
   portChoice?: 'powder' | 'exchange';
 } | {
@@ -1071,6 +1072,7 @@ export function applyBattleAction(
         row: action.row,
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
+        targetPosition: action.targetPosition,
         discardCardUid: action.discardCardUid,
         portChoice: action.portChoice,
         dealDamage: (
@@ -1279,6 +1281,7 @@ export function applyBattleAction(
       row: action.row,
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
+      targetPosition: action.targetPosition,
       discardCardUid: action.discardCardUid,
       portChoice: action.portChoice,
       dealDamage: (
