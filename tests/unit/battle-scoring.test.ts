@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
-import type { BattleSideState, CardInstance } from '../../src/game/battle';
-import { scoreCard, scoreRow, scoreSide } from '../../src/game/scoring';
+import {
+  createBattleState,
+  type BattleRow,
+  type BattleSideState,
+  type BattleState,
+  type CardInstance,
+} from '../../src/game/battle';
+import {
+  scoreBattleCard,
+  scoreCard,
+  scoreRow,
+  scoreSide,
+} from '../../src/game/scoring';
 
 function instance(definitionId: string, uid: string, damage = 0, bonus = 0): CardInstance {
   return { uid, definitionId, damage, bonus };
@@ -28,6 +39,33 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     hand: [],
     grave: [],
     board: { close: cards, ranged: [], siege: [] },
+  };
+}
+
+function battleState(
+  terrainId: BattleState['terrainId'],
+  playerBoard: Partial<Record<BattleRow, CardInstance[]>> = {},
+  aiBoard: Partial<Record<BattleRow, CardInstance[]>> = {},
+): BattleState {
+  const state = createBattleState({
+    seed: 912,
+    terrainId,
+    player: { factionId: 'poland', leaderId: 'pl_l1' },
+    ai: { factionId: 'france', leaderId: 'fr_l1' },
+  });
+  return {
+    ...state,
+    sides: {
+      ...state.sides,
+      player: {
+        ...state.sides.player,
+        board: { ...state.sides.player.board, ...playerBoard },
+      },
+      ai: {
+        ...state.sides.ai,
+        board: { ...state.sides.ai.board, ...aiBoard },
+      },
+    },
   };
 }
 
@@ -85,5 +123,130 @@ describe('battle scoring', () => {
       total: 0,
       hasUnits: false,
     });
+  });
+
+  it('applies registered historical battle-scoring effects', () => {
+    const wybraniecka = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_wybraniecka',
+    );
+    const officer = CARD_DEFINITIONS.find(
+      (card) => card.subTags?.includes('oficer'),
+    );
+    const tercio = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_tercio_flandes',
+    );
+    const pike = CARD_DEFINITIONS.find(
+      (card) =>
+        card.id !== tercio?.id &&
+        (card.subTags?.includes('pikinierzy') ||
+          card.subTags?.includes('arkebuzerzy')),
+    );
+    const cossack = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kozacy_zap',
+    );
+    const alba = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_alba',
+    );
+    const kordecki = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kordecki',
+    );
+    const vauban = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_vauban',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (
+      !wybraniecka ||
+      !officer ||
+      !tercio ||
+      !pike ||
+      !cossack ||
+      !alba ||
+      !kordecki ||
+      !vauban ||
+      !unit ||
+      !hero
+    ) {
+      throw new Error('Expected historical scoring and unit definitions');
+    }
+
+    const wybranieckaInstance = instance(wybraniecka.id, 'wybraniecka');
+    const officerState = battleState('plain', {
+      close: [wybranieckaInstance],
+      siege: [instance(officer.id, 'officer')],
+    });
+    expect(
+      scoreBattleCard(
+        officerState,
+        'player',
+        'close',
+        wybranieckaInstance,
+      ),
+    ).toBe(wybraniecka.str + 1);
+
+    const tercioInstance = instance(tercio.id, 'tercio');
+    const tercioState = battleState('plain', {
+      close: [tercioInstance],
+      ranged: [instance(pike.id, 'pike')],
+    });
+    expect(
+      scoreBattleCard(tercioState, 'player', 'close', tercioInstance),
+    ).toBe(tercio.str + 1);
+
+    const cossackInstance = instance(cossack.id, 'cossack');
+    const plainState = battleState('plain', { close: [cossackInstance] });
+    const riverState = battleState('river', { close: [cossackInstance] });
+    expect(scoreBattleCard(plainState, 'player', 'close', cossackInstance)).toBe(
+      cossack.str,
+    );
+    expect(scoreBattleCard(riverState, 'player', 'close', cossackInstance)).toBe(
+      cossack.str + 2,
+    );
+
+    const rangedUnit = instance(unit.id, 'ranged-unit');
+    const albaState = battleState(
+      'plain',
+      { ranged: [rangedUnit] },
+      { ranged: [instance(alba.id, 'alba')] },
+    );
+    expect(
+      scoreBattleCard(albaState, 'player', 'ranged', rangedUnit),
+    ).toBe(Math.max(1, unit.str - 1));
+    expect(
+      scoreBattleCard(
+        albaState,
+        'player',
+        'ranged',
+        instance(hero.id, 'hero'),
+      ),
+    ).toBe(hero.str);
+
+    const rangedKordeckiState = battleState('fortress', {
+      ranged: [
+        instance(kordecki.id, 'kordecki'),
+        instance(unit.id, 'kordecki-target'),
+      ],
+    });
+    expect(
+      scoreBattleCard(
+        rangedKordeckiState,
+        'player',
+        'ranged',
+        instance(unit.id, 'kordecki-target'),
+      ),
+    ).toBe(unit.str + 1);
+    const siegeVaubanState = battleState('fortress', {
+      siege: [instance(vauban.id, 'vauban'), instance(unit.id, 'vauban-target')],
+    });
+    expect(
+      scoreBattleCard(
+        siegeVaubanState,
+        'player',
+        'siege',
+        instance(unit.id, 'vauban-target'),
+      ),
+    ).toBe(unit.str + 1);
   });
 });

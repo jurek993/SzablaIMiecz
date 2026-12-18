@@ -32,6 +32,139 @@ function getDefinition(instance: CardInstance) {
   return definition;
 }
 
+interface BattleScoringEffectContext {
+  state: BattleState;
+  playerId: PlayerId;
+  row: BattleRow;
+  instance: CardInstance;
+  sourcePlayerId: PlayerId;
+  sourceRow: BattleRow;
+  source: CardInstance;
+}
+
+type BattleScoringEffect = (context: BattleScoringEffectContext) => number;
+
+const battleScoringEffects = new Map<string, BattleScoringEffect>([
+  [
+    'hist_wybraniecka',
+    ({ state, playerId, instance, sourcePlayerId, source }) => {
+      if (sourcePlayerId !== playerId || source.uid !== instance.uid) return 0;
+      return (['close', 'ranged', 'siege'] as const).some((row) =>
+        state.sides[playerId].board[row].some((card) =>
+          getDefinition(card).subTags?.includes('oficer'),
+        ),
+      )
+        ? 1
+        : 0;
+    },
+  ],
+  [
+    'hist_tercio_flandes',
+    ({ state, playerId, instance, sourcePlayerId, source }) => {
+      if (sourcePlayerId !== playerId || source.uid !== instance.uid) return 0;
+      return (['close', 'ranged'] as const).some((row) =>
+        state.sides[playerId].board[row].some(
+          (card) =>
+            card.uid !== instance.uid &&
+            getDefinition(card).subTags?.some((tag) =>
+              ['pikinierzy', 'arkebuzerzy'].includes(tag),
+            ),
+        ),
+      )
+        ? 1
+        : 0;
+    },
+  ],
+  [
+    'hist_kozacy_zap',
+    ({ state, playerId, instance, sourcePlayerId, source }) =>
+      sourcePlayerId === playerId &&
+      source.uid === instance.uid &&
+      (state.terrainId === 'river' || state.terrainId === 'forest')
+        ? 2
+        : 0,
+  ],
+  [
+    'hist_alba',
+    ({ state, playerId, row, sourcePlayerId, sourceRow, source }) => {
+      if (
+        sourcePlayerId === playerId ||
+        row !== 'ranged' ||
+        sourceRow !== 'ranged'
+      ) {
+        return 0;
+      }
+      const firstAlba = state.sides[sourcePlayerId].board.ranged.find(
+        (card) => getDefinition(card).ability === 'hist_alba',
+      );
+      return firstAlba?.uid === source.uid ? -1 : 0;
+    },
+  ],
+  [
+    'hist_kordecki',
+    ({ state, playerId, row, sourcePlayerId, sourceRow, source }) => {
+      if (
+        state.terrainId !== 'fortress' ||
+        sourcePlayerId !== playerId ||
+        row !== 'ranged' ||
+        sourceRow !== 'ranged'
+      ) {
+        return 0;
+      }
+      const firstKordecki = state.sides[playerId].board.ranged.find(
+        (card) => getDefinition(card).ability === 'hist_kordecki',
+      );
+      return firstKordecki?.uid === source.uid ? 1 : 0;
+    },
+  ],
+  [
+    'hist_vauban',
+    ({ state, playerId, row, sourcePlayerId, sourceRow, source }) => {
+      if (
+        state.terrainId !== 'fortress' ||
+        sourcePlayerId !== playerId ||
+        row !== 'siege' ||
+        sourceRow !== 'siege'
+      ) {
+        return 0;
+      }
+      const firstVauban = state.sides[playerId].board.siege.find(
+        (card) => getDefinition(card).ability === 'hist_vauban',
+      );
+      return firstVauban?.uid === source.uid ? 1 : 0;
+    },
+  ],
+]);
+
+function getBattleScoringEffectModifier(
+  state: BattleState,
+  playerId: PlayerId,
+  row: BattleRow,
+  instance: CardInstance,
+): number {
+  let modifier = 0;
+  for (const sourcePlayerId of ['player', 'ai'] as const) {
+    for (const sourceRow of ['close', 'ranged', 'siege'] as const) {
+      for (const source of state.sides[sourcePlayerId].board[sourceRow]) {
+        const handler = battleScoringEffects.get(
+          getDefinition(source).ability,
+        );
+        if (!handler) continue;
+        modifier += handler({
+          state,
+          playerId,
+          row,
+          instance,
+          sourcePlayerId,
+          sourceRow,
+          source,
+        });
+      }
+    }
+  }
+  return modifier;
+}
+
 export function scoreCard(
   instance: CardInstance,
   options: ScoreOptions = {},
@@ -124,6 +257,12 @@ export function scoreBattleCard(
     definition.ability === 'spy' && state.sides[playerId].factionId === 'france'
       ? 1
       : 0;
+  const battleScoringModifier = getBattleScoringEffectModifier(
+    state,
+    playerId,
+    row,
+    instance,
+  );
 
   return Math.max(
     1,
@@ -134,7 +273,8 @@ export function scoreBattleCard(
       rowDebuff +
       hornBonus +
       spySynergyBonus -
-      spyPenalty,
+      spyPenalty +
+      battleScoringModifier,
   );
 }
 
