@@ -17,6 +17,13 @@ interface CardEffectContext {
   row: BattleRow;
   targetCardUid?: string;
   targetCardUids?: string[];
+  dealDamage: (
+    state: BattleState,
+    target: PlayerId,
+    row: BattleRow,
+    cardUid: string,
+    amount: number,
+  ) => BattleActionResult;
 }
 
 type CardEffectHandler = (
@@ -258,6 +265,39 @@ const aztecGoldEffect: CardEffectHandler = (context) => {
   };
 };
 
+const barbarianAmbushEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const targets = (['close', 'ranged', 'siege'] as const)
+    .flatMap((row) =>
+      state.sides[opponent].board[row]
+        .filter((instance) => !cardDefinitions.get(instance.definitionId)?.hero)
+        .map((card) => ({
+          row,
+          card,
+          strength: scoreBattleCard(state, opponent, row, card),
+        })),
+    )
+    .sort((left, right) => right.strength - left.strength)
+    .slice(0, 2);
+
+  const consumed = consumeCard(context, state, []);
+  let nextState = consumed.state;
+  const events = [...consumed.events];
+  for (const target of targets) {
+    const result = context.dealDamage(
+      nextState,
+      opponent,
+      target.row,
+      target.card.uid,
+      2,
+    );
+    nextState = result.state;
+    events.push(...result.events);
+  }
+  return { state: nextState, events };
+};
+
 const scorchEffect: CardEffectHandler = (context) => {
   const targets = (['player', 'ai'] as const).flatMap((playerId) =>
     (['close', 'ranged', 'siege'] as const).flatMap((row) =>
@@ -332,6 +372,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['scorch', scorchEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
+  ['sp_barb_ambush', barbarianAmbushEffect],
 ]);
 
 export function resolveCardEffect(

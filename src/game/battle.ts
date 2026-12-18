@@ -1001,6 +1001,15 @@ export function applyBattleAction(
         row: action.row,
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
+        dealDamage: (currentState, target, row, cardUid, amount) =>
+          applyBattleAction(currentState, {
+            type: 'DEAL_DAMAGE',
+            actor: action.actor,
+            target,
+            row,
+            cardUid,
+            amount,
+          }),
       });
       if (!effectResult) {
         throw new BattleActionError(

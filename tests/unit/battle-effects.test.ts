@@ -517,4 +517,73 @@ describe('registered weather card effects', () => {
       'gold',
     ]);
   });
+
+  it('uses the shared damage action on the two strongest ambush targets', () => {
+    const ambush = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_barb_ambush',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!ambush || !unit || !hero) {
+      throw new Error('Expected ambush, unit, and hero definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'ambush', definitionId: ambush.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              { uid: 'strongest', definitionId: unit.id, damage: 0, bonus: 3 },
+              { uid: 'second', definitionId: unit.id, damage: 0, bonus: 2 },
+              { uid: 'weakest', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'ambush',
+      row: 'close',
+    });
+
+    expect(result.state.sides.ai.board.close).toMatchObject([
+      { uid: 'strongest', damage: 2, bonus: 3 },
+      { uid: 'second', damage: 2, bonus: 2 },
+      { uid: 'weakest', damage: 0, bonus: 0 },
+      { uid: 'hero', damage: 0, bonus: 0 },
+    ]);
+    expect(result.events).toContainEqual({
+      type: 'damage-applied',
+      actor: 'player',
+      target: 'ai',
+      row: 'close',
+      cardUid: 'strongest',
+      amount: 2,
+    });
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'ambush',
+    ]);
+  });
 });
