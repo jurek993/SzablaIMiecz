@@ -73,6 +73,13 @@ export type BattleAction = {
   row: BattleRow;
   delta: number;
 } | {
+  type: 'DEAL_DAMAGE';
+  actor: PlayerId;
+  target: PlayerId;
+  row: BattleRow;
+  cardUid: string;
+  amount: number;
+} | {
   type: 'PLAY_CARD';
   actor: PlayerId;
   cardUid: string;
@@ -101,6 +108,20 @@ export type BattleEvent =
       delta: number;
       morale: number;
     }
+  | {
+      type: 'damage-applied';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+      amount: number;
+    }
+  | {
+      type: 'unit-died';
+      target: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -123,7 +144,9 @@ export type BattleActionErrorCode =
   | 'CARD_NOT_IN_HAND'
   | 'CARD_EFFECT_REQUIRED'
   | 'INVALID_ROW'
-  | 'INVALID_MORALE_DELTA';
+  | 'INVALID_MORALE_DELTA'
+  | 'CARD_NOT_ON_BOARD'
+  | 'INVALID_DAMAGE_AMOUNT';
 
 export class BattleActionError extends Error {
   constructor(
@@ -371,6 +394,114 @@ export function applyBattleAction(
           morale,
         },
       ],
+    };
+  }
+
+  if (action.type === 'DEAL_DAMAGE') {
+    if (!Number.isFinite(action.amount)) {
+      throw new BattleActionError(
+        'INVALID_DAMAGE_AMOUNT',
+        `Damage amount must be finite: ${action.amount}`,
+      );
+    }
+    if (action.amount <= 0) return { state, events: [] };
+
+    const targetState = state.sides[action.target];
+    const rowCards = targetState.board[action.row];
+    const cardIndex = rowCards.findIndex(
+      (instance) => instance.uid === action.cardUid,
+    );
+    if (cardIndex < 0) {
+      throw new BattleActionError(
+        'CARD_NOT_ON_BOARD',
+        `Card instance ${action.cardUid} is not in ${action.target}'s ${action.row} row`,
+      );
+    }
+
+    const targetCard = rowCards[cardIndex];
+    const definition = cardDefinitions.get(targetCard.definitionId);
+    if (!definition) {
+      throw new BattleActionError(
+        'INVALID_SETUP',
+        `Unknown card definition: ${targetCard.definitionId}`,
+      );
+    }
+    if (definition.hero || definition.special || definition.traitor) {
+      return { state, events: [] };
+    }
+
+    const damage = targetCard.damage + action.amount;
+    if (!Number.isFinite(damage)) {
+      throw new BattleActionError(
+        'INVALID_DAMAGE_AMOUNT',
+        `Damage exceeds the supported range for ${action.cardUid}`,
+      );
+    }
+    const damagedCard = { ...targetCard, damage };
+    const bondCount =
+      definition.ability === 'bond' && definition.bondKey
+        ? rowCards.filter((instance) => {
+            const bondedDefinition = cardDefinitions.get(instance.definitionId);
+            return (
+              bondedDefinition?.ability === 'bond' &&
+              bondedDefinition.bondKey === definition.bondKey
+            );
+          }).length
+        : 0;
+    const baseStrength = definition.str * (bondCount > 1 ? bondCount : 1);
+    const killed =
+      baseStrength +
+        damagedCard.bonus +
+        (damagedCard.terrainPenalty ?? 0) -
+        damagedCard.damage <=
+      0;
+    const events: BattleEvent[] = [
+      {
+        type: 'damage-applied',
+        actor: action.actor,
+        target: action.target,
+        row: action.row,
+        cardUid: action.cardUid,
+        amount: action.amount,
+      },
+    ];
+    let updatedRow: CardInstance[];
+    let grave = targetState.grave;
+
+    if (killed) {
+      const deceased = {
+        ...damagedCard,
+        damage: 0,
+        bonus: 0,
+        terrainPenalty: 0,
+      };
+      updatedRow = rowCards.filter((_, index) => index !== cardIndex);
+      grave = [...grave, deceased];
+      events.push({
+        type: 'unit-died',
+        target: action.target,
+        row: action.row,
+        cardUid: action.cardUid,
+      });
+    } else {
+      updatedRow = rowCards.map((instance, index) =>
+        index === cardIndex ? damagedCard : instance,
+      );
+    }
+
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.target]: {
+            ...targetState,
+            grave,
+            board: { ...targetState.board, [action.row]: updatedRow },
+          },
+        },
+      },
+      events,
     };
   }
 
