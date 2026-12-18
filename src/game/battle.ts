@@ -175,7 +175,7 @@ export type BattleEvent =
       actor: PlayerId;
       delta: number;
       fireTokens: number;
-      reason: 'close-boost' | 'unit-played';
+      reason: 'close-boost' | 'unit-played' | 'hist-conde';
     }
   | {
       type: 'powder-changed';

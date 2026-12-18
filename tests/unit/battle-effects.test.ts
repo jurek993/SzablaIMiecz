@@ -3091,4 +3091,73 @@ describe('registered weather card effects', () => {
       delta: 1,
     });
   });
+
+  it('lets Condé spend Fire to damage a selected enemy close unit', () => {
+    const conde = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_conde',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!conde || !target) {
+      throw new Error('Expected Condé and an enemy Close unit definition');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [
+          { uid: 'conde', definitionId: conde.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'poland', leaderId: 'pl_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: { ...created.sides.player, fireTokens: 1 },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'enemy', definitionId: target.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'conde',
+      row: 'close',
+      targetCardUid: 'enemy',
+    });
+
+    expect(result.state.sides.player.fireTokens).toBe(0);
+    expect(result.state.sides.ai.board.close[0]?.damage).toBe(2);
+    expect(result.events).toContainEqual({
+      type: 'fire-changed',
+      actor: 'player',
+      delta: -1,
+      fireTokens: 0,
+      reason: 'hist-conde',
+    });
+    expect(result.events).toContainEqual({
+      type: 'damage-applied',
+      actor: 'player',
+      target: 'ai',
+      row: 'close',
+      cardUid: 'enemy',
+      amount: 2,
+    });
+  });
 });

@@ -457,6 +457,56 @@ const herreruelosEffect: CardEffectHandler = ({
   };
 };
 
+const condeEffect: CardEffectHandler = ({
+  state,
+  actor,
+  targetCardUid,
+  dealDamage,
+}) => {
+  if (!targetCardUid || targetCardUid === 'SKIP_POWDER') {
+    return { state, events: [] };
+  }
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const target = state.sides[opponent].board.close.find(
+    (instance) => instance.uid === targetCardUid,
+  );
+  if (!target || getCardDefinition(target).hero) {
+    throw new RangeError(`Card ${targetCardUid} is not a valid Condé target`);
+  }
+  const side = state.sides[actor];
+  if (side.fireTokens < 1) {
+    throw new RangeError('Condé requires one Fire token');
+  }
+  const fireTokens = side.fireTokens - 1;
+  const fireState: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [actor]: { ...side, fireTokens },
+    },
+  };
+  const damageResult = dealDamage(
+    fireState,
+    opponent,
+    'close',
+    target.uid,
+    2,
+  );
+  return {
+    state: damageResult.state,
+    events: [
+      {
+        type: 'fire-changed',
+        actor,
+        delta: -1,
+        fireTokens,
+        reason: 'hist-conde',
+      },
+      ...damageResult.events,
+    ],
+  };
+};
+
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -1857,6 +1907,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_dziala_szw', swedishCannonEffect],
   ['hist_galeon', galeonEffect],
   ['hist_herreruelos', herreruelosEffect],
+  ['hist_conde', condeEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],
