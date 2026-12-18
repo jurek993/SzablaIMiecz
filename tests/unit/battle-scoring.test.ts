@@ -14,6 +14,7 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     leaderUsed: false,
     gems: 2,
     passed: false,
+    morale: { close: 0, ranged: 0, siege: 0 },
     deck: [],
     hand: [],
     grave: [],
@@ -68,6 +69,11 @@ describe('battle scoring', () => {
       'close',
     );
 
-    expect(rowScore).toEqual({ cardsSum: 0, total: 0, hasUnits: false });
+    expect(rowScore).toEqual({
+      cardsSum: 0,
+      moraleDelta: 0,
+      total: 0,
+      hasUnits: false,
+    });
   });
 });

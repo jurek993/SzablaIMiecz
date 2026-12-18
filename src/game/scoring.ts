@@ -7,10 +7,12 @@ export interface ScoreOptions {
 
 export interface RowScore {
   cardsSum: number;
+  moraleDelta: number;
   total: number;
   hasUnits: boolean;
 }
 
+const moraleDeltas = [-3, -1, 0, 1, 3] as const;
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -53,10 +55,16 @@ export function scoreRow(
     (sum, instance) => sum + scoreCard(instance, options),
     0,
   );
+  const moraleLevel = Math.max(
+    -2,
+    Math.min(2, Math.round(side.morale[row] || 0)),
+  );
+  const moraleDelta = hasUnits ? moraleDeltas[moraleLevel + 2] : 0;
 
   return {
     cardsSum,
-    total: hasUnits ? cardsSum : 0,
+    moraleDelta,
+    total: hasUnits ? Math.max(0, cardsSum + moraleDelta) : 0,
     hasUnits,
   };
 }

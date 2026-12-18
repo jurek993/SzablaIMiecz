@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { CARD_DEFINITIONS } from '../../src/content/cards';
+import type { BattleRow, BattleSideState, CardInstance } from '../../src/game/battle';
+import { scoreRow } from '../../src/game/scoring';
+
+type MoraleSide = BattleSideState & {
+  morale: Record<BattleRow, number>;
+};
+
+function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
+  return {
+    factionId: 'poland',
+    leaderId: 'pl_l1',
+    leaderUsed: false,
+    gems: 2,
+    passed: false,
+    deck: [],
+    hand: [],
+    grave: [],
+    board: { close: cards, ranged: [], siege: [] },
+    morale: { close: moraleLevel, ranged: moraleLevel, siege: moraleLevel },
+  };
+}
+
+describe('morale scoring', () => {
+  it('applies each current morale tier to a row with units', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close-row unit definition');
+
+    const deltas = new Map([
+      [-2, -3],
+      [-1, -1],
+      [0, 0],
+      [1, 1],
+      [2, 3],
+    ]);
+
+    for (const [level, moraleDelta] of deltas) {
+      expect(
+        scoreRow(createSide([{ uid: 'unit', definitionId: unit.id, damage: 0, bonus: 0 }], level), 'close'),
+      ).toEqual({
+        cardsSum: unit.str,
+        moraleDelta,
+        total: Math.max(0, unit.str + moraleDelta),
+        hasUnits: true,
+      });
+    }
+  });
+
+  it('does not score morale on an empty row', () => {
+    expect(scoreRow(createSide([], 2), 'siege')).toEqual({
+      cardsSum: 0,
+      moraleDelta: 0,
+      total: 0,
+      hasUnits: false,
+    });
+  });
+});

@@ -24,6 +24,7 @@ export interface BattleSideState {
   leaderUsed: boolean;
   gems: number;
   passed: boolean;
+  morale: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
   grave: CardInstance[];
@@ -174,6 +175,7 @@ function createSideState(
     leaderUsed: false,
     gems: 2,
     passed: false,
+    morale: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck),
     hand: copyInstances(hand),
     grave: [],
@@ -226,6 +228,7 @@ function prepareSideForNextRound(
       ...side,
       leaderUsed: false,
       passed: false,
+      morale: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
       grave: [...side.grave, ...discarded],

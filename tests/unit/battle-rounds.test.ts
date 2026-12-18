@@ -62,6 +62,13 @@ describe('battle round lifecycle', () => {
       {
         ...ended.state,
         weather: { frost: true, fog: true, rain: true },
+        sides: {
+          ...ended.state.sides,
+          player: {
+            ...ended.state.sides.player,
+            morale: { close: 2, ranged: -2, siege: 1 },
+          },
+        },
       },
       { type: 'START_NEXT_ROUND', winner: 'ai' },
     );
@@ -89,6 +96,11 @@ describe('battle round lifecycle', () => {
     expect(nextRound.state.sides.player.board.close).toEqual([]);
     expect(nextRound.state.sides.player.passed).toBe(false);
     expect(nextRound.state.sides.player.leaderUsed).toBe(false);
+    expect(nextRound.state.sides.player.morale).toEqual({
+      close: 0,
+      ranged: 0,
+      siege: 0,
+    });
     expect(nextRound.events).toEqual([
       {
         type: 'round-started',
