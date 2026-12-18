@@ -197,7 +197,7 @@ const whiteFlagEffect: CardEffectHandler = (context) => {
     events.push({ type: 'card-returned', actor, cardUid: targetUid });
   }
 
-  return consumeCard(
+  const consumed = consumeCard(
     context,
     {
       ...state,
@@ -205,6 +205,16 @@ const whiteFlagEffect: CardEffectHandler = (context) => {
     },
     events,
   );
+  const moraleResult = context.adjustMorale(
+    consumed.state,
+    actor,
+    'close',
+    1,
+  );
+  return {
+    state: moraleResult.state,
+    events: [...consumed.events, ...moraleResult.events],
+  };
 };
 
 const aztecGoldEffect: CardEffectHandler = (context) => {
@@ -416,6 +426,51 @@ const typhusEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const countermarchEffect: CardEffectHandler = (context) => {
+  const { state, actor, row } = context;
+  const consumed = consumeCard(context, state, []);
+  const side = consumed.state.sides[actor];
+  const targets = side.board[row]
+    .filter((instance) => {
+      const definition = cardDefinitions.get(instance.definitionId);
+      return definition && !definition.hero && !definition.immovable;
+    })
+    .slice(0, 2);
+  const targetUids = new Set(targets.map((target) => target.uid));
+  const stateWithBoosts: BattleState = {
+    ...consumed.state,
+    sides: {
+      ...consumed.state.sides,
+      [actor]: {
+        ...side,
+        board: {
+          ...side.board,
+          [row]: side.board[row].map((instance) =>
+            targetUids.has(instance.uid)
+              ? { ...instance, bonus: instance.bonus + 1 }
+              : instance,
+          ),
+        },
+      },
+    },
+  };
+  const moraleResult = context.adjustMorale(stateWithBoosts, actor, row, 1);
+  return {
+    state: moraleResult.state,
+    events: [
+      ...consumed.events,
+      ...targets.map((target) => ({
+        type: 'card-boosted' as const,
+        actor,
+        row,
+        cardUid: target.uid,
+        delta: 1,
+      })),
+      ...moraleResult.events,
+    ],
+  };
+};
+
 const scorchEffect: CardEffectHandler = (context) => {
   const targets = (['player', 'ai'] as const).flatMap((playerId) =>
     (['close', 'ranged', 'siege'] as const).flatMap((row) =>
@@ -474,6 +529,63 @@ const scorchEffect: CardEffectHandler = (context) => {
   return { state, events: [...consumed.events, ...events] };
 };
 
+const spyEffect: CardEffectHandler = (context) => {
+  const { state, actor, card, definition, row } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const side = state.sides[actor];
+  const deck = [...side.deck];
+  const drawnCards = [];
+  while (drawnCards.length < 2 && deck.length > 0) {
+    const drawn = deck.pop();
+    if (drawn) drawnCards.push(drawn);
+  }
+
+  const hand = side.hand.filter((instance) => instance.uid !== card.uid);
+  const nextState: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [actor]: {
+        ...side,
+        deck,
+        hand: [...hand, ...drawnCards],
+      },
+      [opponent]: {
+        ...state.sides[opponent],
+        board: {
+          ...state.sides[opponent].board,
+          [row]: [...state.sides[opponent].board[row], { ...card }],
+        },
+      },
+    },
+  };
+  const events: BattleActionResult['events'] = [
+    {
+      type: 'card-played',
+      actor,
+      cardUid: card.uid,
+      definitionId: definition.id,
+      row,
+    },
+    {
+      type: 'spy-placed',
+      actor,
+      target: opponent,
+      row,
+      cardUid: card.uid,
+    },
+  ];
+  if (drawnCards.length > 0) {
+    events.push({
+      type: 'cards-drawn',
+      actor,
+      count: drawnCards.length,
+      cardUids: drawnCards.map((instance) => instance.uid),
+    });
+  }
+  return { state: nextState, events };
+};
+
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
@@ -494,6 +606,8 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['sp_gemuse_kebab', kebabEffect],
   ['sp_liberum_veto', liberumVetoEffect],
   ['hist_tyfus', typhusEffect],
+  ['hist_kontrmarsz', countermarchEffect],
+  ['spy', spyEffect],
 ]);
 
 export function resolveCardEffect(

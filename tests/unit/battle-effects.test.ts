@@ -442,6 +442,7 @@ describe('registered weather card effects', () => {
     expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
       'white-flag',
     ]);
+    expect(result.state.sides.player.morale.close).toBe(1);
   });
 
   it('uses the selected eligible ranged target for Aztec Gold', () => {
@@ -818,5 +819,160 @@ describe('registered weather card effects', () => {
     expect(scoreBattleRow(result.state, 'player', 'close').cardsSum).toBe(
       closeUnit.str,
     );
+  });
+
+  it('boosts up to two movable units and morale in the selected row with Countermarch', () => {
+    const countermarch = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kontrmarsz',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor && !card.immovable,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    const immovable = CARD_DEFINITIONS.find((card) => card.immovable);
+    if (!countermarch || !unit || !hero || !immovable) {
+      throw new Error('Expected Countermarch, unit, hero, and immovable definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'countermarch',
+            definitionId: countermarch.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            ranged: [
+              { uid: 'first', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'second', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'third', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+              { uid: 'immovable', definitionId: immovable.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'countermarch',
+      row: 'ranged',
+    });
+
+    expect(result.state.sides.player.board.ranged).toMatchObject([
+      { uid: 'first', bonus: 1 },
+      { uid: 'second', bonus: 1 },
+      { uid: 'third', bonus: 0 },
+      { uid: 'hero', bonus: 0 },
+      { uid: 'immovable', bonus: 0 },
+    ]);
+    expect(result.state.sides.player.morale.ranged).toBe(1);
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'player',
+      row: 'ranged',
+      delta: 1,
+      morale: 1,
+    });
+  });
+
+  it('places a spy on the enemy row and draws up to two cards from the deck', () => {
+    const spy = CARD_DEFINITIONS.find((card) => card.ability === 'spy');
+    const synergy = CARD_DEFINITIONS.find((card) => card.ability === 'spy_synergy');
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor && card.ability !== 'spy',
+    );
+    if (!spy || !synergy || !unit) {
+      throw new Error('Expected spy, synergy, and unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'spy', definitionId: spy.id, damage: 0, bonus: 0 }],
+        deck: [
+          { uid: 'draw-first', definitionId: unit.id, damage: 0, bonus: 0 },
+          { uid: 'draw-second', definitionId: unit.id, damage: 0, bonus: 0 },
+          { uid: 'draw-last', definitionId: unit.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              { uid: 'synergy', definitionId: synergy.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'spy',
+      row: spy.row === 'close' ? 'close' : 'ranged',
+    });
+
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'draw-last',
+      'draw-second',
+    ]);
+    expect(result.state.sides.player.deck.map((card) => card.uid)).toEqual([
+      'draw-first',
+    ]);
+    expect(result.state.sides.ai.board[spy.row === 'close' ? 'close' : 'ranged']).toContainEqual({
+      uid: 'spy',
+      definitionId: spy.id,
+      damage: 0,
+      bonus: 0,
+    });
+    expect(result.state.sides.player.grave).toEqual([]);
+    expect(
+      scoreBattleRow(
+        result.state,
+        'ai',
+        spy.row === 'close' ? 'close' : 'ranged',
+      ).cardsSum,
+    ).toBe(spy.str - 1);
+    expect(scoreBattleRow(result.state, 'ai', 'close').cardsSum).toBe(
+      synergy.str + 2,
+    );
+    expect(result.events).toContainEqual({
+      type: 'cards-drawn',
+      actor: 'player',
+      count: 2,
+      cardUids: ['draw-last', 'draw-second'],
+    });
   });
 });

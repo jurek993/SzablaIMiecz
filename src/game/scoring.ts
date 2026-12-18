@@ -105,6 +105,25 @@ export function scoreBattleCard(
       ? 2
       : 0;
   const rowDebuff = state.sides[playerId].rowDebuff[row];
+  const spyCount = (['player', 'ai'] as const).reduce(
+    (count, sideId) =>
+      count +
+      (['close', 'ranged', 'siege'] as const).reduce(
+        (rowCount, boardRow) =>
+          rowCount +
+          state.sides[sideId].board[boardRow].filter(
+            (card) => getDefinition(card).ability === 'spy',
+          ).length,
+        0,
+      ),
+    0,
+  );
+  const spySynergyBonus =
+    definition.ability === 'spy_synergy' ? spyCount * 2 : 0;
+  const spyPenalty =
+    definition.ability === 'spy' && state.sides[playerId].factionId === 'france'
+      ? 1
+      : 0;
 
   return Math.max(
     1,
@@ -113,7 +132,9 @@ export function scoreBattleCard(
       (instance.terrainPenalty || 0) -
       instance.damage -
       rowDebuff +
-      hornBonus,
+      hornBonus +
+      spySynergyBonus -
+      spyPenalty,
   );
 }
 

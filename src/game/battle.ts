@@ -225,6 +225,26 @@ export type BattleEvent =
       cardUid: string;
     }
   | {
+      type: 'card-boosted';
+      actor: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+      delta: number;
+    }
+  | {
+      type: 'cards-drawn';
+      actor: PlayerId;
+      count: number;
+      cardUids: string[];
+    }
+  | {
+      type: 'spy-placed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+    }
+  | {
       type: 'unit-captured';
       actor: PlayerId;
       from: PlayerId;
@@ -1004,6 +1024,13 @@ export function applyBattleAction(
       );
     }
     if (definition.special || definition.traitor || definition.ability === 'spy') {
+      if (definition.ability === 'spy' && definition.row !== action.row) {
+        throw new BattleActionError(
+          'INVALID_ROW',
+          `Spy ${instance.definitionId} must be played in ${definition.row}`,
+        );
+      }
+
       const effectResult = resolveCardEffect(definition.ability, {
         state,
         actor: action.actor,
