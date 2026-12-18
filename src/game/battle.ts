@@ -250,6 +250,12 @@ export type BattleEvent =
       cardUids: string[];
     }
   | {
+      type: 'hand-card-revealed';
+      actor: PlayerId;
+      target: PlayerId;
+      cardUid: string;
+    }
+  | {
       type: 'spy-placed';
       actor: PlayerId;
       target: PlayerId;

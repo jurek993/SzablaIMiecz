@@ -7,6 +7,7 @@ import type {
   CardInstance,
   PlayerId,
 } from './battle';
+import { nextRandom } from './rng';
 import { scoreBattleCard } from './scoring';
 
 interface CardEffectContext {
@@ -977,6 +978,63 @@ const humbaraciEffect: CardEffectHandler = (context) => {
   };
 };
 
+const akinciEffect: CardEffectHandler = (context) => {
+  const { state, actor, card, row } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+
+  if (state.sides[opponent].passed) {
+    const side = nextState.sides[actor];
+    const playedCard = side.board[row].find(
+      (instance) => instance.uid === card.uid,
+    );
+    if (!playedCard) {
+      throw new RangeError(`Played card ${card.uid} is missing from the board`);
+    }
+    const bonus = playedCard.bonus + 3;
+    nextState = {
+      ...nextState,
+      sides: {
+        ...nextState.sides,
+        [actor]: {
+          ...side,
+          board: {
+            ...side.board,
+            [row]: side.board[row].map((instance) =>
+              instance.uid === card.uid ? { ...instance, bonus } : instance,
+            ),
+          },
+        },
+      },
+    };
+    events.push({
+      type: 'card-boosted',
+      actor,
+      row,
+      cardUid: card.uid,
+      delta: 3,
+    });
+  }
+
+  const enemyHand = nextState.sides[opponent].hand;
+  if (enemyHand.length > 0) {
+    const random = nextRandom(nextState.rngState);
+    const revealed = enemyHand[Math.floor(random.value * enemyHand.length)];
+    if (!revealed) {
+      throw new RangeError('Unable to select a card from the opponent hand');
+    }
+    nextState = { ...nextState, rngState: random.nextState };
+    events.push({
+      type: 'hand-card-revealed',
+      actor,
+      target: opponent,
+      cardUid: revealed.uid,
+    });
+  }
+  return { state: nextState, events };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -1219,6 +1277,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_tatarzy_kr', tatarzyEffect],
   ['hist_deliler', delilerEffect],
   ['hist_humbaraci', humbaraciEffect],
+  ['hist_akinci', akinciEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

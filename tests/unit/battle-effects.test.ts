@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import { applyBattleAction, createBattleState } from '../../src/game/battle';
+import { nextRandom } from '../../src/game/rng';
 import { scoreBattleRow } from '../../src/game/scoring';
 
 const weatherEffects = [
@@ -1805,5 +1806,78 @@ describe('registered weather card effects', () => {
       { uid: 'target', damage: 2 },
       { uid: 'right', damage: 1 },
     ]);
+  });
+
+  it('reveals a seeded opponent hand card and gains strength after a pass with Akıncı', () => {
+    const akinci = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_akinci',
+    );
+    const handDefinitions = CARD_DEFINITIONS.filter(
+      (card) => card.id !== akinci?.id,
+    ).slice(0, 2);
+    if (!akinci || handDefinitions.length < 2) {
+      throw new Error('Expected Akıncı and opponent hand definitions');
+    }
+
+    const seed = 121;
+    const created = createBattleState({
+      seed,
+      terrainId: 'plain',
+      player: {
+        factionId: 'ottoman',
+        leaderId: 'os_l1',
+        hand: [{ uid: 'akinci', definitionId: akinci.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const enemyHand = handDefinitions.map((definition, index) => ({
+      uid: `enemy-hand-${index}`,
+      definitionId: definition.id,
+      damage: 0,
+      bonus: 0,
+    }));
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          passed: true,
+          hand: enemyHand,
+        },
+      },
+    };
+    const random = nextRandom(initial.rngState);
+    const revealed = enemyHand[Math.floor(random.value * enemyHand.length)];
+    if (!revealed) throw new Error('Expected a seeded card reveal');
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'akinci',
+      row: 'close',
+    });
+
+    expect(result.state.rngState).toBe(random.nextState);
+    expect(result.state.sides.player.board.close).toContainEqual({
+      uid: 'akinci',
+      definitionId: akinci.id,
+      damage: 0,
+      bonus: 3,
+    });
+    expect(result.state.sides.ai.hand).toEqual(enemyHand);
+    expect(result.events).toContainEqual({
+      type: 'hand-card-revealed',
+      actor: 'player',
+      target: 'ai',
+      cardUid: revealed.uid,
+    });
+    expect(result.events).toContainEqual({
+      type: 'card-boosted',
+      actor: 'player',
+      row: 'close',
+      cardUid: 'akinci',
+      delta: 3,
+    });
   });
 });
