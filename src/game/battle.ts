@@ -67,6 +67,12 @@ export type BattleAction = {
   type: 'PASS';
   actor: PlayerId;
 } | {
+  type: 'ADJUST_MORALE';
+  actor: PlayerId;
+  target: PlayerId;
+  row: BattleRow;
+  delta: number;
+} | {
   type: 'PLAY_CARD';
   actor: PlayerId;
   cardUid: string;
@@ -86,6 +92,14 @@ export type BattleEvent =
       cardUid: string;
       definitionId: string;
       row: BattleRow;
+    }
+  | {
+      type: 'morale-changed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      delta: number;
+      morale: number;
     }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
@@ -108,7 +122,8 @@ export type BattleActionErrorCode =
   | 'ALREADY_PASSED'
   | 'CARD_NOT_IN_HAND'
   | 'CARD_EFFECT_REQUIRED'
-  | 'INVALID_ROW';
+  | 'INVALID_ROW'
+  | 'INVALID_MORALE_DELTA';
 
 export class BattleActionError extends Error {
   constructor(
@@ -319,6 +334,44 @@ export function applyBattleAction(
       'ALREADY_PASSED',
       `${action.actor} has already passed this round`,
     );
+  }
+
+  if (action.type === 'ADJUST_MORALE') {
+    if (!Number.isInteger(action.delta)) {
+      throw new BattleActionError(
+        'INVALID_MORALE_DELTA',
+        `Morale change must be an integer: ${action.delta}`,
+      );
+    }
+
+    const targetState = state.sides[action.target];
+    const before = targetState.morale[action.row];
+    const morale = Math.max(-2, Math.min(2, before + action.delta));
+    const delta = morale - before;
+    if (delta === 0) return { state, events: [] };
+
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.target]: {
+            ...targetState,
+            morale: { ...targetState.morale, [action.row]: morale },
+          },
+        },
+      },
+      events: [
+        {
+          type: 'morale-changed',
+          actor: action.actor,
+          target: action.target,
+          row: action.row,
+          delta,
+          morale,
+        },
+      ],
+    };
   }
 
   const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';

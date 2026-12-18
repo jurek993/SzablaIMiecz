@@ -206,4 +206,64 @@ describe('battle state and pass actions', () => {
     expect(result.state.activePlayer).toBe('ai');
     expect(result.state.sides.player.passed).toBe(true);
   });
+
+  it('adjusts morale within the supported bounds and emits the effective change', () => {
+    const state = createState();
+    const initial = {
+      ...state,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          morale: { close: 1, ranged: 0, siege: 0 },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'ADJUST_MORALE',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      delta: 2,
+    });
+
+    expect(result.state.sides.player.morale.close).toBe(2);
+    expect(initial.sides.player.morale.close).toBe(1);
+    expect(result.events).toEqual([
+      {
+        type: 'morale-changed',
+        actor: 'player',
+        target: 'player',
+        row: 'close',
+        delta: 1,
+        morale: 2,
+      },
+    ]);
+
+    const reduced = applyBattleAction(result.state, {
+      type: 'ADJUST_MORALE',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      delta: -8,
+    });
+    expect(reduced.state.sides.player.morale.close).toBe(-2);
+    expect(reduced.events[0]).toMatchObject({
+      type: 'morale-changed',
+      delta: -4,
+      morale: -2,
+    });
+  });
+
+  it('rejects non-integer morale changes', () => {
+    expect(() =>
+      applyBattleAction(createState(), {
+        type: 'ADJUST_MORALE',
+        actor: 'player',
+        target: 'ai',
+        row: 'ranged',
+        delta: 0.5,
+      }),
+    ).toThrow(BattleActionError);
+  });
 });
