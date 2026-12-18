@@ -1,4 +1,5 @@
 import type { CardDefinition } from '../content/cards';
+import { CARD_DEFINITIONS } from '../content/cards';
 import type {
   BattleActionResult,
   BattleRow,
@@ -13,11 +14,16 @@ interface CardEffectContext {
   card: CardInstance;
   definition: CardDefinition;
   row: BattleRow;
+  targetCardUid?: string;
 }
 
 type CardEffectHandler = (
   context: CardEffectContext,
 ) => BattleActionResult;
+
+const cardDefinitions = new Map(
+  CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
+);
 
 function consumeCard(
   { actor, card, definition, row }: CardEffectContext,
@@ -90,6 +96,47 @@ const hornEffect: CardEffectHandler = (context) => {
   );
 };
 
+const decoyEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid } = context;
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+
+  if (targetCardUid) {
+    const side = state.sides[actor];
+    for (const row of ['close', 'ranged', 'siege'] as const) {
+      const target = side.board[row].find(
+        (instance) => instance.uid === targetCardUid,
+      );
+      if (!target) continue;
+
+      const definition = cardDefinitions.get(target.definitionId);
+      if (!definition || definition.hero || definition.immovable) break;
+
+      const returned = { ...target, bonus: 0, damage: 0 };
+      nextState = {
+        ...state,
+        sides: {
+          ...state.sides,
+          [actor]: {
+            ...side,
+            board: {
+              ...side.board,
+              [row]: side.board[row].filter(
+                (instance) => instance.uid !== targetCardUid,
+              ),
+            },
+            hand: [...side.hand, returned],
+          },
+        },
+      };
+      events.push({ type: 'card-returned', actor, cardUid: targetCardUid });
+      break;
+    }
+  }
+
+  return consumeCard(context, nextState, events);
+};
+
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
@@ -102,6 +149,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
     weatherEffect(() => ({ frost: false, fog: false, rain: false })),
   ],
   ['horn', hornEffect],
+  ['decoy', decoyEffect],
 ]);
 
 export function resolveCardEffect(

@@ -176,4 +176,116 @@ describe('registered weather card effects', () => {
       'horn',
     ]);
   });
+
+  it('returns a selected non-hero with cleared modifiers when playing a decoy', () => {
+    const decoy = CARD_DEFINITIONS.find((card) => card.ability === 'decoy');
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    );
+    if (!decoy || !unit) {
+      throw new Error('Expected decoy and movable unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'decoy', definitionId: decoy.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'target', definitionId: unit.id, damage: 2, bonus: 3 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'decoy',
+      row: 'close',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.player.board.close).toEqual([]);
+    expect(result.state.sides.player.hand).toContainEqual({
+      uid: 'target',
+      definitionId: unit.id,
+      damage: 0,
+      bonus: 0,
+    });
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'decoy',
+    ]);
+  });
+
+  it('does not return a hero targeted by a decoy', () => {
+    const decoy = CARD_DEFINITIONS.find((card) => card.ability === 'decoy');
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!decoy || !hero) throw new Error('Expected decoy and hero definitions');
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'decoy', definitionId: decoy.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'target-hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'decoy',
+      row: 'close',
+      targetCardUid: 'target-hero',
+    });
+
+    expect(result.state.sides.player.board.close.map((card) => card.uid)).toEqual([
+      'target-hero',
+    ]);
+    expect(result.state.sides.player.hand).toEqual([]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'decoy',
+    ]);
+  });
 });

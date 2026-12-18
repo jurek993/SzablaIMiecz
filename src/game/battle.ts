@@ -124,6 +124,7 @@ export type BattleAction = {
   row: BattleRow;
   spendFireBoost?: boolean;
   salwaTargetUid?: string;
+  targetCardUid?: string;
 } | {
   type: 'END_ROUND';
 } | {
@@ -207,6 +208,11 @@ export type BattleEvent =
       type: 'horn-activated';
       actor: PlayerId;
       row: BattleRow;
+    }
+  | {
+      type: 'card-returned';
+      actor: PlayerId;
+      cardUid: string;
     }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
@@ -985,6 +991,7 @@ export function applyBattleAction(
         card: instance,
         definition,
         row: action.row,
+        targetCardUid: action.targetCardUid,
       });
       if (!effectResult) {
         throw new BattleActionError(
