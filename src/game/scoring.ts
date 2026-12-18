@@ -157,6 +157,16 @@ const battleScoringEffects = new Map<string, BattleScoringEffect>([
     },
   ],
   [
+    'spy',
+    ({ state, playerId, instance, sourcePlayerId, source }) =>
+      sourcePlayerId === playerId &&
+      source.uid === instance.uid &&
+      getDefinition(instance).ability === 'spy' &&
+      state.sides[playerId].factionId === 'france'
+        ? -1
+        : 0,
+  ],
+  [
     'hist_tabor',
     (context) => (isAdjacentScoringSource(context) ? 1 : 0),
   ],
@@ -361,10 +371,6 @@ export function scoreBattleCard(
       ? 2
       : 0;
   const rowDebuff = state.sides[playerId].rowDebuff[row];
-  const spyPenalty =
-    definition.ability === 'spy' && state.sides[playerId].factionId === 'france'
-      ? 1
-      : 0;
   const battleScoringModifier = getBattleScoringEffectModifier(
     state,
     playerId,
@@ -381,7 +387,6 @@ export function scoreBattleCard(
       instance.damage -
       rowDebuff +
       hornBonus +
-      -spyPenalty +
       battleScoringModifier,
   );
 }

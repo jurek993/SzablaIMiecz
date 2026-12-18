@@ -141,6 +141,22 @@ describe('battle scoring', () => {
     ).toBe(synergy.str + 4);
   });
 
+  it('applies the French spy strength penalty through battle scoring', () => {
+    const spy = CARD_DEFINITIONS.find((card) => card.ability === 'spy');
+    if (!spy) throw new Error('Expected spy definition');
+    const frenchSpy = instance(spy.id, 'french-spy');
+    const polishSpy = instance(spy.id, 'polish-spy');
+    const frenchState = battleState('plain', {}, { ranged: [frenchSpy] });
+    const polishState = battleState('plain', { ranged: [polishSpy] });
+
+    expect(scoreBattleCard(frenchState, 'ai', 'ranged', frenchSpy)).toBe(
+      spy.str - 1,
+    );
+    expect(scoreBattleCard(polishState, 'player', 'ranged', polishSpy)).toBe(
+      spy.str,
+    );
+  });
+
   it('scores no row containing only non-unit cards', () => {
     const special = CARD_DEFINITIONS.find((card) => card.special);
     if (!special) throw new Error('Expected a special card definition');
