@@ -2123,4 +2123,37 @@ describe('registered weather card effects', () => {
       cardUid: 'recover',
     });
   });
+
+  it('gives Dragoni strength in Close and an extra Fire token in Ranged', () => {
+    const dragoni = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_dragoni',
+    );
+    if (!dragoni) throw new Error('Expected Dragoni definition');
+
+    for (const row of ['close', 'ranged'] as const) {
+      const initial = createBattleState({
+        seed: row === 'close' ? 912 : 913,
+        terrainId: 'plain',
+        player: {
+          factionId: 'france',
+          leaderId: 'fr_l1',
+          hand: [{ uid: 'dragoni', definitionId: dragoni.id, damage: 0, bonus: 0 }],
+        },
+        ai: { factionId: 'poland', leaderId: 'pl_l1' },
+      });
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'dragoni',
+        row,
+      });
+
+      expect(result.state.sides.player.board[row][0]?.bonus).toBe(
+        row === 'close' ? 1 : 0,
+      );
+      expect(result.state.sides.player.fireTokens).toBe(
+        row === 'ranged' ? 2 : 0,
+      );
+    }
+  });
 });
