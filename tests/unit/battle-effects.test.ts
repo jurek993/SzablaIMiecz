@@ -288,4 +288,87 @@ describe('registered weather card effects', () => {
       'decoy',
     ]);
   });
+
+  it('scorches every highest-strength non-hero and leaves heroes untouched', () => {
+    const scorch = CARD_DEFINITIONS.find((card) => card.ability === 'scorch');
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!scorch || !unit || !hero) {
+      throw new Error('Expected scorch, unit, and hero definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'scorch', definitionId: scorch.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'player-high', definitionId: unit.id, damage: 0, bonus: 1 },
+              { uid: 'player-hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              { uid: 'ai-tie', definitionId: unit.id, damage: 1, bonus: 2 },
+              { uid: 'ai-low', definitionId: unit.id, damage: 2, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'scorch',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close.map((card) => card.uid)).toEqual([
+      'player-hero',
+    ]);
+    expect(result.state.sides.ai.board.close.map((card) => card.uid)).toEqual([
+      'ai-low',
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'scorch',
+      'player-high',
+    ]);
+    expect(result.state.sides.ai.grave.map((card) => card.uid)).toEqual([
+      'ai-tie',
+    ]);
+    expect(result.events).toContainEqual({
+      type: 'unit-died',
+      target: 'player',
+      row: 'close',
+      cardUid: 'player-high',
+    });
+    expect(result.events).toContainEqual({
+      type: 'unit-died',
+      target: 'ai',
+      row: 'close',
+      cardUid: 'ai-tie',
+    });
+  });
 });

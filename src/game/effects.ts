@@ -7,6 +7,7 @@ import type {
   CardInstance,
   PlayerId,
 } from './battle';
+import { scoreBattleCard } from './scoring';
 
 interface CardEffectContext {
   state: BattleState;
@@ -137,6 +138,64 @@ const decoyEffect: CardEffectHandler = (context) => {
   return consumeCard(context, nextState, events);
 };
 
+const scorchEffect: CardEffectHandler = (context) => {
+  const targets = (['player', 'ai'] as const).flatMap((playerId) =>
+    (['close', 'ranged', 'siege'] as const).flatMap((row) =>
+      context.state.sides[playerId].board[row]
+        .filter((instance) => !cardDefinitions.get(instance.definitionId)?.hero)
+        .map((card) => ({
+          playerId,
+          row,
+          card,
+          strength: scoreBattleCard(context.state, playerId, row, card),
+        })),
+    ),
+  );
+  const highestStrength = Math.max(
+    ...targets.map((target) => target.strength),
+  );
+  const victims = targets.filter(
+    (target) => target.strength === highestStrength,
+  );
+  const consumed = consumeCard(context, context.state, []);
+  let state = consumed.state;
+  const events: BattleActionResult['events'] = [];
+
+  for (const victim of victims) {
+    const side = state.sides[victim.playerId];
+    const deceased = {
+      ...victim.card,
+      damage: 0,
+      bonus: 0,
+      terrainPenalty: 0,
+    };
+    state = {
+      ...state,
+      sides: {
+        ...state.sides,
+        [victim.playerId]: {
+          ...side,
+          board: {
+            ...side.board,
+            [victim.row]: side.board[victim.row].filter(
+              (instance) => instance.uid !== victim.card.uid,
+            ),
+          },
+          grave: [...side.grave, deceased],
+        },
+      },
+    };
+    events.push({
+      type: 'unit-died',
+      target: victim.playerId,
+      row: victim.row,
+      cardUid: victim.card.uid,
+    });
+  }
+
+  return { state, events: [...consumed.events, ...events] };
+};
+
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
@@ -150,6 +209,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ],
   ['horn', hornEffect],
   ['decoy', decoyEffect],
+  ['scorch', scorchEffect],
 ]);
 
 export function resolveCardEffect(

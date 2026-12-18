@@ -77,12 +77,12 @@ export function scoreRow(
   };
 }
 
-function scoreCardInBattle(
+export function scoreBattleCard(
   state: BattleState,
   playerId: PlayerId,
   row: BattleRow,
   instance: CardInstance,
-  options: ScoreOptions,
+  options: ScoreOptions = {},
 ): number {
   const definition = getDefinition(instance);
   if (definition.special || definition.traitor) return 0;
@@ -130,7 +130,7 @@ export function scoreBattleRow(
   const hasUnits = countedUnits.length > 0;
   const cardsSum = cards.reduce(
     (sum, instance) =>
-      sum + scoreCardInBattle(state, playerId, row, instance, options),
+      sum + scoreBattleCard(state, playerId, row, instance, options),
     0,
   );
   const moraleLevel = Math.max(
