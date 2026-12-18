@@ -923,6 +923,60 @@ const delilerEffect: CardEffectHandler = (context) => {
   };
 };
 
+const humbaraciEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid, dealDamage } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const candidates = (['close', 'ranged', 'siege'] as const).flatMap(
+    (row) =>
+      state.sides[opponent].board[row]
+        .filter((instance) => !cardDefinitions.get(instance.definitionId)?.hero)
+        .map((card) => ({ row, card })),
+  );
+  const target =
+    candidates.find((candidate) => candidate.card.uid === targetCardUid) ??
+    [...candidates].sort(
+      (left, right) =>
+        state.sides[opponent].board[right.row].length -
+          state.sides[opponent].board[left.row].length ||
+        scoreBattleCard(state, opponent, right.row, right.card) -
+          scoreBattleCard(state, opponent, left.row, left.card),
+    )[0];
+  if (!target) return { state, events: [] };
+
+  const rowCards = state.sides[opponent].board[target.row];
+  const targetIndex = rowCards.findIndex(
+    (instance) => instance.uid === target.card.uid,
+  );
+  const neighbor = rowCards[targetIndex + 1] ?? rowCards[targetIndex - 1];
+  const primary = dealDamage(
+    state,
+    opponent,
+    target.row,
+    target.card.uid,
+    2,
+  );
+  if (
+    !neighbor ||
+    !primary.state.sides[opponent].board[target.row].some(
+      (instance) => instance.uid === neighbor.uid,
+    )
+  ) {
+    return primary;
+  }
+
+  const secondary = dealDamage(
+    primary.state,
+    opponent,
+    target.row,
+    neighbor.uid,
+    1,
+  );
+  return {
+    state: secondary.state,
+    events: [...primary.events, ...secondary.events],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -1164,6 +1218,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_lisowczycy', lisowczycyEffect],
   ['hist_tatarzy_kr', tatarzyEffect],
   ['hist_deliler', delilerEffect],
+  ['hist_humbaraci', humbaraciEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

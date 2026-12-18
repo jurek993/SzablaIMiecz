@@ -1746,4 +1746,64 @@ describe('registered weather card effects', () => {
       cardUid: 'to-discard',
     });
   });
+
+  it('damages the selected Humbaracı target and its right neighbor', () => {
+    const humbaraci = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_humbaraci',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.str >= 4 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!humbaraci || !unit) {
+      throw new Error('Expected Humbaracı and eligible unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'humbaraci', definitionId: humbaraci.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              { uid: 'left', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'target', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'right', definitionId: unit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'humbaraci',
+      row: 'siege',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.ai.board.close).toMatchObject([
+      { uid: 'left', damage: 0 },
+      { uid: 'target', damage: 2 },
+      { uid: 'right', damage: 1 },
+    ]);
+  });
 });
