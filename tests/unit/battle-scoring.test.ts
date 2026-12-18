@@ -300,4 +300,27 @@ describe('battle scoring', () => {
       scoreBattleCard(cavalryState, 'player', 'ranged', cavalryTarget),
     ).toBe(cavalry.str);
   });
+
+  it('doubles bond strength only when a matching copy shares the row', () => {
+    const bond = CARD_DEFINITIONS.find((card) => card.ability === 'bond');
+    if (!bond || !bond.bondKey) throw new Error('Expected a bonded unit definition');
+
+    const first = instance(bond.id, 'bond-first');
+    const loneState = battleState('plain', { close: [first] });
+    const pairedState = battleState('plain', {
+      close: [first, instance(bond.id, 'bond-second')],
+    });
+    const differentRowState = battleState('plain', {
+      close: [first],
+      ranged: [instance(bond.id, 'bond-other-row')],
+    });
+
+    expect(scoreBattleCard(loneState, 'player', 'close', first)).toBe(bond.str);
+    expect(scoreBattleCard(pairedState, 'player', 'close', first)).toBe(
+      bond.str * 2,
+    );
+    expect(
+      scoreBattleCard(differentRowState, 'player', 'close', first),
+    ).toBe(bond.str);
+  });
 });

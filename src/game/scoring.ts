@@ -37,6 +37,7 @@ interface BattleScoringEffectContext {
   playerId: PlayerId;
   row: BattleRow;
   instance: CardInstance;
+  baseStrength: number;
   sourcePlayerId: PlayerId;
   sourceRow: BattleRow;
   source: CardInstance;
@@ -61,6 +62,37 @@ function isAdjacentScoringSource({
 }
 
 const battleScoringEffects = new Map<string, BattleScoringEffect>([
+  [
+    'bond',
+    ({
+      state,
+      playerId,
+      row,
+      instance,
+      baseStrength,
+      sourcePlayerId,
+      sourceRow,
+      source,
+    }) => {
+      if (
+        sourcePlayerId !== playerId ||
+        sourceRow !== row ||
+        source.uid !== instance.uid
+      ) {
+        return 0;
+      }
+      const definition = getDefinition(instance);
+      if (!definition.bondKey) return 0;
+      const copies = state.sides[playerId].board[row].filter((card) => {
+        const bondedDefinition = getDefinition(card);
+        return (
+          bondedDefinition.ability === 'bond' &&
+          bondedDefinition.bondKey === definition.bondKey
+        );
+      }).length;
+      return copies > 1 ? baseStrength * (copies - 1) : 0;
+    },
+  ],
   [
     'hist_tabor',
     (context) => (isAdjacentScoringSource(context) ? 1 : 0),
@@ -170,6 +202,7 @@ function getBattleScoringEffectModifier(
   playerId: PlayerId,
   row: BattleRow,
   instance: CardInstance,
+  baseStrength: number,
 ): number {
   let modifier = 0;
   for (const sourcePlayerId of ['player', 'ai'] as const) {
@@ -184,6 +217,7 @@ function getBattleScoringEffectModifier(
           playerId,
           row,
           instance,
+          baseStrength,
           sourcePlayerId,
           sourceRow,
           source,
@@ -291,6 +325,7 @@ export function scoreBattleCard(
     playerId,
     row,
     instance,
+    baseStrength,
   );
 
   return Math.max(
