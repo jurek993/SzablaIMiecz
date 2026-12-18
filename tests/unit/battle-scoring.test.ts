@@ -109,6 +109,38 @@ describe('battle scoring', () => {
     expect(scoreSide(side, { includeDzik: true })).toBe(boar.str);
   });
 
+  it('counts spies on both sides for the Gwardia Intrygi scoring effect', () => {
+    const synergy = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'spy_synergy',
+    );
+    const spy = CARD_DEFINITIONS.find((card) => card.ability === 'spy');
+    if (!synergy || !spy) {
+      throw new Error('Expected spy synergy and spy definitions');
+    }
+
+    const synergyCard = instance(synergy.id, 'synergy');
+    const stateWithoutSpies = battleState('plain', {
+      close: [synergyCard],
+    });
+    const stateWithSpies = battleState(
+      'plain',
+      {
+        close: [synergyCard],
+        ranged: [instance(spy.id, 'player-spy')],
+      },
+      {
+        ranged: [instance(spy.id, 'ai-spy')],
+      },
+    );
+
+    expect(
+      scoreBattleCard(stateWithoutSpies, 'player', 'close', synergyCard),
+    ).toBe(synergy.str);
+    expect(
+      scoreBattleCard(stateWithSpies, 'player', 'close', synergyCard),
+    ).toBe(synergy.str + 4);
+  });
+
   it('scores no row containing only non-unit cards', () => {
     const special = CARD_DEFINITIONS.find((card) => card.special);
     if (!special) throw new Error('Expected a special card definition');

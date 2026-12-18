@@ -131,6 +131,32 @@ const battleScoringEffects = new Map<string, BattleScoringEffect>([
     },
   ],
   [
+    'spy_synergy',
+    ({ state, playerId, instance, sourcePlayerId, source }) => {
+      if (
+        sourcePlayerId !== playerId ||
+        source.uid !== instance.uid ||
+        getDefinition(instance).ability !== 'spy_synergy'
+      ) {
+        return 0;
+      }
+      const spyCount = (['player', 'ai'] as const).reduce(
+        (count, sideId) =>
+          count +
+          (['close', 'ranged', 'siege'] as const).reduce(
+            (rowCount, row) =>
+              rowCount +
+              state.sides[sideId].board[row].filter(
+                (card) => getDefinition(card).ability === 'spy',
+              ).length,
+            0,
+          ),
+        0,
+      );
+      return spyCount * 2;
+    },
+  ],
+  [
     'hist_tabor',
     (context) => (isAdjacentScoringSource(context) ? 1 : 0),
   ],
@@ -335,21 +361,6 @@ export function scoreBattleCard(
       ? 2
       : 0;
   const rowDebuff = state.sides[playerId].rowDebuff[row];
-  const spyCount = (['player', 'ai'] as const).reduce(
-    (count, sideId) =>
-      count +
-      (['close', 'ranged', 'siege'] as const).reduce(
-        (rowCount, boardRow) =>
-          rowCount +
-          state.sides[sideId].board[boardRow].filter(
-            (card) => getDefinition(card).ability === 'spy',
-          ).length,
-        0,
-      ),
-    0,
-  );
-  const spySynergyBonus =
-    definition.ability === 'spy_synergy' ? spyCount * 2 : 0;
   const spyPenalty =
     definition.ability === 'spy' && state.sides[playerId].factionId === 'france'
       ? 1
@@ -370,8 +381,7 @@ export function scoreBattleCard(
       instance.damage -
       rowDebuff +
       hornBonus +
-      spySynergyBonus -
-      spyPenalty +
+      -spyPenalty +
       battleScoringModifier,
   );
 }
