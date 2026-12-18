@@ -69,6 +69,11 @@ export type BattleAction = {
   actor: PlayerId;
   cardUid: string;
   row: BattleRow;
+} | {
+  type: 'END_ROUND';
+} | {
+  type: 'START_NEXT_ROUND';
+  winner: PlayerId | 'draw';
 };
 
 export type BattleEvent =
@@ -80,7 +85,14 @@ export type BattleEvent =
       definitionId: string;
       row: BattleRow;
     }
-  | { type: 'round-pending'; round: number };
+  | { type: 'round-pending'; round: number }
+  | { type: 'round-ended'; round: number }
+  | {
+      type: 'round-started';
+      round: number;
+      starter: PlayerId;
+      drawnCardUids: Record<PlayerId, string | null>;
+    };
 
 export interface BattleActionResult {
   state: BattleState;
@@ -200,10 +212,88 @@ function turnPhase(actor: PlayerId): BattlePhase {
   return actor === 'player' ? 'PLAYER_TURN' : 'AI_TURN';
 }
 
+function prepareSideForNextRound(
+  side: BattleSideState,
+): { side: BattleSideState; drawnCardUid: string | null } {
+  const discarded = Object.values(side.board)
+    .flat()
+    .map((instance) => ({ ...instance, damage: 0, bonus: 0 }));
+  const deck = [...side.deck];
+  const nextCard = deck.pop();
+
+  return {
+    side: {
+      ...side,
+      leaderUsed: false,
+      passed: false,
+      deck,
+      hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
+      grave: [...side.grave, ...discarded],
+      board: { close: [], ranged: [], siege: [] },
+    },
+    drawnCardUid: nextCard?.uid ?? null,
+  };
+}
+
 export function applyBattleAction(
   state: BattleState,
   action: BattleAction,
 ): BattleActionResult {
+  if (action.type === 'END_ROUND') {
+    if (state.phase !== 'ROUND_PENDING') {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        `Cannot end the round during phase ${state.phase}`,
+      );
+    }
+
+    return {
+      state: { ...state, phase: 'ROUND_END', activePlayer: null },
+      events: [{ type: 'round-ended', round: state.round }],
+    };
+  }
+
+  if (action.type === 'START_NEXT_ROUND') {
+    if (state.phase !== 'ROUND_END') {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        `Cannot start a round during phase ${state.phase}`,
+      );
+    }
+
+    const starter: PlayerId = action.winner === 'ai' ? 'ai' : 'player';
+    const playerReset = prepareSideForNextRound(state.sides.player);
+    const aiReset = prepareSideForNextRound(state.sides.ai);
+    const sides: Record<PlayerId, BattleSideState> = {
+      player: playerReset.side,
+      ai: aiReset.side,
+    };
+
+    const round = state.round + 1;
+    return {
+      state: {
+        ...state,
+        round,
+        phase: turnPhase(starter),
+        activePlayer: starter,
+        nextStarter: starter,
+        weather: { frost: false, fog: false, rain: false },
+        sides,
+      },
+      events: [
+        {
+          type: 'round-started',
+          round,
+          starter,
+          drawnCardUids: {
+            player: playerReset.drawnCardUid,
+            ai: aiReset.drawnCardUid,
+          },
+        },
+      ],
+    };
+  }
+
   if (state.phase !== 'PLAYER_TURN' && state.phase !== 'AI_TURN') {
     throw new BattleActionError(
       'INVALID_PHASE',
