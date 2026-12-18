@@ -16,6 +16,7 @@ export interface CardInstance {
   definitionId: string;
   damage: number;
   bonus: number;
+  terrainPenalty?: number;
 }
 
 export interface BattleSideState {
@@ -158,6 +159,8 @@ function createSideState(
       !cardDefinitionIds.has(instance.definitionId) ||
       !Number.isFinite(instance.damage) ||
       !Number.isFinite(instance.bonus) ||
+      (instance.terrainPenalty !== undefined &&
+        !Number.isFinite(instance.terrainPenalty)) ||
       seenUids.has(instance.uid)
     ) {
       throw new BattleActionError(

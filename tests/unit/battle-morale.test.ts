@@ -43,6 +43,7 @@ describe('morale scoring', () => {
       ).toEqual({
         cardsSum: unit.str,
         moraleDelta,
+        terrainDelta: 0,
         total: Math.max(0, unit.str + moraleDelta),
         hasUnits: true,
       });
@@ -53,6 +54,7 @@ describe('morale scoring', () => {
     expect(scoreRow(createSide([], 2), 'siege')).toEqual({
       cardsSum: 0,
       moraleDelta: 0,
+      terrainDelta: 0,
       total: 0,
       hasUnits: false,
     });

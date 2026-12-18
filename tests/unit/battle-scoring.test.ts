@@ -72,6 +72,7 @@ describe('battle scoring', () => {
     expect(rowScore).toEqual({
       cardsSum: 0,
       moraleDelta: 0,
+      terrainDelta: 0,
       total: 0,
       hasUnits: false,
     });

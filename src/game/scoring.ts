@@ -1,5 +1,11 @@
 import { CARD_DEFINITIONS } from '../content/cards';
-import type { BattleRow, BattleSideState, CardInstance } from './battle';
+import type {
+  BattleRow,
+  BattleSideState,
+  BattleState,
+  CardInstance,
+  PlayerId,
+} from './battle';
 
 export interface ScoreOptions {
   includeDzik?: boolean;
@@ -8,6 +14,7 @@ export interface ScoreOptions {
 export interface RowScore {
   cardsSum: number;
   moraleDelta: number;
+  terrainDelta: number;
   total: number;
   hasUnits: boolean;
 }
@@ -64,7 +71,90 @@ export function scoreRow(
   return {
     cardsSum,
     moraleDelta,
+    terrainDelta: 0,
     total: hasUnits ? Math.max(0, cardsSum + moraleDelta) : 0,
+    hasUnits,
+  };
+}
+
+function scoreCardInBattle(
+  state: BattleState,
+  row: BattleRow,
+  instance: CardInstance,
+  options: ScoreOptions,
+): number {
+  const definition = getDefinition(instance);
+  if (definition.special || definition.traitor) return 0;
+  if (definition.ability === 'hist_dzik' && !options.includeDzik) return 0;
+  if (definition.hero) return definition.str;
+
+  const weathered =
+    (row === 'close' && state.weather.frost) ||
+    (row === 'ranged' && state.weather.fog) ||
+    (row === 'siege' && state.weather.rain);
+  const baseStrength = weathered
+    ? definition.minWeatherStr || 1
+    : definition.str;
+
+  return Math.max(
+    1,
+    baseStrength +
+      instance.bonus +
+      (instance.terrainPenalty || 0) -
+      instance.damage,
+  );
+}
+
+export function scoreBattleRow(
+  state: BattleState,
+  playerId: PlayerId,
+  row: BattleRow,
+  options: ScoreOptions = {},
+): RowScore {
+  const side = state.sides[playerId];
+  const cards = side.board[row];
+  const countedUnits = cards.filter((instance) => {
+    const definition = getDefinition(instance);
+    return (
+      !definition.special &&
+      !definition.traitor &&
+      (definition.ability !== 'hist_dzik' || options.includeDzik)
+    );
+  });
+  const hasUnits = countedUnits.length > 0;
+  const cardsSum = cards.reduce(
+    (sum, instance) =>
+      sum + scoreCardInBattle(state, row, instance, options),
+    0,
+  );
+  const moraleLevel = Math.max(
+    -2,
+    Math.min(2, Math.round(side.morale[row] || 0)),
+  );
+  const moraleDelta = hasUnits ? moraleDeltas[moraleLevel + 2] : 0;
+  let terrainDelta = 0;
+
+  if (state.terrainId === 'plain' && row === 'close' && cards.length >= 2) {
+    terrainDelta = 3;
+  } else if (
+    (state.terrainId === 'river' || state.terrainId === 'fortress') &&
+    row === 'ranged'
+  ) {
+    terrainDelta = Math.min(
+      3,
+      countedUnits.filter(
+        (instance) => !getDefinition(instance).hero,
+      ).length,
+    );
+  }
+
+  return {
+    cardsSum,
+    moraleDelta,
+    terrainDelta,
+    total: hasUnits
+      ? Math.max(0, cardsSum + moraleDelta + terrainDelta)
+      : 0,
     hasUnits,
   };
 }
@@ -75,6 +165,17 @@ export function scoreSide(
 ): number {
   return (['close', 'ranged', 'siege'] as const).reduce(
     (sum, row) => sum + scoreRow(side, row, options).total,
+    0,
+  );
+}
+
+export function scoreBattleSide(
+  state: BattleState,
+  playerId: PlayerId,
+  options: ScoreOptions = {},
+): number {
+  return (['close', 'ranged', 'siege'] as const).reduce(
+    (sum, row) => sum + scoreBattleRow(state, playerId, row, options).total,
     0,
   );
 }
