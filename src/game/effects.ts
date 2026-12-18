@@ -625,35 +625,15 @@ const scorchEffect: CardEffectHandler = (context) => {
   const events: BattleActionResult['events'] = [];
 
   for (const victim of victims) {
-    const side = state.sides[victim.playerId];
-    const deceased = {
-      ...victim.card,
-      damage: 0,
-      bonus: 0,
-      terrainPenalty: 0,
-    };
-    state = {
-      ...state,
-      sides: {
-        ...state.sides,
-        [victim.playerId]: {
-          ...side,
-          board: {
-            ...side.board,
-            [victim.row]: side.board[victim.row].filter(
-              (instance) => instance.uid !== victim.card.uid,
-            ),
-          },
-          grave: [...side.grave, deceased],
-        },
-      },
-    };
-    events.push({
-      type: 'unit-died',
-      target: victim.playerId,
-      row: victim.row,
-      cardUid: victim.card.uid,
-    });
+    const destroyed = destroyUnit(
+      context,
+      state,
+      victim.playerId,
+      victim.row,
+      victim.card.uid,
+    );
+    state = destroyed.state;
+    events.push(...destroyed.events);
   }
 
   return { state, events: [...consumed.events, ...events] };

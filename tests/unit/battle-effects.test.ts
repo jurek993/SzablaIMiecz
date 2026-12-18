@@ -373,6 +373,72 @@ describe('registered weather card effects', () => {
     });
   });
 
+  it('applies the Cauldron morale penalty when Scorch kills it', () => {
+    const scorch = CARD_DEFINITIONS.find((card) => card.ability === 'scorch');
+    const cauldron = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kociol',
+    );
+    if (!scorch || !cauldron) {
+      throw new Error('Expected Scorch and Janissary Cauldron definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'scorch', definitionId: scorch.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          morale: { close: 0, ranged: 1, siege: 0 },
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'cauldron', definitionId: cauldron.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'scorch',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.morale).toEqual({
+      close: -1,
+      ranged: 0,
+      siege: 0,
+    });
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      delta: -1,
+      morale: -1,
+    });
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'player',
+      row: 'ranged',
+      delta: -1,
+      morale: 0,
+    });
+  });
+
   it('returns at most two selected movable units with White Flag', () => {
     const whiteFlag = CARD_DEFINITIONS.find(
       (card) => card.ability === 'sp_white_flag',
