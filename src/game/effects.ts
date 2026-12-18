@@ -7,7 +7,7 @@ import type {
   CardInstance,
   PlayerId,
 } from './battle';
-import { nextRandom } from './rng';
+import { nextRandom, shuffleWithSeed } from './rng';
 import { scoreBattleCard } from './scoring';
 
 interface CardEffectContext {
@@ -25,6 +25,7 @@ interface CardEffectContext {
     row: BattleRow,
     cardUid: string,
     amount: number,
+    fromSiegeEffect?: boolean,
   ) => BattleActionResult;
   adjustMorale: (
     state: BattleState,
@@ -185,6 +186,84 @@ const chargeEffect: CardEffectHandler = ({
   );
   if (ally) {
     const result = boostUnit(nextState, actor, 'close', ally.uid, 1);
+    nextState = result.state;
+    events.push(...result.events);
+  }
+  return { state: nextState, events };
+};
+
+const artilleryEffect: CardEffectHandler = ({
+  state,
+  actor,
+  definition,
+  dealDamage,
+}) => {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const target = (['close', 'ranged', 'siege'] as const)
+    .flatMap((row) =>
+      state.sides[opponent].board[row]
+        .filter((instance) => {
+          const targetDefinition = getCardDefinition(instance);
+          return (
+            !targetDefinition.hero &&
+            !targetDefinition.special &&
+            !targetDefinition.traitor
+          );
+        })
+        .map((instance) => ({ row, instance })),
+    )
+    .sort(
+      (left, right) =>
+        scoreBattleCard(state, opponent, right.row, right.instance) -
+        scoreBattleCard(state, opponent, left.row, left.instance),
+    )[0];
+
+  if (!target) return { state, events: [] };
+  return dealDamage(
+    state,
+    opponent,
+    target.row,
+    target.instance.uid,
+    definition.ability === 'siege_dmg_3' ? 3 : 2,
+    definition.row === 'siege',
+  );
+};
+
+const volleyEffect: CardEffectHandler = ({
+  state,
+  actor,
+  definition,
+  dealDamage,
+}) => {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const candidates = (['close', 'ranged', 'siege'] as const).flatMap((row) =>
+    state.sides[opponent].board[row]
+      .filter((instance) => {
+        const targetDefinition = getCardDefinition(instance);
+        return (
+          !targetDefinition.hero &&
+          !targetDefinition.special &&
+          !targetDefinition.traitor
+        );
+      })
+      .map((instance) => ({ row, instance })),
+  );
+  const shuffled = shuffleWithSeed(candidates, state.rngState);
+  const hits = shuffled.items.slice(0, 2);
+  let nextState =
+    hits.length > 0
+      ? { ...state, rngState: shuffled.nextState }
+      : state;
+  const events: BattleActionResult['events'] = [];
+  for (const hit of hits) {
+    const result = dealDamage(
+      nextState,
+      opponent,
+      hit.row,
+      hit.instance.uid,
+      2,
+      definition.row === 'siege',
+    );
     nextState = result.state;
     events.push(...result.events);
   }
@@ -1581,6 +1660,9 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['boost_siege_2', unitBoostEffect('boost_siege_2')],
   ['agile_boost_1', agileBoostEffect],
   ['charge_dmg_2', chargeEffect],
+  ['siege_dmg_2', artilleryEffect],
+  ['siege_dmg_3', artilleryEffect],
+  ['volley_2', volleyEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

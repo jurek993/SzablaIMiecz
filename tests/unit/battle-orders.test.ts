@@ -115,7 +115,12 @@ describe('battle orders', () => {
       (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
     );
     const siege = CARD_DEFINITIONS.find(
-      (card) => card.row === 'siege' && !card.hero && !card.special && !card.traitor,
+      (card) =>
+        card.row === 'siege' &&
+        ['morale', 'bond', 'row_synergy'].includes(card.ability) &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
     );
     const enemy = CARD_DEFINITIONS.find(
       (card) => !card.hero && !card.special && !card.traitor,

@@ -1071,7 +1071,14 @@ export function applyBattleAction(
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
         discardCardUid: action.discardCardUid,
-        dealDamage: (currentState, target, row, cardUid, amount) =>
+        dealDamage: (
+          currentState,
+          target,
+          row,
+          cardUid,
+          amount,
+          fromSiegeEffect,
+        ) =>
           applyBattleAction(currentState, {
             type: 'DEAL_DAMAGE',
             actor: action.actor,
@@ -1079,6 +1086,7 @@ export function applyBattleAction(
             row,
             cardUid,
             amount,
+            fromSiegeEffect,
           }),
         adjustMorale: (currentState, target, row, delta) =>
           applyBattleAction(currentState, {
@@ -1261,7 +1269,14 @@ export function applyBattleAction(
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
       discardCardUid: action.discardCardUid,
-      dealDamage: (currentState, target, row, cardUid, amount) =>
+      dealDamage: (
+        currentState,
+        target,
+        row,
+        cardUid,
+        amount,
+        fromSiegeEffect,
+      ) =>
         applyBattleAction(currentState, {
           type: 'DEAL_DAMAGE',
           actor: action.actor,
@@ -1269,6 +1284,7 @@ export function applyBattleAction(
           row,
           cardUid,
           amount,
+          fromSiegeEffect,
         }),
       adjustMorale: (currentState, target, row, delta) =>
         applyBattleAction(currentState, {

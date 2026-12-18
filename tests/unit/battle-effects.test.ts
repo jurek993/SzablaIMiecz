@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import { applyBattleAction, createBattleState } from '../../src/game/battle';
-import { nextRandom } from '../../src/game/rng';
+import { nextRandom, shuffleWithSeed } from '../../src/game/rng';
 import { scoreBattleRow } from '../../src/game/scoring';
 
 const weatherEffects = [
@@ -2556,5 +2556,161 @@ describe('registered weather card effects', () => {
     });
 
     expect(result.state.sides.ai.board.ranged[0]?.damage).toBe(2);
+  });
+
+  it.each([
+    ['siege_dmg_2', 2],
+    ['siege_dmg_3', 3],
+  ] as const)(
+    'damages the strongest enemy with %s',
+    (ability, expectedDamage) => {
+      const effectCard = CARD_DEFINITIONS.find(
+        (card) => card.ability === ability,
+      );
+      const closeUnit = CARD_DEFINITIONS.find(
+        (card) => card.id === 'pl_szlachcic',
+      );
+      const rangedUnit = CARD_DEFINITIONS.find(
+        (card) => card.id === 'es_konkwistador',
+      );
+      const siegeUnit = CARD_DEFINITIONS.find(
+        (card) => card.id === 'br_armata',
+      );
+      if (!effectCard || !closeUnit || !rangedUnit || !siegeUnit) {
+        throw new Error('Expected artillery and target unit definitions');
+      }
+
+      const created = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [
+            {
+              uid: 'effect-card',
+              definitionId: effectCard.id,
+              damage: 0,
+              bonus: 0,
+            },
+          ],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const initial = {
+        ...created,
+        sides: {
+          ...created.sides,
+          ai: {
+            ...created.sides.ai,
+            board: {
+              ...created.sides.ai.board,
+              close: [
+                { uid: 'close', definitionId: closeUnit.id, damage: 0, bonus: 0 },
+              ],
+              ranged: [
+                { uid: 'ranged', definitionId: rangedUnit.id, damage: 0, bonus: 0 },
+              ],
+              siege: [
+                { uid: 'strongest', definitionId: siegeUnit.id, damage: 0, bonus: 5 },
+              ],
+            },
+          },
+        },
+      };
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'effect-card',
+        row: 'siege',
+      });
+
+      expect(result.state.sides.ai.board.siege[0]?.damage).toBe(expectedDamage);
+      expect(result.state.sides.ai.board.close[0]?.damage).toBe(0);
+      expect(result.state.sides.ai.board.ranged[0]?.damage).toBe(0);
+    },
+  );
+
+  it('uses seeded Volley targets and applies Fortress reduction once', () => {
+    const volley = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'volley_2' && card.row === 'siege',
+    );
+    const targets = (['close', 'ranged', 'siege'] as const).map((row) => {
+      const definition = CARD_DEFINITIONS.find(
+        (card) =>
+          card.row === row &&
+          card.str >= 3 &&
+          !card.hero &&
+          !card.special &&
+          !card.traitor,
+      );
+      if (!definition) throw new Error(`Expected ${row} target definition`);
+      return {
+        row,
+        card: {
+          uid: `target-${row}`,
+          definitionId: definition.id,
+          damage: 0,
+          bonus: 0,
+        },
+      };
+    });
+    if (!volley) throw new Error('Expected Siege Volley definition');
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'fortress',
+      player: {
+        factionId: 'ottoman',
+        leaderId: 'os_l1',
+        hand: [{ uid: 'volley', definitionId: volley.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: targets.filter((target) => target.row === 'close').map((target) => target.card),
+            ranged: targets.filter((target) => target.row === 'ranged').map((target) => target.card),
+            siege: targets.filter((target) => target.row === 'siege').map((target) => target.card),
+          },
+        },
+      },
+    };
+    const shuffled = shuffleWithSeed(
+      targets.map((target) => target.card),
+      initial.rngState,
+    );
+    const expectedHits = shuffled.items.slice(0, 2);
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'volley',
+      row: 'siege',
+    });
+
+    expect(result.state.rngState).toBe(shuffled.nextState);
+    expect(result.state.sides.player.firstSiegeDmgReduced).toBe(true);
+    for (const [index, target] of expectedHits.entries()) {
+      const boardCard = result.state.sides.ai.board[
+        targets.find((entry) => entry.card.uid === target.uid)!.row
+      ].find((card) => card.uid === target.uid);
+      expect(boardCard?.damage).toBe(index === 0 ? 1 : 2);
+    }
+    const hitUids = expectedHits.map((target) => target.uid);
+    for (const target of targets.map((entry) => entry.card)) {
+      if (!hitUids.includes(target.uid)) {
+        expect(
+          result.state.sides.ai.board[
+            targets.find((entry) => entry.card.uid === target.uid)!.row
+          ].find((card) => card.uid === target.uid)?.damage,
+        ).toBe(0);
+      }
+    }
   });
 });
