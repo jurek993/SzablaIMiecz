@@ -1,0 +1,241 @@
+import { CARD_DEFINITIONS } from '../content/cards';
+import { FACTION_DEFINITIONS } from '../content/factions';
+import { TERRAIN_DEFINITIONS } from '../content/terrains';
+
+export type PlayerId = 'player' | 'ai';
+export type BattleRow = 'close' | 'ranged' | 'siege';
+export type BattlePhase =
+  | 'PLAYER_TURN'
+  | 'AI_TURN'
+  | 'ROUND_PENDING'
+  | 'ROUND_END'
+  | 'MATCH_END';
+
+export interface CardInstance {
+  uid: string;
+  definitionId: string;
+  damage: number;
+  bonus: number;
+}
+
+export interface BattleSideState {
+  factionId: string;
+  leaderId: string;
+  leaderUsed: boolean;
+  gems: number;
+  passed: boolean;
+  deck: CardInstance[];
+  hand: CardInstance[];
+  grave: CardInstance[];
+  board: Record<BattleRow, CardInstance[]>;
+}
+
+export interface BattleState {
+  seed: number;
+  rngState: number;
+  round: number;
+  phase: BattlePhase;
+  activePlayer: PlayerId | null;
+  nextStarter: PlayerId;
+  terrainId: string;
+  weather: {
+    frost: boolean;
+    fog: boolean;
+    rain: boolean;
+  };
+  sides: Record<PlayerId, BattleSideState>;
+}
+
+export interface BattleSideSetup {
+  factionId: string;
+  leaderId: string;
+  deck?: readonly CardInstance[];
+  hand?: readonly CardInstance[];
+}
+
+export interface CreateBattleStateInput {
+  seed: number;
+  terrainId: string;
+  starter?: PlayerId;
+  player: BattleSideSetup;
+  ai: BattleSideSetup;
+}
+
+export type BattleAction = {
+  type: 'PASS';
+  actor: PlayerId;
+};
+
+export type BattleEvent =
+  | { type: 'side-passed'; actor: PlayerId; round: number }
+  | { type: 'round-pending'; round: number };
+
+export interface BattleActionResult {
+  state: BattleState;
+  events: BattleEvent[];
+}
+
+export type BattleActionErrorCode =
+  | 'INVALID_SETUP'
+  | 'INVALID_PHASE'
+  | 'NOT_ACTIVE_PLAYER'
+  | 'ALREADY_PASSED';
+
+export class BattleActionError extends Error {
+  constructor(
+    public readonly code: BattleActionErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'BattleActionError';
+  }
+}
+
+const cardDefinitionIds = new Set(CARD_DEFINITIONS.map((card) => card.id));
+const factionDefinitions = new Map(
+  FACTION_DEFINITIONS.map((faction) => [faction.id, faction]),
+);
+const terrainIds = new Set(TERRAIN_DEFINITIONS.map((terrain) => terrain.id));
+
+function assertSeed(seed: number): void {
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffff_ffff) {
+    throw new RangeError('Battle seed must be an unsigned 32-bit integer');
+  }
+}
+
+function copyInstances(instances: readonly CardInstance[]): CardInstance[] {
+  return instances.map((instance) => ({ ...instance }));
+}
+
+function createSideState(
+  setup: BattleSideSetup,
+  seenUids: Set<string>,
+): BattleSideState {
+  const faction = factionDefinitions.get(setup.factionId);
+  if (!faction || !faction.leaders.some((leader) => leader.id === setup.leaderId)) {
+    throw new BattleActionError(
+      'INVALID_SETUP',
+      `Invalid faction or commander: ${setup.factionId}/${setup.leaderId}`,
+    );
+  }
+
+  const deck = setup.deck ?? [];
+  const hand = setup.hand ?? [];
+  for (const instance of [...deck, ...hand]) {
+    if (
+      !instance.uid ||
+      !cardDefinitionIds.has(instance.definitionId) ||
+      !Number.isFinite(instance.damage) ||
+      !Number.isFinite(instance.bonus) ||
+      seenUids.has(instance.uid)
+    ) {
+      throw new BattleActionError(
+        'INVALID_SETUP',
+        `Invalid or duplicate card instance: ${instance.uid}`,
+      );
+    }
+
+    seenUids.add(instance.uid);
+  }
+
+  return {
+    factionId: setup.factionId,
+    leaderId: setup.leaderId,
+    leaderUsed: false,
+    gems: 2,
+    passed: false,
+    deck: copyInstances(deck),
+    hand: copyInstances(hand),
+    grave: [],
+    board: { close: [], ranged: [], siege: [] },
+  };
+}
+
+export function createBattleState(input: CreateBattleStateInput): BattleState {
+  assertSeed(input.seed);
+  const starter = input.starter ?? 'player';
+  if (!terrainIds.has(input.terrainId)) {
+    throw new BattleActionError(
+      'INVALID_SETUP',
+      `Unknown battle terrain: ${input.terrainId}`,
+    );
+  }
+
+  const seenUids = new Set<string>();
+  const player = createSideState(input.player, seenUids);
+  const ai = createSideState(input.ai, seenUids);
+
+  return {
+    seed: input.seed,
+    rngState: input.seed,
+    round: 1,
+    phase: starter === 'player' ? 'PLAYER_TURN' : 'AI_TURN',
+    activePlayer: starter,
+    nextStarter: starter,
+    terrainId: input.terrainId,
+    weather: { frost: false, fog: false, rain: false },
+    sides: { player, ai },
+  };
+}
+
+function turnPhase(actor: PlayerId): BattlePhase {
+  return actor === 'player' ? 'PLAYER_TURN' : 'AI_TURN';
+}
+
+export function applyBattleAction(
+  state: BattleState,
+  action: BattleAction,
+): BattleActionResult {
+  if (state.phase !== 'PLAYER_TURN' && state.phase !== 'AI_TURN') {
+    throw new BattleActionError(
+      'INVALID_PHASE',
+      `Cannot act during phase ${state.phase}`,
+    );
+  }
+  if (state.activePlayer !== action.actor || state.phase !== turnPhase(action.actor)) {
+    throw new BattleActionError(
+      'NOT_ACTIVE_PLAYER',
+      `${action.actor} cannot act while ${state.activePlayer} is active`,
+    );
+  }
+
+  const actorState = state.sides[action.actor];
+  if (actorState.passed) {
+    throw new BattleActionError(
+      'ALREADY_PASSED',
+      `${action.actor} has already passed this round`,
+    );
+  }
+
+  const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';
+  const sides = {
+    ...state.sides,
+    [action.actor]: { ...actorState, passed: true },
+  };
+  const events: BattleEvent[] = [
+    { type: 'side-passed', actor: action.actor, round: state.round },
+  ];
+
+  if (state.sides[opponent].passed) {
+    events.push({ type: 'round-pending', round: state.round });
+    return {
+      state: {
+        ...state,
+        phase: 'ROUND_PENDING',
+        activePlayer: null,
+        sides,
+      },
+      events,
+    };
+  }
+
+  return {
+    state: {
+      ...state,
+      phase: turnPhase(opponent),
+      activePlayer: opponent,
+      sides,
+    },
+    events,
+  };
+}
