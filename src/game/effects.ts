@@ -16,6 +16,7 @@ interface CardEffectContext {
   definition: CardDefinition;
   row: BattleRow;
   targetCardUid?: string;
+  targetCardUids?: string[];
 }
 
 type CardEffectHandler = (
@@ -113,7 +114,12 @@ const decoyEffect: CardEffectHandler = (context) => {
       const definition = cardDefinitions.get(target.definitionId);
       if (!definition || definition.hero || definition.immovable) break;
 
-      const returned = { ...target, bonus: 0, damage: 0 };
+      const returned = {
+        ...target,
+        bonus: 0,
+        damage: 0,
+        terrainPenalty: 0,
+      };
       nextState = {
         ...state,
         sides: {
@@ -136,6 +142,56 @@ const decoyEffect: CardEffectHandler = (context) => {
   }
 
   return consumeCard(context, nextState, events);
+};
+
+const whiteFlagEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUids } = context;
+  let side = state.sides[actor];
+  const events: BattleActionResult['events'] = [];
+
+  for (const targetUid of targetCardUids?.slice(0, 2) ?? []) {
+    let targetRow: BattleRow | undefined;
+    const target = (['close', 'ranged', 'siege'] as const)
+      .map((row) => {
+        const card = side.board[row].find(
+          (instance) => instance.uid === targetUid,
+        );
+        if (card) targetRow = row;
+        return card;
+      })
+      .find(Boolean);
+    if (!target || !targetRow) continue;
+
+    const definition = cardDefinitions.get(target.definitionId);
+    if (!definition || definition.hero || definition.immovable) continue;
+
+    const returned = {
+      ...target,
+      bonus: 0,
+      damage: 0,
+      terrainPenalty: 0,
+    };
+    side = {
+      ...side,
+      board: {
+        ...side.board,
+        [targetRow]: side.board[targetRow].filter(
+          (instance) => instance.uid !== targetUid,
+        ),
+      },
+      hand: [...side.hand, returned],
+    };
+    events.push({ type: 'card-returned', actor, cardUid: targetUid });
+  }
+
+  return consumeCard(
+    context,
+    {
+      ...state,
+      sides: { ...state.sides, [actor]: side },
+    },
+    events,
+  );
 };
 
 const scorchEffect: CardEffectHandler = (context) => {
@@ -210,6 +266,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['horn', hornEffect],
   ['decoy', decoyEffect],
   ['scorch', scorchEffect],
+  ['sp_white_flag', whiteFlagEffect],
 ]);
 
 export function resolveCardEffect(

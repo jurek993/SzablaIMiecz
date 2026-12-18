@@ -125,6 +125,7 @@ export type BattleAction = {
   spendFireBoost?: boolean;
   salwaTargetUid?: string;
   targetCardUid?: string;
+  targetCardUids?: string[];
 } | {
   type: 'END_ROUND';
 } | {
@@ -992,6 +993,7 @@ export function applyBattleAction(
         definition,
         row: action.row,
         targetCardUid: action.targetCardUid,
+        targetCardUids: action.targetCardUids,
       });
       if (!effectResult) {
         throw new BattleActionError(

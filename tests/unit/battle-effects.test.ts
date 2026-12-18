@@ -233,6 +233,7 @@ describe('registered weather card effects', () => {
       definitionId: unit.id,
       damage: 0,
       bonus: 0,
+      terrainPenalty: 0,
     });
     expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
       'decoy',
@@ -370,5 +371,76 @@ describe('registered weather card effects', () => {
       row: 'close',
       cardUid: 'ai-tie',
     });
+  });
+
+  it('returns at most two selected movable units with White Flag', () => {
+    const whiteFlag = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_white_flag',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!whiteFlag || !unit || !hero) {
+      throw new Error('Expected White Flag, unit, and hero definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'white-flag', definitionId: whiteFlag.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'first', definitionId: unit.id, damage: 2, bonus: 3, terrainPenalty: -1 },
+              { uid: 'second', definitionId: unit.id, damage: 1, bonus: 2, terrainPenalty: -2 },
+              { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'white-flag',
+      row: 'close',
+      targetCardUids: ['first', 'second', 'hero'],
+    });
+
+    expect(result.state.sides.player.board.close.map((card) => card.uid)).toEqual([
+      'hero',
+    ]);
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'first',
+      'second',
+    ]);
+    expect(result.state.sides.player.hand).toMatchObject([
+      { damage: 0, bonus: 0, terrainPenalty: 0 },
+      { damage: 0, bonus: 0, terrainPenalty: 0 },
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'white-flag',
+    ]);
   });
 });
