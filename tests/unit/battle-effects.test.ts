@@ -1445,4 +1445,85 @@ describe('registered weather card effects', () => {
       }
     }
   });
+
+  it('uses Lisowczycy damage to select a ranged target and rewards a kill', () => {
+    const lisowczycy = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_lisowczycy',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!lisowczycy || !target) {
+      throw new Error('Expected Lisowczycy and ranged unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'lisowczycy', definitionId: lisowczycy.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          morale: { ...created.sides.player.morale, close: 0 },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              {
+                uid: 'target',
+                definitionId: target.id,
+                damage: Math.max(0, target.str - 1),
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'lisowczycy',
+      row: 'close',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.ai.grave.map((card) => card.uid)).toContain(
+      'target',
+    );
+    expect(result.state.sides.player.board.close).toContainEqual({
+      uid: 'lisowczycy',
+      definitionId: lisowczycy.id,
+      damage: 0,
+      bonus: 2,
+    });
+    expect(result.state.sides.player.morale.close).toBe(1);
+    expect(result.events).toContainEqual({
+      type: 'unit-bonus-changed',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      cardUid: 'lisowczycy',
+      delta: 2,
+      bonus: 2,
+    });
+  });
 });

@@ -753,6 +753,70 @@ const medicEffect: CardEffectHandler = (context) => {
   };
 };
 
+const lisowczycyEffect: CardEffectHandler = (context) => {
+  const { state, actor, card, row, targetCardUid, dealDamage, adjustMorale } =
+    context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const candidates = state.sides[opponent].board.ranged.filter(
+    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+  );
+  const target = candidates.find(
+    (instance) => instance.uid === targetCardUid,
+  ) ?? candidates[0];
+  if (!target) return { state, events: [] };
+
+  const damageResult = dealDamage(state, opponent, 'ranged', target.uid, 1);
+  const wasKilled = damageResult.events.some(
+    (event) =>
+      event.type === 'unit-died' &&
+      event.target === opponent &&
+      event.row === 'ranged' &&
+      event.cardUid === target.uid,
+  );
+  if (!wasKilled) return damageResult;
+
+  const side = damageResult.state.sides[actor];
+  const playedCard = side.board[row].find(
+    (instance) => instance.uid === card.uid,
+  );
+  if (!playedCard) {
+    throw new RangeError(`Played card ${card.uid} is missing from the board`);
+  }
+  const bonus = playedCard.bonus + 2;
+  const nextState: BattleState = {
+    ...damageResult.state,
+    sides: {
+      ...damageResult.state.sides,
+      [actor]: {
+        ...side,
+        board: {
+          ...side.board,
+          [row]: side.board[row].map((instance) =>
+            instance.uid === card.uid ? { ...instance, bonus } : instance,
+          ),
+        },
+      },
+    },
+  };
+  const moraleResult = adjustMorale(nextState, actor, 'close', 1);
+  return {
+    state: moraleResult.state,
+    events: [
+      ...damageResult.events,
+      {
+        type: 'unit-bonus-changed',
+        actor,
+        target: actor,
+        row,
+        cardUid: card.uid,
+        delta: 2,
+        bonus,
+      },
+      ...moraleResult.events,
+    ],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -991,6 +1055,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['medic', medicEffect],
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],
+  ['hist_lisowczycy', lisowczycyEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],

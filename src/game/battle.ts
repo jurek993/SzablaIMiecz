@@ -263,6 +263,15 @@ export type BattleEvent =
       row: BattleRow;
       cardUid: string;
     }
+  | {
+      type: 'unit-bonus-changed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+      delta: number;
+      bonus: number;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -1236,6 +1245,8 @@ export function applyBattleAction(
       card: playedInstance,
       definition,
       row: action.row,
+      targetCardUid: action.targetCardUid,
+      targetCardUids: action.targetCardUids,
       dealDamage: (currentState, target, row, cardUid, amount) =>
         applyBattleAction(currentState, {
           type: 'DEAL_DAMAGE',
