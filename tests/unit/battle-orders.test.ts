@@ -109,4 +109,131 @@ describe('battle orders', () => {
       }),
     ).toThrow(BattleActionError);
   });
+
+  it('lets Salwa damage the chosen enemy on the first ranged or siege play', () => {
+    const close = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const siege = CARD_DEFINITIONS.find(
+      (card) => card.row === 'siege' && !card.hero && !card.special && !card.traitor,
+    );
+    const enemy = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    if (!close || !siege || !enemy) {
+      throw new Error('Expected close, siege, and enemy unit definitions');
+    }
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'close', definitionId: close.id, damage: 0, bonus: 0 },
+          { uid: 'siege', definitionId: siege.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const withEnemies = {
+      ...state,
+      sides: {
+        ...state.sides,
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            close: [
+              { uid: 'default', definitionId: enemy.id, damage: 0, bonus: 0 },
+              { uid: 'chosen', definitionId: enemy.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    const selected = applyBattleAction(withEnemies, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'salwa',
+    });
+    const closePlayed = applyBattleAction(selected.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'close',
+      row: 'close',
+    });
+    const aiPass = applyBattleAction(closePlayed.state, {
+      type: 'PASS',
+      actor: 'ai',
+    });
+    const siegePlayed = applyBattleAction(aiPass.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'siege',
+      row: 'siege',
+      salwaTargetUid: 'chosen',
+    });
+
+    expect(closePlayed.state.sides.player.orderTriggered).toBe(false);
+    expect(siegePlayed.state.sides.player.orderTriggered).toBe(true);
+    expect(siegePlayed.state.sides.ai.board.close[0].damage).toBe(0);
+    expect(siegePlayed.state.sides.ai.board.close[1].damage).toBe(2);
+    expect(siegePlayed.events).toContainEqual({
+      type: 'order-triggered',
+      actor: 'player',
+      order: 'salwa',
+    });
+  });
+
+  it('preserves Salwa triggering on a ranged hero when a single enemy is available', () => {
+    const hero = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && card.hero,
+    );
+    const enemy = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    if (!hero || !enemy) throw new Error('Expected ranged hero and enemy unit');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const withEnemy = {
+      ...state,
+      sides: {
+        ...state.sides,
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            close: [
+              { uid: 'enemy', definitionId: enemy.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    const selected = applyBattleAction(withEnemy, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'salwa',
+    });
+    const result = applyBattleAction(selected.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'hero',
+      row: 'ranged',
+    });
+
+    expect(result.state.sides.player.orderTriggered).toBe(true);
+    expect(result.state.sides.ai.board.close[0].damage).toBe(2);
+  });
 });

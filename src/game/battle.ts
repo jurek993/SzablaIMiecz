@@ -109,6 +109,7 @@ export type BattleAction = {
   cardUid: string;
   row: BattleRow;
   spendFireBoost?: boolean;
+  salwaTargetUid?: string;
 } | {
   type: 'END_ROUND';
 } | {
@@ -201,7 +202,8 @@ export type BattleActionErrorCode =
   | 'INVALID_POWDER_TARGET'
   | 'ORDER_ALREADY_USED'
   | 'ORDER_ALREADY_SELECTED'
-  | 'ORDER_SELECTION_CLOSED';
+  | 'ORDER_SELECTION_CLOSED'
+  | 'INVALID_ORDER_TARGET';
 
 export class BattleActionError extends Error {
   constructor(
@@ -843,6 +845,54 @@ export function applyBattleAction(
       !actorState.orderTriggered &&
       action.row === 'close' &&
       !definition.hero;
+    const triggersSalwa =
+      actorState.activeOrder === 'salwa' &&
+      !actorState.orderTriggered &&
+      (action.row === 'ranged' || action.row === 'siege');
+    let salwaDamageResult: BattleActionResult | undefined;
+    if (triggersSalwa) {
+      const candidates = (['close', 'ranged', 'siege'] as const).flatMap(
+        (row) =>
+          state.sides[opponent].board[row]
+            .filter((target) => {
+              const targetDefinition = cardDefinitions.get(target.definitionId);
+              return (
+                targetDefinition &&
+                !targetDefinition.hero &&
+                !targetDefinition.special &&
+                !targetDefinition.traitor
+              );
+            })
+            .map((target) => ({ row, target })),
+      );
+      if (candidates.length > 1 && !action.salwaTargetUid) {
+        throw new BattleActionError(
+          'INVALID_ORDER_TARGET',
+          'Salwa requires a selected enemy when multiple targets are available',
+        );
+      }
+
+      const selectedTarget = action.salwaTargetUid
+        ? candidates.find(({ target }) => target.uid === action.salwaTargetUid)
+        : candidates[0];
+      if (action.salwaTargetUid && !selectedTarget) {
+        throw new BattleActionError(
+          'INVALID_ORDER_TARGET',
+          `Card ${action.salwaTargetUid} is not a valid Salwa target`,
+        );
+      }
+      if (selectedTarget) {
+        salwaDamageResult = applyBattleAction(state, {
+          type: 'DEAL_DAMAGE',
+          actor: action.actor,
+          target: opponent,
+          row: selectedTarget.row,
+          cardUid: selectedTarget.target.uid,
+          amount: 2,
+          fromSiegeEffect: action.row === 'siege',
+        });
+      }
+    }
     const hand = [...actorState.hand];
     hand.splice(handIndex, 1);
     let fireTokens = actorState.fireTokens;
@@ -884,7 +934,8 @@ export function applyBattleAction(
       ...actorState,
       hand,
       fireTokens,
-      orderTriggered: actorState.orderTriggered || triggersNatarcie,
+      orderTriggered:
+        actorState.orderTriggered || triggersNatarcie || triggersSalwa,
       board: {
         ...actorState.board,
         [action.row]: [
@@ -894,13 +945,14 @@ export function applyBattleAction(
       },
     };
     const remainsActive = state.sides[opponent].passed;
+    const resultState = salwaDamageResult?.state ?? state;
     return {
       state: {
-        ...state,
+        ...resultState,
         phase: turnPhase(remainsActive ? action.actor : opponent),
         activePlayer: remainsActive ? action.actor : opponent,
         sides: {
-          ...state.sides,
+          ...resultState.sides,
           [action.actor]: actorStateAfterPlay,
         },
       },
@@ -916,6 +968,10 @@ export function applyBattleAction(
         ...(triggersNatarcie
           ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'natarcie' as const }]
           : []),
+        ...(triggersSalwa
+          ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'salwa' as const }]
+          : []),
+        ...(salwaDamageResult?.events ?? []),
       ],
     };
   }
