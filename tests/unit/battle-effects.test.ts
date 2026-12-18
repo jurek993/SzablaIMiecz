@@ -2788,4 +2788,92 @@ describe('registered weather card effects', () => {
       ).toHaveLength(3);
     },
   );
+
+  it('spends Powder through the engine for a selected Swedish cannon target', () => {
+    const cannon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_dziala_szw',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!cannon || !target) {
+      throw new Error('Expected Swedish cannon and eligible target definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'cannon', definitionId: cannon.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: { ...created.sides.player, powder: 2 },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'cannon',
+      row: 'siege',
+      targetCardUid: 'target',
+    });
+
+    expect(result.state.sides.player.powder).toBe(1);
+    expect(result.state.sides.ai.board.close[0]?.damage).toBe(2);
+    expect(result.events).toContainEqual({
+      type: 'powder-changed',
+      actor: 'player',
+      delta: -1,
+      powder: 1,
+    });
+  });
+
+  it('does not spend Powder when the Swedish cannon is played without a target', () => {
+    const cannon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_dziala_szw',
+    );
+    if (!cannon) throw new Error('Expected Swedish cannon definition');
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'cannon', definitionId: cannon.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'cannon',
+      row: 'siege',
+    });
+
+    expect(result.state.sides.player.powder).toBe(initial.sides.player.powder);
+    expect(result.state.sides.player.fireTokens).toBe(1);
+    expect(result.events.some((event) => event.type === 'damage-applied')).toBe(
+      false,
+    );
+  });
 });

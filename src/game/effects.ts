@@ -33,6 +33,12 @@ interface CardEffectContext {
     row: BattleRow,
     delta: number,
   ) => BattleActionResult;
+  usePowder: (
+    state: BattleState,
+    target: PlayerId,
+    row: BattleRow,
+    cardUid: string,
+  ) => BattleActionResult;
 }
 
 type CardEffectHandler = (
@@ -302,6 +308,25 @@ const volleyEffect: CardEffectHandler = ({
     events.push(...result.events);
   }
   return { state: nextState, events };
+};
+
+const swedishCannonEffect: CardEffectHandler = ({
+  state,
+  actor,
+  targetCardUid,
+  usePowder,
+}) => {
+  if (!targetCardUid) return { state, events: [] };
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const targetRow = (['close', 'ranged', 'siege'] as const).find((row) =>
+    state.sides[opponent].board[row].some(
+      (instance) => instance.uid === targetCardUid,
+    ),
+  );
+  if (!targetRow) {
+    throw new RangeError(`Card ${targetCardUid} is not on the opposing board`);
+  }
+  return usePowder(state, opponent, targetRow, targetCardUid);
 };
 
 const cardDefinitions = new Map(
@@ -1701,6 +1726,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['siege_dmg_2', artilleryEffect],
   ['siege_dmg_3', artilleryEffect],
   ['volley_2', volleyEffect],
+  ['hist_dziala_szw', swedishCannonEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

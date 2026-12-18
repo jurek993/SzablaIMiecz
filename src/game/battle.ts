@@ -1096,6 +1096,15 @@ export function applyBattleAction(
             row,
             delta,
           }),
+        usePowder: (currentState, target, row, cardUid) =>
+          applyBattleAction(currentState, {
+            type: 'USE_POWDER',
+            actor: action.actor,
+            sourceCardUid: instance.uid,
+            target,
+            row,
+            cardUid,
+          }),
       });
       if (!effectResult) {
         throw new BattleActionError(
@@ -1293,6 +1302,15 @@ export function applyBattleAction(
           target,
           row,
           delta,
+        }),
+      usePowder: (currentState, target, row, cardUid) =>
+        applyBattleAction(currentState, {
+          type: 'USE_POWDER',
+          actor: action.actor,
+          sourceCardUid: instance.uid,
+          target,
+          row,
+          cardUid,
         }),
     });
     return {
