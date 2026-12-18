@@ -64,10 +64,22 @@ export interface CreateBattleStateInput {
 export type BattleAction = {
   type: 'PASS';
   actor: PlayerId;
+} | {
+  type: 'PLAY_CARD';
+  actor: PlayerId;
+  cardUid: string;
+  row: BattleRow;
 };
 
 export type BattleEvent =
   | { type: 'side-passed'; actor: PlayerId; round: number }
+  | {
+      type: 'card-played';
+      actor: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      row: BattleRow;
+    }
   | { type: 'round-pending'; round: number };
 
 export interface BattleActionResult {
@@ -79,7 +91,10 @@ export type BattleActionErrorCode =
   | 'INVALID_SETUP'
   | 'INVALID_PHASE'
   | 'NOT_ACTIVE_PLAYER'
-  | 'ALREADY_PASSED';
+  | 'ALREADY_PASSED'
+  | 'CARD_NOT_IN_HAND'
+  | 'CARD_EFFECT_REQUIRED'
+  | 'INVALID_ROW';
 
 export class BattleActionError extends Error {
   constructor(
@@ -92,6 +107,9 @@ export class BattleActionError extends Error {
 }
 
 const cardDefinitionIds = new Set(CARD_DEFINITIONS.map((card) => card.id));
+const cardDefinitions = new Map(
+  CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
+);
 const factionDefinitions = new Map(
   FACTION_DEFINITIONS.map((faction) => [faction.id, faction]),
 );
@@ -208,6 +226,78 @@ export function applyBattleAction(
   }
 
   const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';
+  if (action.type === 'PLAY_CARD') {
+    const handIndex = actorState.hand.findIndex(
+      (instance) => instance.uid === action.cardUid,
+    );
+    if (handIndex < 0) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_HAND',
+        `Card instance ${action.cardUid} is not in ${action.actor}'s hand`,
+      );
+    }
+
+    const instance = actorState.hand[handIndex];
+    const definition = cardDefinitions.get(instance.definitionId);
+    if (
+      !definition ||
+      definition.special ||
+      definition.traitor ||
+      definition.ability === 'spy'
+    ) {
+      throw new BattleActionError(
+        'CARD_EFFECT_REQUIRED',
+        `Card ${instance.definitionId} requires its registered effect`,
+      );
+    }
+
+    const validRow =
+      definition.row === 'agile'
+        ? action.row === 'close' || action.row === 'ranged'
+        : definition.row === action.row;
+    if (!validRow) {
+      throw new BattleActionError(
+        'INVALID_ROW',
+        `Card ${instance.definitionId} cannot be played in ${action.row}`,
+      );
+    }
+
+    const hand = [...actorState.hand];
+    hand.splice(handIndex, 1);
+    const actorStateAfterPlay: BattleSideState = {
+      ...actorState,
+      hand,
+      board: {
+        ...actorState.board,
+        [action.row]: [
+          ...actorState.board[action.row],
+          { ...instance },
+        ],
+      },
+    };
+    const remainsActive = state.sides[opponent].passed;
+    return {
+      state: {
+        ...state,
+        phase: turnPhase(remainsActive ? action.actor : opponent),
+        activePlayer: remainsActive ? action.actor : opponent,
+        sides: {
+          ...state.sides,
+          [action.actor]: actorStateAfterPlay,
+        },
+      },
+      events: [
+        {
+          type: 'card-played',
+          actor: action.actor,
+          cardUid: instance.uid,
+          definitionId: instance.definitionId,
+          row: action.row,
+        },
+      ],
+    };
+  }
+
   const sides = {
     ...state.sides,
     [action.actor]: { ...actorState, passed: true },

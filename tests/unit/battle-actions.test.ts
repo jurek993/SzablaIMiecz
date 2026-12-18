@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
   applyBattleAction,
   BattleActionError,
@@ -13,6 +14,10 @@ function createState(starter: 'player' | 'ai' = 'player') {
     player: { factionId: 'poland', leaderId: 'pl_l1' },
     ai: { factionId: 'france', leaderId: 'fr_l1' },
   });
+}
+
+function instance(definitionId: string, uid: string) {
+  return { uid, definitionId, damage: 0, bonus: 0 };
 }
 
 describe('battle state and pass actions', () => {
@@ -68,5 +73,137 @@ describe('battle state and pass actions', () => {
     expect(() =>
       applyBattleAction(createState(), { type: 'PASS', actor: 'ai' }),
     ).toThrow(BattleActionError);
+  });
+
+  it('moves a unit from hand to its selected row and advances the turn', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.special && !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close-row unit definition');
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [instance(unit.id, 'p-1')],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-1',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.hand).toEqual([]);
+    expect(result.state.sides.player.board.close).toEqual([
+      instance(unit.id, 'p-1'),
+    ]);
+    expect(result.state.phase).toBe('AI_TURN');
+    expect(initial.sides.player.hand).toEqual([instance(unit.id, 'p-1')]);
+    expect(result.events).toEqual([
+      {
+        type: 'card-played',
+        actor: 'player',
+        cardUid: 'p-1',
+        definitionId: unit.id,
+        row: 'close',
+      },
+    ]);
+  });
+
+  it('allows agile units in close or ranged, but not siege', () => {
+    const agile = CARD_DEFINITIONS.find(
+      (card) => card.row === 'agile' && !card.special && !card.traitor,
+    );
+    if (!agile) throw new Error('Expected an agile unit definition');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [instance(agile.id, 'p-agile')],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    expect(
+      applyBattleAction(state, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'p-agile',
+        row: 'ranged',
+      }).state.sides.player.board.ranged,
+    ).toEqual([instance(agile.id, 'p-agile')]);
+    expect(() =>
+      applyBattleAction(state, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'p-agile',
+        row: 'siege',
+      }),
+    ).toThrow(BattleActionError);
+  });
+
+  it('requires an effect handler before placing a special card', () => {
+    const special = CARD_DEFINITIONS.find((card) => card.special);
+    if (!special) throw new Error('Expected a special card definition');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [instance(special.id, 'p-special')],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    expect(() =>
+      applyBattleAction(state, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'p-special',
+        row: 'close',
+      }),
+    ).toThrow(BattleActionError);
+  });
+
+  it('keeps the active side moving after its opponent has passed', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.special && !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close-row unit definition');
+
+    const playerPass = applyBattleAction(createState(), {
+      type: 'PASS',
+      actor: 'player',
+    });
+    const aiState = {
+      ...playerPass.state,
+      sides: {
+        ...playerPass.state.sides,
+        ai: {
+          ...playerPass.state.sides.ai,
+          hand: [instance(unit.id, 'ai-1')],
+        },
+      },
+    };
+    const result = applyBattleAction(aiState, {
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-1',
+      row: 'close',
+    });
+
+    expect(result.state.phase).toBe('AI_TURN');
+    expect(result.state.activePlayer).toBe('ai');
+    expect(result.state.sides.player.passed).toBe(true);
   });
 });
