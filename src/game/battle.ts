@@ -1010,6 +1010,14 @@ export function applyBattleAction(
             cardUid,
             amount,
           }),
+        adjustMorale: (currentState, target, row, delta) =>
+          applyBattleAction(currentState, {
+            type: 'ADJUST_MORALE',
+            actor: action.actor,
+            target,
+            row,
+            delta,
+          }),
       });
       if (!effectResult) {
         throw new BattleActionError(

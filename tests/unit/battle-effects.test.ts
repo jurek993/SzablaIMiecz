@@ -586,4 +586,156 @@ describe('registered weather card effects', () => {
       'ambush',
     ]);
   });
+
+  it('damages enemy close units and lowers their morale with Kebab', () => {
+    const kebab = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_gemuse_kebab',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!kebab || !unit || !hero) {
+      throw new Error('Expected Kebab, unit, and hero definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [
+          { uid: 'kebab', definitionId: kebab.id, damage: 0, bonus: 0 },
+        ],
+      },
+    });
+    const initial = {
+      ...created,
+      activePlayer: 'ai' as const,
+      phase: 'AI_TURN' as const,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              {
+                uid: 'fragile',
+                definitionId: unit.id,
+                damage: unit.str - 1,
+                bonus: 0,
+              },
+              { uid: 'unit', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'kebab',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toMatchObject([
+      { uid: 'unit', damage: 1 },
+      { uid: 'hero', damage: 0 },
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'fragile',
+    ]);
+    expect(result.state.sides.player.morale.close).toBe(-1);
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'ai',
+      target: 'player',
+      row: 'close',
+      delta: -1,
+      morale: -1,
+    });
+  });
+
+  it('boosts own close units, raises morale, and hits enemy ranged units with Veto', () => {
+    const veto = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_liberum_veto',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!veto || !unit || !hero) {
+      throw new Error('Expected Veto, unit, and hero definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'veto', definitionId: veto.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'ally', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'own-hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              { uid: 'enemy', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'enemy-hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'veto',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toMatchObject([
+      { uid: 'ally', bonus: 1 },
+      { uid: 'own-hero', bonus: 0 },
+    ]);
+    expect(result.state.sides.player.morale.close).toBe(1);
+    expect(result.state.sides.ai.board.ranged).toMatchObject([
+      { uid: 'enemy', damage: 1 },
+      { uid: 'enemy-hero', damage: 0 },
+    ]);
+    expect(result.state.sides.ai.morale.ranged).toBe(0);
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'player',
+      row: 'close',
+      delta: 1,
+      morale: 1,
+    });
+  });
 });

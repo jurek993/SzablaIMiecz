@@ -24,6 +24,12 @@ interface CardEffectContext {
     cardUid: string,
     amount: number,
   ) => BattleActionResult;
+  adjustMorale: (
+    state: BattleState,
+    target: PlayerId,
+    row: BattleRow,
+    delta: number,
+  ) => BattleActionResult;
 }
 
 type CardEffectHandler = (
@@ -298,6 +304,81 @@ const barbarianAmbushEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const kebabEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const targets = state.sides[opponent].board.close.filter(
+    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+  );
+  const consumed = consumeCard(context, state, []);
+  let nextState = consumed.state;
+  const events = [...consumed.events];
+
+  for (const target of targets) {
+    const result = context.dealDamage(
+      nextState,
+      opponent,
+      'close',
+      target.uid,
+      1,
+    );
+    nextState = result.state;
+    events.push(...result.events);
+  }
+
+  const moraleResult = context.adjustMorale(nextState, opponent, 'close', -1);
+  return {
+    state: moraleResult.state,
+    events: [...events, ...moraleResult.events],
+  };
+};
+
+const liberumVetoEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const consumed = consumeCard(context, state, []);
+  const ownSide = consumed.state.sides[actor];
+  let nextState: BattleState = {
+    ...consumed.state,
+    sides: {
+      ...consumed.state.sides,
+      [actor]: {
+        ...ownSide,
+        board: {
+          ...ownSide.board,
+          close: ownSide.board.close.map((instance) =>
+            cardDefinitions.get(instance.definitionId)?.hero
+              ? instance
+              : { ...instance, bonus: instance.bonus + 1 },
+          ),
+        },
+      },
+    },
+  };
+  const events = [...consumed.events];
+
+  const moraleResult = context.adjustMorale(nextState, actor, 'close', 1);
+  nextState = moraleResult.state;
+  events.push(...moraleResult.events);
+
+  const targets = state.sides[opponent].board.ranged.filter(
+    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+  );
+  for (const target of targets) {
+    const result = context.dealDamage(
+      nextState,
+      opponent,
+      'ranged',
+      target.uid,
+      1,
+    );
+    nextState = result.state;
+    events.push(...result.events);
+  }
+
+  return { state: nextState, events };
+};
+
 const scorchEffect: CardEffectHandler = (context) => {
   const targets = (['player', 'ai'] as const).flatMap((playerId) =>
     (['close', 'ranged', 'siege'] as const).flatMap((row) =>
@@ -373,6 +454,8 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['sp_barb_ambush', barbarianAmbushEffect],
+  ['sp_gemuse_kebab', kebabEffect],
+  ['sp_liberum_veto', liberumVetoEffect],
 ]);
 
 export function resolveCardEffect(

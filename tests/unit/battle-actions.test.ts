@@ -152,7 +152,7 @@ describe('battle state and pass actions', () => {
 
   it('requires an effect handler before placing a special card', () => {
     const special = CARD_DEFINITIONS.find(
-      (card) => card.special && card.ability === 'sp_liberum_veto',
+      (card) => card.special && card.ability === 'hist_cabinet_noir',
     );
     if (!special) throw new Error('Expected an unregistered special card');
 
