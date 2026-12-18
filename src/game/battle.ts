@@ -680,6 +680,25 @@ export function applyBattleAction(
         row: action.row,
         cardUid: action.cardUid,
       });
+      if (definition.ability === 'hist_kociol') {
+        let morale = targetState.morale;
+        for (const row of ['close', 'ranged'] as const) {
+          const current = morale[row];
+          const next = Math.max(-2, current - 1);
+          if (next === current) continue;
+
+          morale = { ...morale, [row]: next };
+          events.push({
+            type: 'morale-changed',
+            actor: action.actor,
+            target: action.target,
+            row,
+            delta: next - current,
+            morale: next,
+          });
+        }
+        targetState = { ...targetState, morale };
+      }
     } else {
       updatedRow = rowCards.map((instance, index) =>
         index === cardIndex ? damagedCard : instance,

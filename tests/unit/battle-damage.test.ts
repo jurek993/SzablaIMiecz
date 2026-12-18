@@ -312,4 +312,57 @@ describe('battle damage and death', () => {
     expect(second.events[0]).toMatchObject({ type: 'damage-applied', amount: 3 });
     expect(second.state.sides.ai.vaubanShieldUsed).toBe(true);
   });
+
+  it('lowers close and ranged morale when the Janissary Cauldron dies', () => {
+    const cauldron = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kociol',
+    );
+    if (!cauldron) throw new Error('Expected the Janissary Cauldron definition');
+
+    const state = createState(
+      [{ uid: 'cauldron', definitionId: cauldron.id, damage: 0, bonus: 0 }],
+      'plain',
+      'ranged',
+    );
+    const initial = {
+      ...state,
+      sides: {
+        ...state.sides,
+        ai: {
+          ...state.sides.ai,
+          morale: { close: 0, ranged: -1, siege: 2 },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'ai',
+      row: 'ranged',
+      cardUid: 'cauldron',
+      amount: cauldron.str,
+    });
+
+    expect(result.state.sides.ai.morale).toEqual({
+      close: -1,
+      ranged: -2,
+      siege: 2,
+    });
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'ai',
+      row: 'close',
+      delta: -1,
+      morale: -1,
+    });
+    expect(result.events).toContainEqual({
+      type: 'morale-changed',
+      actor: 'player',
+      target: 'ai',
+      row: 'ranged',
+      delta: -1,
+      morale: -2,
+    });
+  });
 });
