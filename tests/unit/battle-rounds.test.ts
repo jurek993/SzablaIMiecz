@@ -68,6 +68,7 @@ describe('battle round lifecycle', () => {
             ...ended.state.sides.player,
             morale: { close: 2, ranged: -2, siege: 1 },
             firstSiegeDmgReduced: true,
+            horn: { close: true, ranged: false, siege: true },
             fireTokens: 2,
             powder: 3,
             ordersUsed: { natarcie: true, salwa: false, manewr: false },
@@ -114,6 +115,11 @@ describe('battle round lifecycle', () => {
       siege: 0,
     });
     expect(nextRound.state.sides.player.firstSiegeDmgReduced).toBe(false);
+    expect(nextRound.state.sides.player.horn).toEqual({
+      close: false,
+      ranged: false,
+      siege: false,
+    });
     expect(nextRound.state.sides.ai.vaubanShieldUsed).toBe(false);
     expect(nextRound.state.sides.player.fireTokens).toBe(0);
     expect(nextRound.state.sides.player.powder).toBe(3);

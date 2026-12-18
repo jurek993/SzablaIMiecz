@@ -79,6 +79,7 @@ export function scoreRow(
 
 function scoreCardInBattle(
   state: BattleState,
+  playerId: PlayerId,
   row: BattleRow,
   instance: CardInstance,
   options: ScoreOptions,
@@ -95,13 +96,18 @@ function scoreCardInBattle(
   const baseStrength = weathered
     ? definition.minWeatherStr || 1
     : definition.str;
+  const hornBonus =
+    state.sides[playerId].horn[row] && state.sides[playerId].morale[row] > -2
+      ? 2
+      : 0;
 
   return Math.max(
     1,
     baseStrength +
       instance.bonus +
       (instance.terrainPenalty || 0) -
-      instance.damage,
+      instance.damage +
+      hornBonus,
   );
 }
 
@@ -124,7 +130,7 @@ export function scoreBattleRow(
   const hasUnits = countedUnits.length > 0;
   const cardsSum = cards.reduce(
     (sum, instance) =>
-      sum + scoreCardInBattle(state, row, instance, options),
+      sum + scoreCardInBattle(state, playerId, row, instance, options),
     0,
   );
   const moraleLevel = Math.max(

@@ -29,6 +29,7 @@ export interface BattleSideState {
   passed: boolean;
   firstSiegeDmgReduced: boolean;
   vaubanShieldUsed: boolean;
+  horn: Record<BattleRow, boolean>;
   fireTokens: number;
   powder: number;
   ordersUsed: Record<BattleOrder, boolean>;
@@ -202,6 +203,11 @@ export type BattleEvent =
       actor: PlayerId;
       weather: BattleState['weather'];
     }
+  | {
+      type: 'horn-activated';
+      actor: PlayerId;
+      row: BattleRow;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -310,6 +316,7 @@ function createSideState(
     passed: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
+    horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: startingPowder,
     ordersUsed: { natarcie: false, salwa: false, manewr: false },
@@ -383,6 +390,7 @@ function prepareSideForNextRound(
       passed: false,
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
+      horn: { close: false, ranged: false, siege: false },
       fireTokens: 0,
       activeOrder: null,
       orderTriggered: false,

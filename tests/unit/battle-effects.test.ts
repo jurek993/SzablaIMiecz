@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import { applyBattleAction, createBattleState } from '../../src/game/battle';
+import { scoreBattleRow } from '../../src/game/scoring';
 
 const weatherEffects = [
   ['weather_frost', { frost: true, fog: false, rain: false }],
@@ -114,6 +115,65 @@ describe('registered weather card effects', () => {
     expect(state.sides.ai.grave.map((card) => card.uid)).toEqual([
       'weather-1',
       'weather-3',
+    ]);
+  });
+
+  it('activates the command horn for non-hero units in the chosen row', () => {
+    const horn = CARD_DEFINITIONS.find((card) => card.ability === 'horn');
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    const hero = CARD_DEFINITIONS.find((card) => card.hero);
+    if (!horn || !unit || !hero) {
+      throw new Error('Expected horn, unit, and hero card definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'fortress',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'horn', definitionId: horn.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'unit', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'horn',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.horn).toEqual({
+      close: true,
+      ranged: false,
+      siege: false,
+    });
+    expect(scoreBattleRow(result.state, 'player', 'close').cardsSum).toBe(
+      unit.str + hero.str + 2,
+    );
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'horn',
     ]);
   });
 });
