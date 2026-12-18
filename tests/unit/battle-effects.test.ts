@@ -2404,4 +2404,157 @@ describe('registered weather card effects', () => {
     expect(result.state.sides.player.board.ranged[0]?.bonus).toBe(1);
     expect(result.state.sides.player.board.close[0]?.bonus).toBe(0);
   });
+
+  it('uses seeded Close-first damage and boosts the first Close ally with Szlachcic', () => {
+    const szlachcic = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'charge_dmg_2',
+    );
+    const closeUnits = CARD_DEFINITIONS.filter(
+      (card) =>
+        card.row === 'close' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    ).slice(0, 2);
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!szlachcic || closeUnits.length < 2 || !rangedUnit) {
+      throw new Error('Expected Szlachcic and enemy unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'szlachcic', definitionId: szlachcic.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              {
+                uid: 'first-ally',
+                definitionId: closeUnits[0].id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: closeUnits.map((definition, index) => ({
+              uid: `close-target-${index}`,
+              definitionId: definition.id,
+              damage: 0,
+              bonus: 0,
+            })),
+            ranged: [
+              {
+                uid: 'ranged-target',
+                definitionId: rangedUnit.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+    const random = nextRandom(initial.rngState);
+    const expectedTargetUid = `close-target-${Math.floor(random.value * 2)}`;
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'szlachcic',
+      row: 'close',
+    });
+
+    expect(result.state.rngState).toBe(random.nextState);
+    expect(
+      result.state.sides.ai.board.close.find(
+        (card) => card.uid === expectedTargetUid,
+      )?.damage,
+    ).toBe(2);
+    expect(result.state.sides.ai.board.ranged[0]?.damage).toBe(0);
+    expect(result.state.sides.player.board.close[0]?.bonus).toBe(1);
+  });
+
+  it('lets Szlachcic target another row when the enemy Close row is empty', () => {
+    const szlachcic = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'charge_dmg_2',
+    );
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!szlachcic || !rangedUnit) {
+      throw new Error('Expected Szlachcic and ranged unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'szlachcic', definitionId: szlachcic.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              {
+                uid: 'ranged-target',
+                definitionId: rangedUnit.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'szlachcic',
+      row: 'close',
+    });
+
+    expect(result.state.sides.ai.board.ranged[0]?.damage).toBe(2);
+  });
 });

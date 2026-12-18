@@ -117,13 +117,9 @@ function unitBoostEffect(ability: UnitBoostAbility): CardEffectHandler {
       return boostUnit(state, actor, row, card.uid, 2);
     }
 
-    let nextState = state;
-    let selectedIndex = 0;
-    if (candidates.length > 1) {
-      const random = nextRandom(state.rngState);
-      nextState = { ...state, rngState: random.nextState };
-      selectedIndex = Math.floor(random.value * candidates.length);
-    }
+    const random = nextRandom(state.rngState);
+    const nextState = { ...state, rngState: random.nextState };
+    const selectedIndex = Math.floor(random.value * candidates.length);
     const selected = candidates[selectedIndex];
     if (!selected) {
       throw new RangeError(`Unable to select a target for ${ability}`);
@@ -145,6 +141,54 @@ const agileBoostEffect: CardEffectHandler = ({ state, actor, card, row }) => {
   return target
     ? boostUnit(state, actor, row, target.uid, 1)
     : { state, events: [] };
+};
+
+const chargeEffect: CardEffectHandler = ({
+  state,
+  actor,
+  card,
+  dealDamage,
+}) => {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const closeTargets = state.sides[opponent].board.close.filter(
+    (instance) => !getCardDefinition(instance).hero,
+  );
+  const targets =
+    closeTargets.length > 0
+      ? closeTargets.map((instance) => ({ row: 'close' as const, instance }))
+      : (['close', 'ranged', 'siege'] as const).flatMap((targetRow) =>
+          state.sides[opponent].board[targetRow]
+            .filter((instance) => !getCardDefinition(instance).hero)
+            .map((instance) => ({ row: targetRow, instance })),
+        );
+
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+  if (targets.length > 0) {
+    const random = nextRandom(state.rngState);
+    nextState = { ...state, rngState: random.nextState };
+    const target = targets[Math.floor(random.value * targets.length)];
+    if (!target) throw new RangeError('Unable to select a Charge target');
+    const result = dealDamage(
+      nextState,
+      opponent,
+      target.row,
+      target.instance.uid,
+      2,
+    );
+    nextState = result.state;
+    events.push(...result.events);
+  }
+
+  const ally = nextState.sides[actor].board.close.find(
+    (instance) => instance.uid !== card.uid && !getCardDefinition(instance).hero,
+  );
+  if (ally) {
+    const result = boostUnit(nextState, actor, 'close', ally.uid, 1);
+    nextState = result.state;
+    events.push(...result.events);
+  }
+  return { state: nextState, events };
 };
 
 const cardDefinitions = new Map(
@@ -1536,6 +1580,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['boost_ranged_2', unitBoostEffect('boost_ranged_2')],
   ['boost_siege_2', unitBoostEffect('boost_siege_2')],
   ['agile_boost_1', agileBoostEffect],
+  ['charge_dmg_2', chargeEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],
