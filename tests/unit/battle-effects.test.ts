@@ -2052,4 +2052,75 @@ describe('registered weather card effects', () => {
       'to-discard',
     );
   });
+
+  it('returns the selected eligible unit from the grave with Chirurg', () => {
+    const chirurg = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_chirurg',
+    );
+    const eligible = CARD_DEFINITIONS.filter(
+      (card) =>
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        card.str <= 6 &&
+        card.id !== chirurg?.id,
+    ).slice(0, 2);
+    if (!chirurg || eligible.length < 2) {
+      throw new Error('Expected Chirurg and eligible grave unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'chirurg', definitionId: chirurg.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          grave: [
+            { uid: 'first', definitionId: eligible[0].id, damage: 0, bonus: 0 },
+            {
+              uid: 'recover',
+              definitionId: eligible[1].id,
+              damage: 2,
+              bonus: 1,
+              terrainPenalty: 1,
+            },
+          ],
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'chirurg',
+      row: 'ranged',
+      targetCardUid: 'recover',
+    });
+
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'first',
+    ]);
+    expect(result.state.sides.player.hand).toContainEqual({
+      uid: 'recover',
+      definitionId: eligible[1].id,
+      damage: 0,
+      bonus: 0,
+      terrainPenalty: 0,
+    });
+    expect(result.events).toContainEqual({
+      type: 'card-returned',
+      actor: 'player',
+      cardUid: 'recover',
+    });
+  });
 });

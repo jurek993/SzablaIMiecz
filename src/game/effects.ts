@@ -1111,6 +1111,48 @@ const pasekEffect: CardEffectHandler = (context) => {
   };
 };
 
+const chirurgEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid } = context;
+  const side = state.sides[actor];
+  const candidates = side.grave.filter((instance) => {
+    const definition = cardDefinitions.get(instance.definitionId);
+    return (
+      definition &&
+      !definition.hero &&
+      !definition.special &&
+      !definition.traitor &&
+      definition.str <= 6
+    );
+  });
+  const selected =
+    candidates.find((instance) => instance.uid === targetCardUid) ??
+    candidates[0];
+  if (!selected) return { state, events: [] };
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          grave: side.grave.filter((instance) => instance.uid !== selected.uid),
+          hand: [
+            ...side.hand,
+            {
+              ...selected,
+              damage: 0,
+              bonus: 0,
+              terrainPenalty: 0,
+            },
+          ],
+        },
+      },
+    },
+    events: [{ type: 'card-returned', actor, cardUid: selected.uid }],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -1347,6 +1389,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
   ['medic', medicEffect],
+  ['hist_chirurg', chirurgEffect],
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],
   ['hist_gwardia_szw', moraleEffect(['close'])],
