@@ -212,6 +212,12 @@ export type BattleEvent =
       row: BattleRow;
     }
   | {
+      type: 'horn-broken';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+    }
+  | {
       type: 'row-debuff-changed';
       actor: PlayerId;
       target: PlayerId;

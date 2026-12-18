@@ -76,6 +76,128 @@ function consumeCard(
   };
 }
 
+function drawCards(
+  state: BattleState,
+  actor: PlayerId,
+  count: number,
+): BattleActionResult {
+  const side = state.sides[actor];
+  const deck = [...side.deck];
+  const drawnCards: CardInstance[] = [];
+  while (drawnCards.length < count && deck.length > 0) {
+    const card = deck.pop();
+    if (card) drawnCards.push({ ...card });
+  }
+  const nextState: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [actor]: {
+        ...side,
+        deck,
+        hand: [...side.hand, ...drawnCards],
+      },
+    },
+  };
+  return {
+    state: nextState,
+    events:
+      drawnCards.length > 0
+        ? [
+            {
+              type: 'cards-drawn',
+              actor,
+              count: drawnCards.length,
+              cardUids: drawnCards.map((card) => card.uid),
+            },
+          ]
+        : [],
+  };
+}
+
+function strongestRow(state: BattleState, playerId: PlayerId): BattleRow | null {
+  let bestRow: BattleRow | null = null;
+  let bestStrength = -1;
+
+  for (const row of ['close', 'ranged', 'siege'] as const) {
+    const cards = state.sides[playerId].board[row].filter(
+      (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+    );
+    if (cards.length === 0) continue;
+
+    const strength = cards.reduce(
+      (total, card) => total + scoreBattleCard(state, playerId, row, card),
+      0,
+    );
+    if (strength > bestStrength) {
+      bestStrength = strength;
+      bestRow = row;
+    }
+  }
+
+  return bestRow;
+}
+
+function getBattleRow(row: string | undefined, fallback: BattleRow): BattleRow {
+  if (row === 'close' || row === 'ranged' || row === 'siege') return row;
+  return fallback;
+}
+
+function destroyUnit(
+  context: CardEffectContext,
+  state: BattleState,
+  target: PlayerId,
+  row: BattleRow,
+  cardUid: string,
+): BattleActionResult {
+  const side = state.sides[target];
+  const instance = side.board[row].find((card) => card.uid === cardUid);
+  if (!instance) return { state, events: [] };
+  const definition = cardDefinitions.get(instance.definitionId);
+  if (!definition || definition.hero) return { state, events: [] };
+
+  let nextState: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [target]: {
+        ...side,
+        board: {
+          ...side.board,
+          [row]: side.board[row].filter((card) => card.uid !== cardUid),
+        },
+        grave: [
+          ...side.grave,
+          {
+            ...instance,
+            damage: 0,
+            bonus: 0,
+            terrainPenalty: 0,
+          },
+        ],
+      },
+    },
+  };
+  const events: BattleActionResult['events'] = [
+    { type: 'unit-died', target, row, cardUid },
+  ];
+
+  if (definition.ability === 'hist_kociol') {
+    for (const moraleRow of ['close', 'ranged'] as const) {
+      const moraleResult = context.adjustMorale(
+        nextState,
+        target,
+        moraleRow,
+        -1,
+      );
+      nextState = moraleResult.state;
+      events.push(...moraleResult.events);
+    }
+  }
+
+  return { state: nextState, events };
+}
+
 function weatherEffect(
   updateWeather: (current: BattleState['weather']) => BattleState['weather'],
 ): CardEffectHandler {
@@ -586,6 +708,218 @@ const spyEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const traitorEffect: CardEffectHandler = (context) => {
+  const { state, actor, definition } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const consumed = consumeCard(context, state, []);
+  let nextState = consumed.state;
+  const events = [...consumed.events];
+
+  if (definition.ability === 'traitor_pl') {
+    const candidatesForRows = (rows: readonly BattleRow[]) =>
+      rows.flatMap((row) =>
+        nextState.sides[opponent].board[row]
+          .filter((instance) => {
+            const targetDefinition = cardDefinitions.get(instance.definitionId);
+            return (
+              targetDefinition &&
+              !targetDefinition.hero &&
+              !targetDefinition.immovable &&
+              scoreBattleCard(nextState, opponent, row, instance) <= 6
+            );
+          })
+          .map((card) => ({
+            row,
+            card,
+            strength: scoreBattleCard(nextState, opponent, row, card),
+          })),
+      );
+    const closeCandidates = candidatesForRows(['close']);
+    const candidates = (closeCandidates.length > 0
+      ? closeCandidates
+      : candidatesForRows(['close', 'ranged', 'siege'])
+    ).sort((left, right) => right.strength - left.strength);
+    const selected = candidates[0];
+    let drawn = 2;
+
+    if (selected) {
+      const targetDefinition = cardDefinitions.get(selected.card.definitionId);
+      const actorSide = nextState.sides[actor];
+      const opponentSide = nextState.sides[opponent];
+      const captured = { ...selected.card, damage: 0 };
+      const destinationRow =
+        targetDefinition?.row === 'agile'
+          ? selected.row
+          : getBattleRow(targetDefinition?.row, selected.row);
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [opponent]: {
+            ...opponentSide,
+            board: {
+              ...opponentSide.board,
+              [selected.row]: opponentSide.board[selected.row].filter(
+                (card) => card.uid !== selected.card.uid,
+              ),
+            },
+          },
+          [actor]: {
+            ...actorSide,
+            board: {
+              ...actorSide.board,
+              [destinationRow]: [...actorSide.board[destinationRow], captured],
+            },
+          },
+        },
+      };
+      events.push({
+        type: 'unit-captured',
+        actor,
+        from: opponent,
+        row: selected.row,
+        cardUid: selected.card.uid,
+      });
+      drawn = 1;
+    }
+
+    const drawResult = drawCards(nextState, actor, drawn);
+    return {
+      state: drawResult.state,
+      events: [...events, ...drawResult.events],
+    };
+  }
+
+  if (definition.ability === 'traitor_fr') {
+    const hornRow = (['ranged', 'close', 'siege'] as const).find(
+      (row) => nextState.sides[opponent].horn[row],
+    );
+    if (hornRow) {
+      const side = nextState.sides[opponent];
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [opponent]: {
+            ...side,
+            horn: { ...side.horn, [hornRow]: false },
+          },
+        },
+      };
+      events.push({
+        type: 'horn-broken',
+        actor,
+        target: opponent,
+        row: hornRow,
+      });
+    }
+  }
+
+  if (
+    definition.ability === 'traitor_fr' ||
+    definition.ability === 'traitor_es' ||
+    definition.ability === 'traitor_br'
+  ) {
+    const row = strongestRow(nextState, opponent);
+    if (row) {
+      const targets = nextState.sides[opponent].board[row].filter(
+        (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+      );
+      const orderedTargets =
+        definition.ability === 'traitor_br'
+          ? [...targets]
+              .sort(
+                (left, right) =>
+                  scoreBattleCard(nextState, opponent, row, right) -
+                  scoreBattleCard(nextState, opponent, row, left),
+              )
+              .slice(0, 2)
+          : targets;
+      const amount = definition.ability === 'traitor_es' ? 1 : 2;
+
+      for (const target of orderedTargets) {
+        const result = context.dealDamage(
+          nextState,
+          opponent,
+          row,
+          target.uid,
+          amount,
+        );
+        nextState = result.state;
+        events.push(...result.events);
+      }
+    }
+
+    const drawResult = drawCards(nextState, actor, 1);
+    return {
+      state: drawResult.state,
+      events: [...events, ...drawResult.events],
+    };
+  }
+
+  if (definition.ability === 'traitor_os') {
+    const siegeCandidates = nextState.sides[opponent].board.siege
+      .filter(
+        (instance) =>
+          !cardDefinitions.get(instance.definitionId)?.hero &&
+          scoreBattleCard(nextState, opponent, 'siege', instance) <= 9,
+      )
+      .sort(
+        (left, right) =>
+          scoreBattleCard(nextState, opponent, 'siege', right) -
+          scoreBattleCard(nextState, opponent, 'siege', left),
+      );
+    const siegeTarget = siegeCandidates[0];
+
+    if (siegeTarget) {
+      const result = destroyUnit(
+        context,
+        nextState,
+        opponent,
+        'siege',
+        siegeTarget.uid,
+      );
+      nextState = result.state;
+      events.push(...result.events);
+    } else {
+      const candidates = (['close', 'ranged', 'siege'] as const)
+        .flatMap((row) =>
+          nextState.sides[opponent].board[row]
+            .filter(
+              (instance) =>
+                !cardDefinitions.get(instance.definitionId)?.hero,
+            )
+            .map((card) => ({
+              row,
+              card,
+              strength: scoreBattleCard(nextState, opponent, row, card),
+            })),
+        )
+        .sort((left, right) => right.strength - left.strength);
+      const target = candidates[0];
+      if (target) {
+        const result = context.dealDamage(
+          nextState,
+          opponent,
+          target.row,
+          target.card.uid,
+          5,
+        );
+        nextState = result.state;
+        events.push(...result.events);
+      }
+    }
+
+    const drawResult = drawCards(nextState, actor, 1);
+    return {
+      state: drawResult.state,
+      events: [...events, ...drawResult.events],
+    };
+  }
+
+  return { state: nextState, events };
+};
+
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
@@ -602,12 +936,18 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['scorch', scorchEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
+  ['hist_potosi', aztecGoldEffect],
   ['sp_barb_ambush', barbarianAmbushEffect],
   ['sp_gemuse_kebab', kebabEffect],
   ['sp_liberum_veto', liberumVetoEffect],
   ['hist_tyfus', typhusEffect],
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
+  ['traitor_pl', traitorEffect],
+  ['traitor_fr', traitorEffect],
+  ['traitor_es', traitorEffect],
+  ['traitor_br', traitorEffect],
+  ['traitor_os', traitorEffect],
 ]);
 
 export function resolveCardEffect(

@@ -519,6 +519,64 @@ describe('registered weather card effects', () => {
     ]);
   });
 
+  it('uses the same eligible capture rule for Silver of Potosi', () => {
+    const potosi = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_potosi',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        card.str <= 6 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    );
+    if (!potosi || !unit) {
+      throw new Error('Expected Potosi and eligible ranged unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'potosi', definitionId: potosi.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              { uid: 'target', definitionId: unit.id, damage: 1, bonus: 2 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'potosi',
+      row: 'ranged',
+    });
+
+    expect(result.state.sides.ai.board.ranged).toEqual([]);
+    expect(result.state.sides.player.board.ranged).toEqual([
+      { uid: 'target', definitionId: unit.id, damage: 0, bonus: 2 },
+    ]);
+  });
+
   it('uses the shared damage action on the two strongest ambush targets', () => {
     const ambush = CARD_DEFINITIONS.find(
       (card) => card.ability === 'sp_barb_ambush',
@@ -973,6 +1031,237 @@ describe('registered weather card effects', () => {
       actor: 'player',
       count: 2,
       cardUids: ['draw-last', 'draw-second'],
+    });
+  });
+
+  it('lets the Polish traitor capture the strongest eligible close unit first', () => {
+    const traitor = CARD_DEFINITIONS.find((card) => card.ability === 'traitor_pl');
+    const closeUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && card.str <= 6 && !card.hero && !card.traitor,
+    );
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && card.str <= 6 && !card.hero && !card.traitor,
+    );
+    const draw = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!traitor || !closeUnit || !rangedUnit || !draw) {
+      throw new Error('Expected Polish traitor and eligible unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'traitor', definitionId: traitor.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              {
+                uid: 'close-target',
+                definitionId: closeUnit.id,
+                damage: 0,
+                bonus: Math.max(0, 5 - closeUnit.str),
+              },
+            ],
+            ranged: [
+              {
+                uid: 'ranged-target',
+                definitionId: rangedUnit.id,
+                damage: 0,
+                bonus: Math.max(0, 5 - rangedUnit.str),
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'traitor',
+      row: 'close',
+    });
+
+    expect(result.state.sides.ai.board.close).toEqual([]);
+    expect(result.state.sides.ai.board.ranged).toHaveLength(1);
+    expect(result.state.sides.player.board.close).toEqual([
+      {
+        uid: 'close-target',
+        definitionId: closeUnit.id,
+        damage: 0,
+        bonus: Math.max(0, 5 - closeUnit.str),
+      },
+    ]);
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'draw',
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'traitor',
+    ]);
+  });
+
+  it.each([
+    ['traitor_fr', 2, true],
+    ['traitor_es', 1, false],
+    ['traitor_br', 2, false],
+  ] as const)(
+    '%s damages its designated targets in the strongest enemy row',
+    (ability, damage, breaksHorn) => {
+      const traitor = CARD_DEFINITIONS.find((card) => card.ability === ability);
+      const unit = CARD_DEFINITIONS.find(
+        (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+      );
+      const draw = CARD_DEFINITIONS.find(
+        (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+      );
+      if (!traitor || !unit || !draw) {
+        throw new Error(`Expected ${ability} and unit definitions`);
+      }
+
+      const created = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [{ uid: 'traitor', definitionId: traitor.id, damage: 0, bonus: 0 }],
+          deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const initial = {
+        ...created,
+        sides: {
+          ...created.sides,
+          ai: {
+            ...created.sides.ai,
+            horn: {
+              close: false,
+              ranged: breaksHorn,
+              siege: false,
+            },
+            board: {
+              ...created.sides.ai.board,
+              close: [
+                { uid: 'strong', definitionId: unit.id, damage: 0, bonus: 3 },
+                { uid: 'second', definitionId: unit.id, damage: 0, bonus: 2 },
+                { uid: 'weak', definitionId: unit.id, damage: 0, bonus: 0 },
+              ],
+              ranged: [
+                { uid: 'ranged', definitionId: unit.id, damage: 0, bonus: 0 },
+              ],
+            },
+          },
+        },
+      };
+
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'traitor',
+        row: 'close',
+      });
+      const close = result.state.sides.ai.board.close;
+
+      if (ability === 'traitor_br') {
+        expect(close).toMatchObject([
+          { uid: 'strong', damage },
+          { uid: 'second', damage },
+          { uid: 'weak', damage: 0 },
+        ]);
+      } else {
+        expect(close).toMatchObject([
+          { uid: 'strong', damage },
+          { uid: 'second', damage },
+          { uid: 'weak', damage },
+        ]);
+      }
+      expect(result.state.sides.ai.horn.ranged).toBe(false);
+      expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+        'draw',
+      ]);
+    },
+  );
+
+  it('directly destroys an eligible siege unit with the Ottoman traitor', () => {
+    const traitor = CARD_DEFINITIONS.find((card) => card.ability === 'traitor_os');
+    const siegeUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'siege' &&
+        card.str <= 9 &&
+        !card.hero &&
+        !card.traitor &&
+        card.ability !== 'hist_vauban',
+    );
+    const draw = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!traitor || !siegeUnit || !draw) {
+      throw new Error('Expected Ottoman traitor and eligible siege unit definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'ottoman',
+        leaderId: 'os_l1',
+        hand: [{ uid: 'traitor-os', definitionId: traitor.id, damage: 0, bonus: 0 }],
+        deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            siege: [
+              { uid: 'siege-target', definitionId: siegeUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'traitor-os',
+      row: 'siege',
+    });
+
+    expect(result.state.sides.ai.board.siege).toEqual([]);
+    expect(result.state.sides.ai.grave.map((card) => card.uid)).toEqual([
+      'siege-target',
+    ]);
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'draw',
+    ]);
+    expect(result.events).toContainEqual({
+      type: 'unit-died',
+      target: 'ai',
+      row: 'siege',
+      cardUid: 'siege-target',
     });
   });
 });
