@@ -19,6 +19,7 @@ interface CardEffectContext {
   targetCardUid?: string;
   targetCardUids?: string[];
   discardCardUid?: string;
+  portChoice?: 'powder' | 'exchange';
   dealDamage: (
     state: BattleState,
     target: PlayerId,
@@ -327,6 +328,68 @@ const swedishCannonEffect: CardEffectHandler = ({
     throw new RangeError(`Card ${targetCardUid} is not on the opposing board`);
   }
   return usePowder(state, opponent, targetRow, targetCardUid);
+};
+
+const galeonEffect: CardEffectHandler = (context) => {
+  const { state, actor, definition, targetCardUid, portChoice } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+
+  if (targetCardUid) {
+    const targetRow = (['close', 'ranged', 'siege'] as const).find((row) =>
+      nextState.sides[opponent].board[row].some(
+        (instance) => instance.uid === targetCardUid,
+      ),
+    );
+    if (!targetRow) {
+      throw new RangeError(`Card ${targetCardUid} is not on the opposing board`);
+    }
+    const damageResult = context.dealDamage(
+      nextState,
+      opponent,
+      targetRow,
+      targetCardUid,
+      2,
+      definition.row === 'siege',
+    );
+    nextState = damageResult.state;
+    events.push(...damageResult.events);
+  }
+
+  if (nextState.terrainId === 'port') {
+    if (!portChoice) {
+      throw new RangeError('Galeon requires a Port bonus choice');
+    }
+    if (portChoice === 'powder') {
+      const side = nextState.sides[actor];
+      const powder = Math.min(3, side.powder + 1);
+      const delta = powder - side.powder;
+      if (delta > 0) {
+        nextState = {
+          ...nextState,
+          sides: {
+            ...nextState.sides,
+            [actor]: { ...side, powder },
+          },
+        };
+        events.push({
+          type: 'powder-changed',
+          actor,
+          delta,
+          powder,
+        });
+      }
+    } else {
+      const exchangeResult = drawAndDiscardCard(context, nextState);
+      nextState = exchangeResult.state;
+      events.push(...exchangeResult.events);
+    }
+  } else if (portChoice) {
+    throw new RangeError('Galeon Port bonuses are only available at Port');
+  }
+
+  return { state: nextState, events };
 };
 
 const cardDefinitions = new Map(
@@ -1727,6 +1790,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['siege_dmg_3', artilleryEffect],
   ['volley_2', volleyEffect],
   ['hist_dziala_szw', swedishCannonEffect],
+  ['hist_galeon', galeonEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

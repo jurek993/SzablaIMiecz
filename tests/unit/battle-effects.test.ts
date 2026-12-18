@@ -2876,4 +2876,132 @@ describe('registered weather card effects', () => {
       false,
     );
   });
+
+  it('uses the selected Galeon Port bonus', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.str >= 3 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!galeon || !target) {
+      throw new Error('Expected Galeon and enemy target definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: { ...created.sides.player, powder: 1 },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'galeon',
+      row: 'siege',
+      targetCardUid: 'target',
+      portChoice: 'powder',
+    });
+
+    expect(result.state.sides.player.powder).toBe(2);
+    expect(result.state.sides.ai.board.close[0]?.damage).toBe(2);
+    expect(result.events).toContainEqual({
+      type: 'powder-changed',
+      actor: 'player',
+      delta: 1,
+      powder: 2,
+    });
+  });
+
+  it('exchanges a selected hand card for a deck card with Galeon at Port', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const discard = CARD_DEFINITIONS.find((card) => card.id !== galeon?.id);
+    const draw = CARD_DEFINITIONS.find(
+      (card) => card.id !== galeon?.id && card.id !== discard?.id,
+    );
+    if (!galeon || !discard || !draw) {
+      throw new Error('Expected Galeon, discard, and draw definitions');
+    }
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 },
+          { uid: 'discard', definitionId: discard.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'galeon',
+      row: 'siege',
+      portChoice: 'exchange',
+      discardCardUid: 'discard',
+    });
+
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'draw',
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
+      'discard',
+    );
+  });
+
+  it('requires a Port bonus choice when Galeon is played at Port', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    if (!galeon) throw new Error('Expected Galeon definition');
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    expect(() =>
+      applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'galeon',
+        row: 'siege',
+      }),
+    ).toThrow(RangeError);
+  });
 });

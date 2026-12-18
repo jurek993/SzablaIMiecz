@@ -130,6 +130,7 @@ export type BattleAction = {
   targetCardUid?: string;
   targetCardUids?: string[];
   discardCardUid?: string;
+  portChoice?: 'powder' | 'exchange';
 } | {
   type: 'END_ROUND';
 } | {
@@ -1071,6 +1072,7 @@ export function applyBattleAction(
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
         discardCardUid: action.discardCardUid,
+        portChoice: action.portChoice,
         dealDamage: (
           currentState,
           target,
@@ -1278,6 +1280,7 @@ export function applyBattleAction(
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
       discardCardUid: action.discardCardUid,
+      portChoice: action.portChoice,
       dealDamage: (
         currentState,
         target,
