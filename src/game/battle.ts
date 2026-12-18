@@ -215,6 +215,13 @@ export type BattleEvent =
       actor: PlayerId;
       cardUid: string;
     }
+  | {
+      type: 'unit-captured';
+      actor: PlayerId;
+      from: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {

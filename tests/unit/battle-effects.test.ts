@@ -443,4 +443,78 @@ describe('registered weather card effects', () => {
       'white-flag',
     ]);
   });
+
+  it('uses the selected eligible ranged target for Aztec Gold', () => {
+    const gold = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_aztec_gold',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        card.str <= 6 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable,
+    );
+    const immovable = CARD_DEFINITIONS.find((card) => card.immovable);
+    if (!gold || !unit || !immovable) {
+      throw new Error('Expected Aztec Gold, ranged unit, and immovable card definitions');
+    }
+    const selectedBonus = Math.max(0, 5 - unit.str);
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'forest',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'gold', definitionId: gold.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              { uid: 'strongest', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'selected', definitionId: unit.id, damage: 1, bonus: selectedBonus },
+              { uid: 'immovable', definitionId: immovable.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'gold',
+      row: 'ranged',
+      targetCardUid: 'selected',
+    });
+
+    expect(result.state.sides.ai.board.ranged.map((card) => card.uid)).toEqual([
+      'strongest',
+      'immovable',
+    ]);
+    expect(result.state.sides.player.board.ranged).toEqual([
+      {
+        uid: 'selected',
+        definitionId: unit.id,
+        damage: 0,
+        bonus: selectedBonus,
+      },
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'gold',
+    ]);
+  });
 });

@@ -194,6 +194,70 @@ const whiteFlagEffect: CardEffectHandler = (context) => {
   );
 };
 
+const aztecGoldEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const opponentSide = state.sides[opponent];
+  const candidates = opponentSide.board.ranged
+    .filter((instance) => {
+      const definition = cardDefinitions.get(instance.definitionId);
+      return (
+        definition &&
+        !definition.hero &&
+        !definition.immovable &&
+        scoreBattleCard(state, opponent, 'ranged', instance) <= 6
+      );
+    })
+    .sort(
+      (left, right) =>
+        scoreBattleCard(state, opponent, 'ranged', right) -
+        scoreBattleCard(state, opponent, 'ranged', left),
+    );
+  const selected = targetCardUid
+    ? candidates.find((instance) => instance.uid === targetCardUid) ??
+      candidates[0]
+    : candidates[0];
+  const consumed = consumeCard(context, state, []);
+  if (!selected) return consumed;
+
+  const ownerSide = consumed.state.sides[actor];
+  const captured = { ...selected, damage: 0 };
+  return {
+    state: {
+      ...consumed.state,
+      sides: {
+        ...consumed.state.sides,
+        [opponent]: {
+          ...opponentSide,
+          board: {
+            ...opponentSide.board,
+            ranged: opponentSide.board.ranged.filter(
+              (instance) => instance.uid !== selected.uid,
+            ),
+          },
+        },
+        [actor]: {
+          ...ownerSide,
+          board: {
+            ...ownerSide.board,
+            ranged: [...ownerSide.board.ranged, captured],
+          },
+        },
+      },
+    },
+    events: [
+      ...consumed.events,
+      {
+        type: 'unit-captured',
+        actor,
+        from: opponent,
+        row: 'ranged',
+        cardUid: selected.uid,
+      },
+    ],
+  };
+};
+
 const scorchEffect: CardEffectHandler = (context) => {
   const targets = (['player', 'ai'] as const).flatMap((playerId) =>
     (['close', 'ranged', 'siege'] as const).flatMap((row) =>
@@ -267,6 +331,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['decoy', decoyEffect],
   ['scorch', scorchEffect],
   ['sp_white_flag', whiteFlagEffect],
+  ['sp_aztec_gold', aztecGoldEffect],
 ]);
 
 export function resolveCardEffect(
