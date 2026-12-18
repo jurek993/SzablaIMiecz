@@ -27,6 +27,8 @@ export interface BattleSideState {
   passed: boolean;
   firstSiegeDmgReduced: boolean;
   vaubanShieldUsed: boolean;
+  fireTokens: number;
+  powder: number;
   morale: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
@@ -87,6 +89,7 @@ export type BattleAction = {
   actor: PlayerId;
   cardUid: string;
   row: BattleRow;
+  spendFireBoost?: boolean;
 } | {
   type: 'END_ROUND';
 } | {
@@ -125,6 +128,13 @@ export type BattleEvent =
       row: BattleRow;
       cardUid: string;
     }
+  | {
+      type: 'fire-changed';
+      actor: PlayerId;
+      delta: number;
+      fireTokens: number;
+      reason: 'close-boost' | 'unit-played';
+    }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
   | {
@@ -149,7 +159,8 @@ export type BattleActionErrorCode =
   | 'INVALID_ROW'
   | 'INVALID_MORALE_DELTA'
   | 'CARD_NOT_ON_BOARD'
-  | 'INVALID_DAMAGE_AMOUNT';
+  | 'INVALID_DAMAGE_AMOUNT'
+  | 'INVALID_FIRE_SPEND';
 
 export class BattleActionError extends Error {
   constructor(
@@ -183,6 +194,7 @@ function copyInstances(instances: readonly CardInstance[]): CardInstance[] {
 function createSideState(
   setup: BattleSideSetup,
   seenUids: Set<string>,
+  startingPowder: number,
 ): BattleSideState {
   const faction = factionDefinitions.get(setup.factionId);
   if (!faction || !faction.leaders.some((leader) => leader.id === setup.leaderId)) {
@@ -221,6 +233,8 @@ function createSideState(
     passed: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
+    fireTokens: 0,
+    powder: startingPowder,
     morale: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck),
     hand: copyInstances(hand),
@@ -240,8 +254,9 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
   }
 
   const seenUids = new Set<string>();
-  const player = createSideState(input.player, seenUids);
-  const ai = createSideState(input.ai, seenUids);
+  const startingPowder = input.terrainId === 'port' ? 2 : 1;
+  const player = createSideState(input.player, seenUids, startingPowder);
+  const ai = createSideState(input.ai, seenUids, startingPowder);
 
   return {
     seed: input.seed,
@@ -276,6 +291,7 @@ function prepareSideForNextRound(
       passed: false,
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
+      fireTokens: 0,
       morale: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
@@ -588,16 +604,66 @@ export function applyBattleAction(
       );
     }
 
+    const spendFireBoost = action.spendFireBoost ?? false;
+    if (
+      spendFireBoost &&
+      (action.row !== 'close' ||
+        definition.hero ||
+        definition.special ||
+        definition.traitor ||
+        definition.ability === 'spy' ||
+        definition.ability === 'hist_conde' ||
+        actorState.fireTokens < 1)
+    ) {
+      throw new BattleActionError(
+        'INVALID_FIRE_SPEND',
+        `Cannot spend Fire to boost card ${instance.definitionId}`,
+      );
+    }
+
     const hand = [...actorState.hand];
     hand.splice(handIndex, 1);
+    let fireTokens = actorState.fireTokens;
+    const fireEvents: BattleEvent[] = [];
+    if (spendFireBoost) {
+      fireTokens -= 1;
+      fireEvents.push({
+        type: 'fire-changed',
+        actor: action.actor,
+        delta: -1,
+        fireTokens,
+        reason: 'close-boost',
+      });
+    }
+    if (
+      (action.row === 'ranged' || action.row === 'siege') &&
+      state.terrainId !== 'forest'
+    ) {
+      const afterGain = Math.min(3, fireTokens + 1);
+      if (afterGain > fireTokens) {
+        fireTokens = afterGain;
+        fireEvents.push({
+          type: 'fire-changed',
+          actor: action.actor,
+          delta: 1,
+          fireTokens,
+          reason: 'unit-played',
+        });
+      }
+    }
+    const playedInstance = {
+      ...instance,
+      bonus: instance.bonus + (spendFireBoost ? 2 : 0),
+    };
     const actorStateAfterPlay: BattleSideState = {
       ...actorState,
       hand,
+      fireTokens,
       board: {
         ...actorState.board,
         [action.row]: [
           ...actorState.board[action.row],
-          { ...instance },
+          playedInstance,
         ],
       },
     };
@@ -620,6 +686,7 @@ export function applyBattleAction(
           definitionId: instance.definitionId,
           row: action.row,
         },
+        ...fireEvents,
       ],
     };
   }
