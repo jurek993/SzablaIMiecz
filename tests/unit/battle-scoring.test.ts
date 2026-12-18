@@ -27,6 +27,7 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     passed: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
+    playedSiegeThisRound: false,
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: 1,

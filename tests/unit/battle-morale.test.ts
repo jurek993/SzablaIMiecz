@@ -16,6 +16,7 @@ function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
     passed: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
+    playedSiegeThisRound: false,
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: 1,

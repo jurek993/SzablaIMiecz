@@ -1880,4 +1880,62 @@ describe('registered weather card effects', () => {
       delta: 3,
     });
   });
+
+  it('gives Sipahowie +2 when Siege was played earlier in the round', () => {
+    const sipahowie = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_sipahowie',
+    );
+    const siegeUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'siege' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!sipahowie || !siegeUnit) {
+      throw new Error('Expected Sipahowie and Siege unit definitions');
+    }
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'ottoman',
+        leaderId: 'os_l1',
+        hand: [
+          { uid: 'sipahowie', definitionId: sipahowie.id, damage: 0, bonus: 0 },
+          { uid: 'siege-unit', definitionId: siegeUnit.id, damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        ai: { ...initial.sides.ai, passed: true },
+      },
+    };
+    const siegePlayed = applyBattleAction(state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'siege-unit',
+      row: 'siege',
+    });
+    expect(siegePlayed.state.sides.player.playedSiegeThisRound).toBe(true);
+
+    const result = applyBattleAction(siegePlayed.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'sipahowie',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toContainEqual({
+      uid: 'sipahowie',
+      definitionId: sipahowie.id,
+      damage: 0,
+      bonus: 2,
+    });
+  });
 });

@@ -29,6 +29,7 @@ export interface BattleSideState {
   passed: boolean;
   firstSiegeDmgReduced: boolean;
   vaubanShieldUsed: boolean;
+  playedSiegeThisRound: boolean;
   horn: Record<BattleRow, boolean>;
   fireTokens: number;
   powder: number;
@@ -383,6 +384,7 @@ function createSideState(
     passed: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
+    playedSiegeThisRound: false,
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: startingPowder,
@@ -458,6 +460,7 @@ function prepareSideForNextRound(
       passed: false,
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
+      playedSiegeThisRound: false,
       horn: { close: false, ranged: false, siege: false },
       fireTokens: 0,
       activeOrder: null,
@@ -1222,6 +1225,8 @@ export function applyBattleAction(
       ...actorState,
       hand,
       fireTokens,
+      playedSiegeThisRound:
+        actorState.playedSiegeThisRound || action.row === 'siege',
       orderTriggered:
         actorState.orderTriggered || triggersNatarcie || triggersSalwa,
       board: {

@@ -1035,6 +1035,38 @@ const akinciEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const sipahowieEffect: CardEffectHandler = ({ state, actor, card, row }) => {
+  const side = state.sides[actor];
+  if (!side.playedSiegeThisRound) return { state, events: [] };
+  const playedCard = side.board[row].find(
+    (instance) => instance.uid === card.uid,
+  );
+  if (!playedCard) {
+    throw new RangeError(`Played card ${card.uid} is missing from the board`);
+  }
+  const bonus = playedCard.bonus + 2;
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          board: {
+            ...side.board,
+            [row]: side.board[row].map((instance) =>
+              instance.uid === card.uid ? { ...instance, bonus } : instance,
+            ),
+          },
+        },
+      },
+    },
+    events: [
+      { type: 'card-boosted', actor, row, cardUid: card.uid, delta: 2 },
+    ],
+  };
+};
+
 const traitorEffect: CardEffectHandler = (context) => {
   const { state, actor, definition } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -1278,6 +1310,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_deliler', delilerEffect],
   ['hist_humbaraci', humbaraciEffect],
   ['hist_akinci', akinciEffect],
+  ['hist_sipahowie', sipahowieEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
   ['traitor_es', traitorEffect],
