@@ -1517,13 +1517,11 @@ describe('registered weather card effects', () => {
     });
     expect(result.state.sides.player.morale.close).toBe(1);
     expect(result.events).toContainEqual({
-      type: 'unit-bonus-changed',
+      type: 'card-boosted',
       actor: 'player',
-      target: 'player',
       row: 'close',
       cardUid: 'lisowczycy',
       delta: 2,
-      bonus: 2,
     });
   });
 
@@ -1645,5 +1643,107 @@ describe('registered weather card effects', () => {
     expect(result.events.some((event) => event.type === 'damage-applied')).toBe(
       false,
     );
+  });
+
+  it('draws and discards a selected card when Tatarzy kill a ranged unit', () => {
+    const tatars = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_tatarzy_kr',
+    );
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'ranged' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    const discardDefinition = CARD_DEFINITIONS.find(
+      (card) => card.id !== tatars?.id,
+    );
+    const drawDefinition = CARD_DEFINITIONS.find(
+      (card) => card.id !== tatars?.id && card.id !== discardDefinition?.id,
+    );
+    if (!tatars || !target || !discardDefinition || !drawDefinition) {
+      throw new Error('Expected Tatarzy, target, discard, and draw definitions');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'tatars', definitionId: tatars.id, damage: 0, bonus: 0 },
+          {
+            uid: 'to-discard',
+            definitionId: discardDefinition.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          deck: [
+            {
+              uid: 'drawn',
+              definitionId: drawDefinition.id,
+              damage: 0,
+              bonus: 0,
+            },
+          ],
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            ranged: [
+              {
+                uid: 'target',
+                definitionId: target.id,
+                damage: Math.max(0, target.str - 1),
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'tatars',
+      row: 'close',
+      targetCardUid: 'target',
+      discardCardUid: 'to-discard',
+    });
+
+    expect(result.state.sides.ai.grave.map((card) => card.uid)).toContain(
+      'target',
+    );
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'drawn',
+    ]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
+      'to-discard',
+    );
+    expect(result.events).toContainEqual({
+      type: 'cards-drawn',
+      actor: 'player',
+      count: 1,
+      cardUids: ['drawn'],
+    });
+    expect(result.events).toContainEqual({
+      type: 'card-discarded',
+      actor: 'player',
+      cardUid: 'to-discard',
+    });
   });
 });

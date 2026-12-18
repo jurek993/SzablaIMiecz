@@ -127,6 +127,7 @@ export type BattleAction = {
   salwaTargetUid?: string;
   targetCardUid?: string;
   targetCardUids?: string[];
+  discardCardUid?: string;
 } | {
   type: 'END_ROUND';
 } | {
@@ -231,6 +232,11 @@ export type BattleEvent =
       cardUid: string;
     }
   | {
+      type: 'card-discarded';
+      actor: PlayerId;
+      cardUid: string;
+    }
+  | {
       type: 'card-boosted';
       actor: PlayerId;
       row: BattleRow;
@@ -262,15 +268,6 @@ export type BattleEvent =
       actor: PlayerId;
       row: BattleRow;
       cardUid: string;
-    }
-  | {
-      type: 'unit-bonus-changed';
-      actor: PlayerId;
-      target: PlayerId;
-      row: BattleRow;
-      cardUid: string;
-      delta: number;
-      bonus: number;
     }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
@@ -1060,6 +1057,7 @@ export function applyBattleAction(
         row: action.row,
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
+        discardCardUid: action.discardCardUid,
         dealDamage: (currentState, target, row, cardUid, amount) =>
           applyBattleAction(currentState, {
             type: 'DEAL_DAMAGE',
@@ -1247,6 +1245,7 @@ export function applyBattleAction(
       row: action.row,
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
+      discardCardUid: action.discardCardUid,
       dealDamage: (currentState, target, row, cardUid, amount) =>
         applyBattleAction(currentState, {
           type: 'DEAL_DAMAGE',

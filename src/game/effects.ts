@@ -17,6 +17,7 @@ interface CardEffectContext {
   row: BattleRow;
   targetCardUid?: string;
   targetCardUids?: string[];
+  discardCardUid?: string;
   dealDamage: (
     state: BattleState,
     target: PlayerId,
@@ -233,6 +234,21 @@ function weatherEffect(
       ],
     );
   };
+}
+
+function getRangedDamageTarget(
+  state: BattleState,
+  actor: PlayerId,
+  targetCardUid: string | undefined,
+): { opponent: PlayerId; target: CardInstance } | undefined {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const candidates = state.sides[opponent].board.ranged.filter(
+    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+  );
+  const target = candidates.find(
+    (instance) => instance.uid === targetCardUid,
+  ) ?? candidates[0];
+  return target ? { opponent, target } : undefined;
 }
 
 const hornEffect: CardEffectHandler = (context) => {
@@ -756,14 +772,9 @@ const medicEffect: CardEffectHandler = (context) => {
 const lisowczycyEffect: CardEffectHandler = (context) => {
   const { state, actor, card, row, targetCardUid, dealDamage, adjustMorale } =
     context;
-  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-  const candidates = state.sides[opponent].board.ranged.filter(
-    (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
-  );
-  const target = candidates.find(
-    (instance) => instance.uid === targetCardUid,
-  ) ?? candidates[0];
-  if (!target) return { state, events: [] };
+  const selected = getRangedDamageTarget(state, actor, targetCardUid);
+  if (!selected) return { state, events: [] };
+  const { opponent, target } = selected;
 
   const damageResult = dealDamage(state, opponent, 'ranged', target.uid, 1);
   const wasKilled = damageResult.events.some(
@@ -804,17 +815,83 @@ const lisowczycyEffect: CardEffectHandler = (context) => {
     events: [
       ...damageResult.events,
       {
-        type: 'unit-bonus-changed',
+        type: 'card-boosted',
         actor,
-        target: actor,
         row,
         cardUid: card.uid,
         delta: 2,
-        bonus,
       },
       ...moraleResult.events,
     ],
   };
+};
+
+const tatarzyEffect: CardEffectHandler = (context) => {
+  const { state, actor, targetCardUid, discardCardUid, dealDamage } = context;
+  const selected = getRangedDamageTarget(state, actor, targetCardUid);
+  if (!selected) return { state, events: [] };
+
+  const damageResult = dealDamage(
+    state,
+    selected.opponent,
+    'ranged',
+    selected.target.uid,
+    1,
+  );
+  const wasKilled = damageResult.events.some(
+    (event) =>
+      event.type === 'unit-died' &&
+      event.target === selected.opponent &&
+      event.row === 'ranged' &&
+      event.cardUid === selected.target.uid,
+  );
+  if (!wasKilled) return damageResult;
+
+  const side = damageResult.state.sides[actor];
+  const deck = [...side.deck];
+  const drawn = deck.pop();
+  const hand = drawn ? [...side.hand, drawn] : [...side.hand];
+  let discarded: CardInstance | undefined;
+  if (discardCardUid) {
+    discarded = hand.find((instance) => instance.uid === discardCardUid);
+    if (!discarded) {
+      throw new RangeError(`Card ${discardCardUid} is not in ${actor}'s hand`);
+    }
+  } else {
+    discarded = [...hand].sort(
+      (left, right) =>
+        getCardDefinition(left).str - getCardDefinition(right).str,
+    )[0];
+  }
+
+  const nextHand = discarded
+    ? hand.filter((instance) => instance.uid !== discarded?.uid)
+    : hand;
+  const nextState: BattleState = {
+    ...damageResult.state,
+    sides: {
+      ...damageResult.state.sides,
+      [actor]: {
+        ...side,
+        deck,
+        hand: nextHand,
+        grave: discarded ? [...side.grave, discarded] : side.grave,
+      },
+    },
+  };
+  const events: BattleActionResult['events'] = [...damageResult.events];
+  if (drawn) {
+    events.push({
+      type: 'cards-drawn',
+      actor,
+      count: 1,
+      cardUids: [drawn.uid],
+    });
+  }
+  if (discarded) {
+    events.push({ type: 'card-discarded', actor, cardUid: discarded.uid });
+  }
+  return { state: nextState, events };
 };
 
 const delilerEffect: CardEffectHandler = (context) => {
@@ -1085,6 +1162,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],
   ['hist_lisowczycy', lisowczycyEffect],
+  ['hist_tatarzy_kr', tatarzyEffect],
   ['hist_deliler', delilerEffect],
   ['traitor_pl', traitorEffect],
   ['traitor_fr', traitorEffect],
