@@ -2713,4 +2713,79 @@ describe('registered weather card effects', () => {
       }
     }
   });
+
+  it.each([
+    ['rozkaz_wszyscy_2', 'close', 'all'],
+    ['rozkaz_close_2', 'close', 'close'],
+    ['rozkaz_ranged_2', 'ranged', 'ranged'],
+    ['rozkaz_siege_2', 'siege', 'siege'],
+  ] as const)(
+    'applies the %s hero order to its allied units',
+    (ability, playRow, focus) => {
+      const hero = CARD_DEFINITIONS.find((card) => card.ability === ability);
+      const units = (['close', 'ranged', 'siege'] as const).map((row) => {
+        const definition = CARD_DEFINITIONS.find(
+          (card) =>
+            card.row === row &&
+            !card.hero &&
+            !card.special &&
+            !card.traitor,
+        );
+        if (!definition) throw new Error(`Expected ${row} unit definition`);
+        return {
+          row,
+          card: {
+            uid: `ally-${row}`,
+            definitionId: definition.id,
+            damage: 0,
+            bonus: 0,
+          },
+        };
+      });
+      if (!hero) throw new Error(`Expected ${ability} hero definition`);
+
+      const created = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [{ uid: 'hero', definitionId: hero.id, damage: 0, bonus: 0 }],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const initial = {
+        ...created,
+        sides: {
+          ...created.sides,
+          player: {
+            ...created.sides.player,
+            board: {
+              ...created.sides.player.board,
+              close: units.filter((unit) => unit.row === 'close').map((unit) => unit.card),
+              ranged: units.filter((unit) => unit.row === 'ranged').map((unit) => unit.card),
+              siege: units.filter((unit) => unit.row === 'siege').map((unit) => unit.card),
+            },
+          },
+        },
+      };
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'hero',
+        row: playRow,
+      });
+
+      for (const { row } of units) {
+        expect(
+          result.state.sides.player.board[row].find(
+            (card) => card.uid === `ally-${row}`,
+          )?.bonus,
+        ).toBe(focus === 'all' || focus === row ? 2 : 1);
+      }
+      expect(
+        result.events.filter((event) => event.type === 'card-boosted'),
+      ).toHaveLength(3);
+    },
+  );
 });

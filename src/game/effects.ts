@@ -144,6 +144,40 @@ const agileBoostEffect: CardEffectHandler = ({ state, actor, card, row }) => {
     : { state, events: [] };
 };
 
+function heroOrderEffect(focusRow?: BattleRow): CardEffectHandler {
+  return ({ state, actor, card }) => {
+    const side = state.sides[actor];
+    const events: BattleActionResult['events'] = [];
+    const board = { ...side.board };
+    for (const row of ['close', 'ranged', 'siege'] as const) {
+      board[row] = side.board[row].map((instance) => {
+        if (instance.uid === card.uid || getCardDefinition(instance).hero) {
+          return instance;
+        }
+        const delta = focusRow === undefined || row === focusRow ? 2 : 1;
+        events.push({
+          type: 'card-boosted',
+          actor,
+          row,
+          cardUid: instance.uid,
+          delta,
+        });
+        return { ...instance, bonus: instance.bonus + delta };
+      });
+    }
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [actor]: { ...side, board },
+        },
+      },
+      events,
+    };
+  };
+}
+
 const chargeEffect: CardEffectHandler = ({
   state,
   actor,
@@ -1659,6 +1693,10 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['boost_ranged_2', unitBoostEffect('boost_ranged_2')],
   ['boost_siege_2', unitBoostEffect('boost_siege_2')],
   ['agile_boost_1', agileBoostEffect],
+  ['rozkaz_wszyscy_2', heroOrderEffect()],
+  ['rozkaz_close_2', heroOrderEffect('close')],
+  ['rozkaz_ranged_2', heroOrderEffect('ranged')],
+  ['rozkaz_siege_2', heroOrderEffect('siege')],
   ['charge_dmg_2', chargeEffect],
   ['siege_dmg_2', artilleryEffect],
   ['siege_dmg_3', artilleryEffect],
