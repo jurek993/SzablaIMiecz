@@ -38,7 +38,8 @@ function unitInRow(row: BattleRow) {
       candidate.row === row &&
       !candidate.hero &&
       !candidate.special &&
-      !candidate.traitor,
+      !candidate.traitor &&
+      !['bond', 'morale', 'row_synergy'].includes(candidate.ability),
   );
   if (!definition) throw new Error(`Expected a ${row} unit definition`);
   return definition;

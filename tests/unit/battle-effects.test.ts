@@ -294,7 +294,12 @@ describe('registered weather card effects', () => {
   it('scorches every highest-strength non-hero and leaves heroes untouched', () => {
     const scorch = CARD_DEFINITIONS.find((card) => card.ability === 'scorch');
     const unit = CARD_DEFINITIONS.find(
-      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !['bond', 'morale', 'row_synergy'].includes(card.ability),
     );
     const hero = CARD_DEFINITIONS.find((card) => card.hero);
     if (!scorch || !unit || !hero) {
