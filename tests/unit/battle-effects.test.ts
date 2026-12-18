@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { CARD_DEFINITIONS } from '../../src/content/cards';
+import { applyBattleAction, createBattleState } from '../../src/game/battle';
+
+const weatherEffects = [
+  ['weather_frost', { frost: true, fog: false, rain: false }],
+  ['weather_fog', { frost: false, fog: true, rain: false }],
+  ['weather_rain', { frost: false, fog: false, rain: true }],
+  ['weather_clear', { frost: false, fog: false, rain: false }],
+] as const;
+
+describe('registered weather card effects', () => {
+  it.each(weatherEffects)('resolves %s through its registered handler', (ability, weather) => {
+    const definition = CARD_DEFINITIONS.find(
+      (card) => card.ability === ability,
+    );
+    if (!definition) throw new Error(`Expected card with ${ability} effect`);
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'weather-card',
+            definitionId: definition.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial =
+      ability === 'weather_clear'
+        ? { ...state, weather: { frost: true, fog: true, rain: true } }
+        : state;
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'weather-card',
+      row: 'close',
+    });
+
+    expect(result.state.weather).toEqual(weather);
+    expect(result.state.sides.player.hand).toEqual([]);
+    expect(result.state.sides.player.grave).toEqual([
+      {
+        uid: 'weather-card',
+        definitionId: definition.id,
+        damage: 0,
+        bonus: 0,
+      },
+    ]);
+    expect(result.state.sides.player.board).toEqual({
+      close: [],
+      ranged: [],
+      siege: [],
+    });
+    expect(result.state.activePlayer).toBe('ai');
+    expect(result.events).toContainEqual({
+      type: 'weather-changed',
+      actor: 'player',
+      weather,
+    });
+  });
+
+  it('keeps multiple weather effects active until clear sky is played', () => {
+    const abilities = weatherEffects.map(([ability]) => ability);
+    const cards = abilities.map((ability, index) => {
+      const definition = CARD_DEFINITIONS.find(
+        (card) => card.ability === ability,
+      );
+      if (!definition) throw new Error(`Expected card with ${ability} effect`);
+      return {
+        uid: `weather-${index}`,
+        definitionId: definition.id,
+        damage: 0,
+        bonus: 0,
+      };
+    });
+    let state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: cards.filter((_, index) => index % 2 === 0),
+      },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: cards.filter((_, index) => index % 2 === 1),
+      },
+    });
+
+    for (let index = 0; index < abilities.length; index += 1) {
+      const actor = index % 2 === 0 ? 'player' : 'ai';
+      state = applyBattleAction(state, {
+        type: 'PLAY_CARD',
+        actor,
+        cardUid: `weather-${index}`,
+        row: 'close',
+      }).state;
+    }
+
+    expect(state.weather).toEqual({ frost: false, fog: false, rain: false });
+    expect(state.sides.player.grave.map((card) => card.uid)).toEqual([
+      'weather-0',
+      'weather-2',
+    ]);
+    expect(state.sides.ai.grave.map((card) => card.uid)).toEqual([
+      'weather-1',
+      'weather-3',
+    ]);
+  });
+});

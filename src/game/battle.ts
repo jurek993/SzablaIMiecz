@@ -1,6 +1,7 @@
 import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
+import { resolveCardEffect } from './effects';
 
 export type PlayerId = 'player' | 'ai';
 export type BattleRow = 'close' | 'ranged' | 'siege';
@@ -195,6 +196,11 @@ export type BattleEvent =
       actor: PlayerId;
       handCardUid: string;
       deckCardUid: string;
+    }
+  | {
+      type: 'weather-changed';
+      actor: PlayerId;
+      weather: BattleState['weather'];
     }
   | { type: 'round-pending'; round: number }
   | { type: 'round-ended'; round: number }
@@ -958,16 +964,36 @@ export function applyBattleAction(
 
     const instance = actorState.hand[handIndex];
     const definition = cardDefinitions.get(instance.definitionId);
-    if (
-      !definition ||
-      definition.special ||
-      definition.traitor ||
-      definition.ability === 'spy'
-    ) {
+    if (!definition) {
       throw new BattleActionError(
-        'CARD_EFFECT_REQUIRED',
-        `Card ${instance.definitionId} requires its registered effect`,
+        'INVALID_SETUP',
+        `Unknown card definition: ${instance.definitionId}`,
       );
+    }
+    if (definition.special || definition.traitor || definition.ability === 'spy') {
+      const effectResult = resolveCardEffect(definition.ability, {
+        state,
+        actor: action.actor,
+        card: instance,
+        definition,
+        row: action.row,
+      });
+      if (!effectResult) {
+        throw new BattleActionError(
+          'CARD_EFFECT_REQUIRED',
+          `Card ${instance.definitionId} requires its registered effect`,
+        );
+      }
+
+      const remainsActive = state.sides[opponent].passed;
+      return {
+        state: {
+          ...effectResult.state,
+          phase: turnPhase(remainsActive ? action.actor : opponent),
+          activePlayer: remainsActive ? action.actor : opponent,
+        },
+        events: effectResult.events,
+      };
     }
 
     const validRow =

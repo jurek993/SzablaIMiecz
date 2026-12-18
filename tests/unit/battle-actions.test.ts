@@ -151,8 +151,10 @@ describe('battle state and pass actions', () => {
   });
 
   it('requires an effect handler before placing a special card', () => {
-    const special = CARD_DEFINITIONS.find((card) => card.special);
-    if (!special) throw new Error('Expected a special card definition');
+    const special = CARD_DEFINITIONS.find(
+      (card) => card.special && card.ability === 'scorch',
+    );
+    if (!special) throw new Error('Expected an unregistered special card');
 
     const state = createBattleState({
       seed: 912,
