@@ -25,6 +25,8 @@ export interface BattleSideState {
   leaderUsed: boolean;
   gems: number;
   passed: boolean;
+  firstSiegeDmgReduced: boolean;
+  vaubanShieldUsed: boolean;
   morale: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
@@ -79,6 +81,7 @@ export type BattleAction = {
   row: BattleRow;
   cardUid: string;
   amount: number;
+  fromSiegeEffect?: boolean;
 } | {
   type: 'PLAY_CARD';
   actor: PlayerId;
@@ -216,6 +219,8 @@ function createSideState(
     leaderUsed: false,
     gems: 2,
     passed: false,
+    firstSiegeDmgReduced: false,
+    vaubanShieldUsed: false,
     morale: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck),
     hand: copyInstances(hand),
@@ -269,6 +274,8 @@ function prepareSideForNextRound(
       ...side,
       leaderUsed: false,
       passed: false,
+      firstSiegeDmgReduced: false,
+      vaubanShieldUsed: false,
       morale: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
@@ -406,7 +413,8 @@ export function applyBattleAction(
     }
     if (action.amount <= 0) return { state, events: [] };
 
-    const targetState = state.sides[action.target];
+    const sides = { ...state.sides };
+    let targetState = sides[action.target];
     const rowCards = targetState.board[action.row];
     const cardIndex = rowCards.findIndex(
       (instance) => instance.uid === action.cardUid,
@@ -430,7 +438,45 @@ export function applyBattleAction(
       return { state, events: [] };
     }
 
-    const damage = targetCard.damage + action.amount;
+    let amount = action.amount;
+    if (
+      action.fromSiegeEffect &&
+      state.terrainId === 'fortress' &&
+      !sides[action.actor].firstSiegeDmgReduced
+    ) {
+      amount = Math.max(0, amount - 1);
+      sides[action.actor] = {
+        ...sides[action.actor],
+        firstSiegeDmgReduced: true,
+      };
+    }
+
+    targetState = sides[action.target];
+    if (action.row === 'ranged') {
+      const hasScreen = targetState.board.close.some((instance) => {
+        const screenDefinition = cardDefinitions.get(instance.definitionId);
+        return screenDefinition?.subTags?.some((tag) =>
+          ['piechota', 'pikinierzy', 'oslona'].includes(tag),
+        );
+      });
+      if (hasScreen) amount = Math.max(0, amount - 1);
+      if (state.terrainId === 'forest') amount = Math.max(0, amount - 1);
+    }
+
+    if (
+      action.row === 'siege' &&
+      !targetState.vaubanShieldUsed &&
+      targetState.board.siege.some(
+        (instance) =>
+          cardDefinitions.get(instance.definitionId)?.ability === 'hist_vauban',
+      )
+    ) {
+      amount = Math.max(0, amount - 2);
+      targetState = { ...targetState, vaubanShieldUsed: true };
+      sides[action.target] = targetState;
+    }
+
+    const damage = targetCard.damage + amount;
     if (!Number.isFinite(damage)) {
       throw new BattleActionError(
         'INVALID_DAMAGE_AMOUNT',
@@ -462,7 +508,7 @@ export function applyBattleAction(
         target: action.target,
         row: action.row,
         cardUid: action.cardUid,
-        amount: action.amount,
+        amount,
       },
     ];
     let updatedRow: CardInstance[];
@@ -493,7 +539,7 @@ export function applyBattleAction(
       state: {
         ...state,
         sides: {
-          ...state.sides,
+          ...sides,
           [action.target]: {
             ...targetState,
             grave,

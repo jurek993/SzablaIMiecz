@@ -14,6 +14,8 @@ function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
     leaderUsed: false,
     gems: 2,
     passed: false,
+    firstSiegeDmgReduced: false,
+    vaubanShieldUsed: false,
     deck: [],
     hand: [],
     grave: [],

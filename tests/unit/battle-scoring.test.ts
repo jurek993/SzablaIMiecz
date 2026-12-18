@@ -14,6 +14,8 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     leaderUsed: false,
     gems: 2,
     passed: false,
+    firstSiegeDmgReduced: false,
+    vaubanShieldUsed: false,
     morale: { close: 0, ranged: 0, siege: 0 },
     deck: [],
     hand: [],

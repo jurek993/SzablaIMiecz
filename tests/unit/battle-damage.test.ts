@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
-import { applyBattleAction, createBattleState } from '../../src/game/battle';
+import {
+  applyBattleAction,
+  createBattleState,
+  type BattleRow,
+} from '../../src/game/battle';
 
 function createState(
   cards: Array<{
@@ -10,13 +14,25 @@ function createState(
     bonus: number;
     terrainPenalty?: number;
   }>,
+  terrainId = 'plain',
+  targetRow: BattleRow = 'close',
+  screenCards: Array<{
+    uid: string;
+    definitionId: string;
+    damage: number;
+    bonus: number;
+    terrainPenalty?: number;
+  }> = [],
 ) {
   const state = createBattleState({
     seed: 912,
-    terrainId: 'plain',
+    terrainId,
     player: { factionId: 'poland', leaderId: 'pl_l1' },
     ai: { factionId: 'france', leaderId: 'fr_l1' },
   });
+
+  const board = { ...state.sides.ai.board, [targetRow]: cards };
+  if (targetRow !== 'close') board.close = screenCards;
 
   return {
     ...state,
@@ -24,7 +40,7 @@ function createState(
       ...state.sides,
       ai: {
         ...state.sides.ai,
-        board: { ...state.sides.ai.board, close: cards },
+        board,
       },
     },
   };
@@ -160,5 +176,140 @@ describe('battle damage and death', () => {
         amount: 1,
       }),
     ).toThrow();
+  });
+
+  it('reduces ranged damage by the infantry screen and forest terrain', () => {
+    const target = CARD_DEFINITIONS.find(
+      (card) => card.row === 'ranged' && !card.hero && !card.special && !card.traitor,
+    );
+    const screen = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        card.subTags?.some((tag) =>
+          ['piechota', 'pikinierzy', 'oslona'].includes(tag),
+        ),
+    );
+    if (!target || !screen) {
+      throw new Error('Expected ranged unit and infantry screen definitions');
+    }
+
+    const result = applyBattleAction(
+      createState(
+        [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+        'forest',
+        'ranged',
+        [{ uid: 'screen', definitionId: screen.id, damage: 0, bonus: 0 }],
+      ),
+      {
+        type: 'DEAL_DAMAGE',
+        actor: 'player',
+        target: 'ai',
+        row: 'ranged',
+        cardUid: 'target',
+        amount: 3,
+      },
+    );
+
+    expect(result.state.sides.ai.board.ranged[0].damage).toBe(1);
+    expect(result.events[0]).toMatchObject({
+      type: 'damage-applied',
+      amount: 1,
+    });
+  });
+
+  it('uses the fortress siege reduction once per attacking side each round', () => {
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'siege' &&
+        card.str >= 4 &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!target) throw new Error('Expected a durable siege unit');
+
+    const initial = createState(
+      [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+      'fortress',
+      'siege',
+    );
+    const first = applyBattleAction(initial, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'ai',
+      row: 'siege',
+      cardUid: 'target',
+      amount: 3,
+      fromSiegeEffect: true,
+    });
+    const second = applyBattleAction(first.state, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'ai',
+      row: 'siege',
+      cardUid: 'target',
+      amount: 3,
+      fromSiegeEffect: true,
+    });
+
+    expect(first.events[0]).toMatchObject({ type: 'damage-applied', amount: 2 });
+    expect(second.events[0]).toMatchObject({ type: 'damage-applied', amount: 3 });
+  });
+
+  it('uses the Vauban siege shield once per defending side each round', () => {
+    const target = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'siege' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        card.ability !== 'hist_vauban',
+    );
+    const vauban = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_vauban',
+    );
+    if (!target || !vauban) throw new Error('Expected siege unit and Vauban');
+
+    const state = createState(
+      [{ uid: 'target', definitionId: target.id, damage: 0, bonus: 0 }],
+      'plain',
+      'siege',
+    );
+    const guardedState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            siege: [
+              ...state.sides.ai.board.siege,
+              { uid: 'vauban', definitionId: vauban.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    const first = applyBattleAction(guardedState, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'ai',
+      row: 'siege',
+      cardUid: 'target',
+      amount: 3,
+    });
+    const second = applyBattleAction(first.state, {
+      type: 'DEAL_DAMAGE',
+      actor: 'player',
+      target: 'ai',
+      row: 'siege',
+      cardUid: 'target',
+      amount: 3,
+    });
+
+    expect(first.events[0]).toMatchObject({ type: 'damage-applied', amount: 1 });
+    expect(second.events[0]).toMatchObject({ type: 'damage-applied', amount: 3 });
+    expect(second.state.sides.ai.vaubanShieldUsed).toBe(true);
   });
 });

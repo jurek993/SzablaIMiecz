@@ -67,6 +67,11 @@ describe('battle round lifecycle', () => {
           player: {
             ...ended.state.sides.player,
             morale: { close: 2, ranged: -2, siege: 1 },
+            firstSiegeDmgReduced: true,
+          },
+          ai: {
+            ...ended.state.sides.ai,
+            vaubanShieldUsed: true,
           },
         },
       },
@@ -101,6 +106,8 @@ describe('battle round lifecycle', () => {
       ranged: 0,
       siege: 0,
     });
+    expect(nextRound.state.sides.player.firstSiegeDmgReduced).toBe(false);
+    expect(nextRound.state.sides.ai.vaubanShieldUsed).toBe(false);
     expect(nextRound.events).toEqual([
       {
         type: 'round-started',
