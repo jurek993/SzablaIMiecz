@@ -10,6 +10,10 @@ test('main menu opens the battle setup and starts with its selected options', as
   await expect(
     page.getByRole('heading', { name: 'I. Wybierz Mocarstwo' }),
   ).toBeVisible();
+  await expect(page.getByRole('button', { name: '3 Bohater' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '4 Przeciwnik' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '3 Bohater' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '4 Przeciwnik' })).toBeVisible();
   await page.locator('[data-setup-faction="france"]').click();
   await page.getByRole('button', { name: 'Dalej: Stół ▶' }).click();
   await page.locator('[data-setup-board="ottoman"]').click();
@@ -38,6 +42,44 @@ test('main menu opens the battle setup and starts with its selected options', as
     'aria-pressed',
     'false',
   );
+});
+
+test('starts music only after interaction and shows a localized playback error', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, '__musicPlayCount', 0);
+    window.HTMLMediaElement.prototype.play = function () {
+      Reflect.set(
+        window,
+        '__musicPlayCount',
+        Number(Reflect.get(window, '__musicPlayCount')) + 1,
+      );
+      return Promise.reject(
+        new DOMException(
+          'Failed to load because no supported source was found.',
+          'NotSupportedError',
+        ),
+      );
+    };
+  });
+  await page.goto('/');
+  expect(
+    await page.evaluate(() => Reflect.get(window, '__musicPlayCount')),
+  ).toBe(0);
+
+  await page.getByRole('button', { name: /Rozpocznij rozgrywkę/ }).click();
+  await page.getByRole('button', { name: 'Dalej: Stół ▶' }).click();
+  await page.getByRole('button', { name: 'Dalej: Bohater ▶' }).click();
+  await page.getByRole('button', { name: 'Dalej: Wróg ▶' }).click();
+  await page.getByRole('button', { name: /Rozpocznij bitwę/ }).click();
+
+  await expect(page.locator('.music-status')).toHaveText(
+    'Nie można odtworzyć muzyki. Przeglądarka nie obsługuje tego formatu pliku.',
+  );
+  expect(
+    await page.evaluate(() => Reflect.get(window, '__musicPlayCount')),
+  ).toBe(1);
 });
 
 test('battle screen sends player actions through the engine', async ({ page }) => {
@@ -664,7 +706,7 @@ test('battle screen resolves a round and starts the next one through the engine'
   });
 
   await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
-  await expect(page.getByRole('status')).toContainText('Wynik końcowy:');
+  await expect(page.getByRole('status')).toContainText('Wynik rundy:');
   await page.getByRole('button', { name: 'Następna runda' }).click();
   await expect(page.locator('#roundBadge')).toHaveText('R2');
 });

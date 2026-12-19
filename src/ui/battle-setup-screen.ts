@@ -51,6 +51,12 @@ const setupSteps = [
   'Wybierz Bohatera',
   'Wybierz Przeciwnika',
 ] as const;
+const setupStepLabels: Record<(typeof setupSteps)[number], string> = {
+  'Wybierz Mocarstwo': 'Mocarstwo',
+  'Wybierz Stół Bitewny': 'Stół Bitewny',
+  'Wybierz Bohatera': 'Bohater',
+  'Wybierz Przeciwnika': 'Przeciwnik',
+};
 
 export interface BattleSetupSelection {
   playerFactionId: string;
@@ -151,7 +157,7 @@ export function mountBattleSetupScreen(
 
     root.innerHTML = `<section class="battle-setup-screen" style="--setup-art: url('${escapeHtml(getGraphicUrl(currentBoard.artwork))}')"><header class="battle-setup-header"><button type="button" class="setup-back-btn" data-setup-action="menu">← Menu</button><div><h1>Szablą i muszkietem — Bitwa</h1><p>Przygotowanie bitwy · etap ${step + 1} z ${setupSteps.length}</p></div><img src="${escapeHtml(getGraphicUrl('logo_sim'))}" alt=""></header><nav class="battle-setup-stepper" aria-label="Etapy przygotowania bitwy">${setupSteps
       .map(
-        (title, index) => `<button type="button" class="${index === step ? 'active' : ''}" data-setup-step="${index}" aria-current="${index === step ? 'step' : 'false'}"><span>${index + 1}</span><span>${escapeHtml(title.replace('Wybierz ', ''))}</span></button>`,
+        (title, index) => `<button type="button" class="${index === step ? 'active' : ''}" data-setup-step="${index}" aria-current="${index === step ? 'step' : 'false'}"><span>${index + 1}</span><span>${escapeHtml(setupStepLabels[title])}</span></button>`,
       )
       .join('')}</nav><main class="battle-setup-stage">${stageContent[step]}</main><footer class="battle-setup-footer"><button type="button" class="setup-nav-btn" data-setup-action="previous">${step === 0 ? '← Menu' : '◀ Wstecz'}</button><span>${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)} · ${escapeHtml(currentBoard.name)}</span><button type="button" class="setup-nav-btn primary" data-setup-action="${step === setupSteps.length - 1 ? 'start' : 'next'}">${step === setupSteps.length - 1 ? '⚔️ Rozpocznij bitwę' : ['Dalej: Stół ▶', 'Dalej: Bohater ▶', 'Dalej: Wróg ▶'][step]}</button></footer></section>`;
   };

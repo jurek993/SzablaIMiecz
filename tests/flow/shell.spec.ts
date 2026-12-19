@@ -18,6 +18,26 @@ test('loads the application shell', async ({ page }) => {
   ).toBeVisible();
 });
 
+test('shows Polish season and difficulty labels in campaign setup', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+
+  await expect(page.locator('[name="startingSeason"] option')).toHaveText([
+    'Wiosna',
+    'Lato',
+    'Jesień',
+    'Zima',
+  ]);
+  await expect(page.locator('[name="difficulty"] option')).toHaveText([
+    'Łatwy',
+    'Normalny',
+    'Trudny',
+    'Legendarny',
+  ]);
+});
+
 test('starts a seeded engine battle from the application menu', async ({
   page,
 }) => {

@@ -4,6 +4,7 @@ import {
   applyBattleAction,
   createBattleState,
 } from '../../src/game/battle';
+import { battleEventsToLog } from '../../src/game/log';
 import { scoreBattleRow, scoreBattleSide } from '../../src/game/scoring';
 import { renderBattleScreen } from '../../src/ui/battle-screen';
 
@@ -57,6 +58,78 @@ describe('engine-backed battle screen', () => {
     });
 
     expect(renderBattleScreen(state)).not.toMatch(/\bon(?:click|input|change)\s*=/i);
+  });
+
+  it('shows match round results separately from the last round points', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const finalState = {
+      ...state,
+      phase: 'MATCH_END' as const,
+      round: 2,
+      roundResult: {
+        round: 2,
+        scores: { player: 18, ai: 12 },
+        winner: 'player' as const,
+      },
+      sides: {
+        ...state.sides,
+        ai: { ...state.sides.ai, gems: 0 },
+      },
+    };
+    const logEntries = battleEventsToLog(
+      [
+        {
+          type: 'round-resolved',
+          round: 1,
+          scores: { player: 14, ai: 12 },
+          winner: 'player',
+          gems: { player: 2, ai: 1 },
+          matchOver: false,
+        },
+        {
+          type: 'round-resolved',
+          round: 2,
+          scores: { player: 18, ai: 12 },
+          winner: 'player',
+          gems: { player: 2, ai: 0 },
+          matchOver: true,
+        },
+      ],
+      finalState,
+    );
+
+    const html = renderBattleScreen(finalState, null, '', null, logEntries);
+
+    expect(html).toContain('Wynik meczu (rundy): Gracz 2 : 0 AI (remisy: 0).');
+    expect(html).toContain('Ostatnia runda: Gracz 18 : 12 AI.');
+  });
+
+  it('shows the commander horn bonus as +2 rather than a multiplier', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const hornState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          horn: { ...state.sides.player.horn, close: true },
+        },
+      },
+    };
+
+    expect(renderBattleScreen(hornState)).toContain(
+      'class="lane-pill lane-horn">📯 +2</span>',
+    );
   });
 
   it('labels the battle phase and campaign target for the player', () => {

@@ -86,6 +86,18 @@ const campaignSeasons: CampaignSeason[] = [
   'winter',
 ];
 const campaignStartModes: CampaignStartMode[] = ['historical', 'random'];
+const campaignDifficultyLabels: Record<CampaignDifficulty, string> = {
+  easy: 'Łatwy',
+  normal: 'Normalny',
+  hard: 'Trudny',
+  legend: 'Legendarny',
+};
+const campaignSeasonLabels: Record<CampaignSeason, string> = {
+  spring: 'Wiosna',
+  summer: 'Lato',
+  autumn: 'Jesień',
+  winter: 'Zima',
+};
 let battleController: BattleScreenController | null = null;
 let battleSetupController: BattleSetupScreenController | null = null;
 let campaignController: CampaignScreenController | null = null;
@@ -200,13 +212,13 @@ function renderCampaignSetup(): void {
   const difficultyOptions = campaignDifficulties
     .map(
       (difficulty) =>
-        `<option value="${difficulty}"${difficulty === 'normal' ? ' selected' : ''}>${difficulty}</option>`,
+        `<option value="${difficulty}"${difficulty === 'normal' ? ' selected' : ''}>${campaignDifficultyLabels[difficulty]}</option>`,
     )
     .join('');
   const seasonOptions = campaignSeasons
     .map(
       (season) =>
-        `<option value="${season}"${season === 'spring' ? ' selected' : ''}>${season}</option>`,
+        `<option value="${season}"${season === 'spring' ? ' selected' : ''}>${campaignSeasonLabels[season]}</option>`,
     )
     .join('');
   const startOptions = campaignStartModes
@@ -554,7 +566,16 @@ function startBattle(
 }
 
 function showMusicError(error: unknown): void {
-  const message = `Nie można odtworzyć muzyki: ${displayError(error)}`;
+  const errorName =
+    typeof error === 'object' && error !== null && 'name' in error
+      ? String(error.name)
+      : '';
+  const message =
+    errorName === 'NotAllowedError'
+      ? 'Odtwarzanie muzyki zostało zablokowane. Kliknij ikonę muzyki, aby spróbować ponownie.'
+      : errorName === 'NotSupportedError'
+        ? 'Nie można odtworzyć muzyki. Przeglądarka nie obsługuje tego formatu pliku.'
+        : 'Nie udało się odtworzyć muzyki. Spróbuj włączyć ją ponownie.';
   root.querySelectorAll<HTMLElement>('.music-status').forEach((status) => {
     status.textContent = message;
   });

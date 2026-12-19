@@ -184,7 +184,7 @@ function laneMarkup(
           ? 'weather-rain'
           : '';
   const badges = [
-    side.horn[row] ? '<span class="lane-pill lane-horn">📯×2</span>' : '',
+    side.horn[row] ? '<span class="lane-pill lane-horn">📯 +2</span>' : '',
     side.morale[row]
       ? `<span class="lane-pill lane-morale">${escapeHtml(side.morale[row])}</span>`
       : '',
@@ -876,6 +876,17 @@ export function renderBattleScreen(
         : state.phase === 'MATCH_END'
             ? `<button type="button" class="action-pill round-btn" data-action="return-menu">${escapeHtml(exitLabel)}</button>`
           : '';
+  const resolvedRounds = logEntries.flatMap(({ event }) =>
+    event.type === 'round-resolved' ? [event] : [],
+  );
+  const roundScore = resolvedRounds.reduce(
+    (score, event) => {
+      if (event.winner === 'draw') score.draws += 1;
+      else score[event.winner] += 1;
+      return score;
+    },
+    { player: 0, ai: 0, draws: 0 },
+  );
   const roundResult = state.roundResult;
   const roundResultTitle =
     state.phase === 'MATCH_END'
@@ -891,9 +902,16 @@ export function renderBattleScreen(
           : roundResult
             ? `⚖️ Remis w Rundzie ${roundResult.round}`
             : '';
+  const roundScoreMarkup = roundResult
+    ? state.phase === 'MATCH_END'
+      ? resolvedRounds.length > 0
+        ? `<span>Wynik meczu (rundy): Gracz ${roundScore.player} : ${roundScore.ai} AI (remisy: ${roundScore.draws}).</span><span>Ostatnia runda: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>`
+        : `<span>Rozegrane rundy: ${roundResult.round}.</span><span>Ostatnia runda: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>`
+      : `<span>Wynik rundy: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>`
+    : '';
   const roundResultMarkup =
     roundResult && (state.phase === 'ROUND_END' || state.phase === 'MATCH_END')
-      ? `<div class="round-result" role="status"><strong>${escapeHtml(roundResultTitle)}</strong><span>Wynik końcowy: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}</div>`
+      ? `<div class="round-result" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${roundScoreMarkup}${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}</div>`
       : '';
   const battleLog = logEntries
     .slice(-20)
