@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN_PROVINCES } from '../../src/content/campaign';
+import {
+  CAMPAIGN_EDGES,
+  CAMPAIGN_PROVINCES,
+} from '../../src/content/campaign';
 import { createCampaignState } from '../../src/game/campaign';
 
 describe('campaign setup', () => {
@@ -31,6 +34,11 @@ describe('campaign setup', () => {
       ottoman: 5,
       barbarian: 15,
     });
+    expect(
+      CAMPAIGN_PROVINCES.find((province) => province.id === 'wars')?.terrain,
+    ).toBe('river');
+    expect(CAMPAIGN_EDGES).toContainEqual(['wars', 'krak']);
+    expect(CAMPAIGN_EDGES).toContainEqual(['wars', 'wiln']);
   });
 
   it('creates a historical campaign with the legacy defaults', () => {
