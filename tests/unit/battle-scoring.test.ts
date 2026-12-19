@@ -8,6 +8,7 @@ import {
   type CardInstance,
 } from '../../src/game/battle';
 import {
+  getBattleWinner,
   scoreBattleCard,
   scoreCard,
   scoreRow,
@@ -73,6 +74,33 @@ function battleState(
 }
 
 describe('battle scoring', () => {
+  it('determines the round winner using end-of-round Dzik scoring', () => {
+    const boar = CARD_DEFINITIONS.find((card) => card.ability === 'hist_dzik');
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!boar || !unit) throw new Error('Expected Dzik and a close unit');
+
+    expect(
+      getBattleWinner(
+        battleState('plain', { close: [instance(boar.id, 'boar')] }),
+      ),
+    ).toBe('player');
+    expect(
+      getBattleWinner(
+        battleState(
+          'plain',
+          { close: [instance(unit.id, 'player-unit')] },
+          { close: [instance(unit.id, 'ai-unit')] },
+        ),
+      ),
+    ).toBe('draw');
+  });
+
   it('scores a basic unit from strength, bonus, and damage with a floor of one', () => {
     const unit = CARD_DEFINITIONS.find(
       (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,

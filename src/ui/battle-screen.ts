@@ -2,12 +2,15 @@ import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import type {
+  BattleAction,
   BattleRow,
   BattleState,
   CardInstance,
   PlayerId,
 } from '../game/battle';
+import { BattleActionError } from '../game/battle';
 import {
+  getBattleWinner,
   scoreBattleCard,
   scoreBattleRow,
   scoreBattleSide,
@@ -91,11 +94,13 @@ function cardMarkup(
   player: PlayerId,
   row: BattleRow | null,
   instance: CardInstance,
+  selectedCardUid: string | null,
 ): string {
   const definition = cardDefinition(instance);
   const classes = [
     'card',
     row ? 'board-card' : 'hand-card',
+    row === null && instance.uid === selectedCardUid ? 'selected' : '',
     definition.hero ? 'hero-card' : '',
     definition.traitor ? 'traitor-card' : '',
     definition.special ? 'special-card' : '',
@@ -144,7 +149,7 @@ function cardMarkup(
     </div>`;
 
   if (row === null) {
-    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}">${contents}</button>`;
+    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}">${contents}</button>`;
   }
   return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(definition.desc ?? definition.name)}">${contents}</div>`;
 }
@@ -183,12 +188,16 @@ function laneMarkup(
       : '',
   ].join('');
   const cards = side.board[row]
-    .map((instance) => cardMarkup(state, player, row, instance))
+    .map((instance) => cardMarkup(state, player, row, instance, null))
     .join('');
   const rowClass =
     player === 'ai' ? 'lane enemy-lane' : 'lane player-lane';
+  const actionAttributes =
+    player === 'player'
+      ? 'data-action="play-row" role="button" tabindex="0"'
+      : 'role="group"';
 
-  return `<div class="${rowClass} ${weather}" data-side="${player}" data-row="${row}" data-action="play-row" role="group" aria-label="${player === 'ai' ? 'Wróg' : 'Gracz'} — ${rowInfo.name}">
+  return `<div class="${rowClass} ${weather}" data-side="${player}" data-row="${row}" ${actionAttributes} aria-label="${player === 'ai' ? 'Wróg' : 'Gracz'} — ${rowInfo.name}">
     <div class="lane-meta"><span class="lane-icon">${rowInfo.icon}</span><span class="lane-pts" id="pts-${player}-${row}" data-score="${score.total}">${score.total}</span><div class="lane-badges">${badges}</div></div>
     <div class="lane-cards" id="cards-${player}-${row}">${cards}</div>
   </div>`;
@@ -219,11 +228,17 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
   </div>`;
 }
 
-export function renderBattleScreen(state: BattleState): string {
+export function renderBattleScreen(
+  state: BattleState,
+  selectedCardUid: string | null = null,
+  errorMessage = '',
+): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
   const playerHand = state.sides.player.hand
-    .map((instance) => cardMarkup(state, 'player', null, instance))
+    .map((instance) =>
+      cardMarkup(state, 'player', null, instance, selectedCardUid),
+    )
     .join('');
   const weather = [
     state.weather.frost ? '<span class="w-pill">❄️</span>' : '',
@@ -236,8 +251,15 @@ export function renderBattleScreen(state: BattleState): string {
   const enemyReserve = state.sides.ai.reserve
     ? '<span class="res-pill reserve-pill">🕶️ Odwód wroga</span>'
     : '';
+  const roundAction =
+    state.phase === 'ROUND_PENDING'
+      ? '<button type="button" class="action-pill round-btn" data-action="end-round">Rozstrzygnij rundę</button>'
+      : state.phase === 'ROUND_END'
+        ? '<button type="button" class="action-pill round-btn" data-action="start-next-round">Następna runda</button>'
+        : '';
 
   return `<section id="gameScreen" class="screen active">
+    <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
     <header class="top-hud">
       ${sideHeaderMarkup(state, 'ai')}
       <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><span class="phase-label">${escapeHtml(state.phase)}</span></div>
@@ -250,7 +272,7 @@ export function renderBattleScreen(state: BattleState): string {
     <footer class="player-console">
       <div class="player-bar">
         ${sideHeaderMarkup(state, 'player')}
-        <div class="player-actions"><button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
+        <div class="player-actions">${roundAction}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
       <div class="tactical-res-bar">
         <span class="res-pill terrain-pill" id="hudTerrainPill" title="${escapeHtml(terrain.desc)}">${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</span>
@@ -263,4 +285,92 @@ export function renderBattleScreen(state: BattleState): string {
       </div>
     </footer>
   </section>`;
+}
+
+export interface BattleScreenController {
+  update(state: BattleState): void;
+  destroy(): void;
+}
+
+export function mountBattleScreen(
+  root: HTMLElement,
+  initialState: BattleState,
+  onAction: (action: BattleAction) => BattleState,
+): BattleScreenController {
+  let state = initialState;
+  let selectedCardUid: string | null = null;
+  let errorMessage = '';
+
+  const render = () => {
+    root.innerHTML = renderBattleScreen(state, selectedCardUid, errorMessage);
+  };
+  const dispatch = (action: BattleAction) => {
+    try {
+      state = onAction(action);
+      selectedCardUid = null;
+      errorMessage = '';
+    } catch (error) {
+      if (!(error instanceof BattleActionError)) throw error;
+      errorMessage = error.message;
+    }
+    render();
+  };
+  const handleClick = (event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const control = event.target.closest<HTMLElement>('[data-action]');
+    if (!control || !root.contains(control)) return;
+
+    switch (control.dataset.action) {
+      case 'select-card':
+        selectedCardUid = control.dataset.cardUid ?? null;
+        errorMessage = '';
+        render();
+        return;
+      case 'play-row': {
+        const row = control.dataset.row;
+        if (
+          control.dataset.side !== 'player' ||
+          !selectedCardUid ||
+          (row !== 'close' && row !== 'ranged' && row !== 'siege')
+        ) {
+          return;
+        }
+        dispatch({
+          type: 'PLAY_CARD',
+          actor: 'player',
+          cardUid: selectedCardUid,
+          row,
+        });
+        return;
+      }
+      case 'pass':
+        dispatch({ type: 'PASS', actor: 'player' });
+        return;
+      case 'end-round':
+        dispatch({ type: 'END_ROUND' });
+        return;
+      case 'start-next-round':
+        dispatch({
+          type: 'START_NEXT_ROUND',
+          winner: getBattleWinner(state),
+        });
+        return;
+    }
+  };
+
+  root.addEventListener('click', handleClick);
+  render();
+
+  return {
+    update(nextState) {
+      state = nextState;
+      selectedCardUid = null;
+      errorMessage = '';
+      render();
+    },
+    destroy() {
+      root.removeEventListener('click', handleClick);
+      root.replaceChildren();
+    },
+  };
 }

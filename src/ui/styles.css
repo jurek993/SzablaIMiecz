@@ -254,6 +254,12 @@ body {
   opacity: .45;
 }
 
+.round-btn {
+  border-color: rgba(217, 177, 95, .52);
+  background: rgba(48, 32, 14, .92);
+  color: var(--gold-bright);
+}
+
 .tactical-res-bar {
   justify-content: flex-start;
   min-height: 28px;
@@ -292,6 +298,12 @@ body {
   height: 88px;
   padding: 0;
   cursor: pointer;
+}
+
+.hand-card.selected {
+  transform: translateY(-6px) scale(1.04);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 16px rgba(247, 218, 140, .8);
 }
 
 .board-card {
@@ -364,6 +376,21 @@ body {
 .card-plate-sub {
   color: var(--gold-bright);
   font-size: 7px;
+}
+
+.ui-error {
+  position: absolute;
+  z-index: 100;
+  top: 8px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  border: 1px solid #e03c3c;
+  border-radius: 6px;
+  background: #2b1111;
+  color: #ffe0e0;
+  font-size: 12px;
 }
 
 @media (min-width: 700px) {

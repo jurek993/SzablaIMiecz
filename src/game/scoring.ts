@@ -465,3 +465,10 @@ export function scoreBattleSide(
     0,
   );
 }
+
+export function getBattleWinner(state: BattleState): PlayerId | 'draw' {
+  const playerScore = scoreBattleSide(state, 'player', { includeDzik: true });
+  const aiScore = scoreBattleSide(state, 'ai', { includeDzik: true });
+  if (playerScore === aiScore) return 'draw';
+  return playerScore > aiScore ? 'player' : 'ai';
+}
