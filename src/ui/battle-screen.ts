@@ -829,6 +829,7 @@ export function renderBattleScreen(
   errorMessage = '',
   selection: PlaySelection | null = null,
   logEntries: readonly BattleLogEntry[] = [],
+  exitLabel = 'Powrót do Menu Głównego',
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -854,7 +855,7 @@ export function renderBattleScreen(
       : state.phase === 'ROUND_END'
         ? '<button type="button" class="action-pill round-btn" data-action="start-next-round">Następna runda</button>'
         : state.phase === 'MATCH_END'
-          ? '<button type="button" class="action-pill round-btn" data-action="return-menu">Powrót do Menu Głównego</button>'
+            ? `<button type="button" class="action-pill round-btn" data-action="return-menu">${escapeHtml(exitLabel)}</button>`
           : '';
   const roundResult = state.roundResult;
   const roundResultTitle =
@@ -927,7 +928,8 @@ export function mountBattleScreen(
   root: HTMLElement,
   initialState: BattleState,
   onAction: (action: BattleAction) => BattleScreenActionOutcome,
-  onExit?: () => void,
+  onExit?: (state: BattleState) => void,
+  exitLabel = 'Powrót do Menu Głównego',
 ): BattleScreenController {
   let state = initialState;
   let selectedCardUid: string | null = null;
@@ -942,6 +944,7 @@ export function mountBattleScreen(
       errorMessage,
       selection,
       logEntries,
+      exitLabel,
     );
   };
   const dispatch = (action: BattleAction) => {
@@ -1238,7 +1241,7 @@ export function mountBattleScreen(
         });
         return;
       case 'return-menu':
-        if (state.phase === 'MATCH_END') onExit?.();
+        if (state.phase === 'MATCH_END') onExit?.(state);
         return;
     }
   };

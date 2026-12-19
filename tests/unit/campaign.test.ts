@@ -5,9 +5,13 @@ import {
 } from '../../src/content/campaign';
 import {
   advanceCampaignTurn,
+  beginCampaignSiege,
   createCampaignState,
+  getCampaignSiege,
   getAvailableCampaignMoves,
   moveCampaignArmy,
+  moveCampaignArmyForFaction,
+  repositionCampaignArmyForFaction,
   resolveCampaignBattle,
   selectCampaignArmy,
 } from '../../src/game/campaign';
@@ -146,5 +150,148 @@ describe('campaign setup', () => {
     expect(() => moveCampaignArmy(march.state, army.id, 'wied')).toThrow(
       'Campaign army has already moved this year',
     );
+  });
+
+  it('lets the campaign engine create battles for AI factions', () => {
+    const campaign = createCampaignState(917);
+    const army = campaign.armies.barbarian.find(
+      (candidate) => candidate.provinceId === 'wied',
+    );
+    if (!army) throw new Error('Expected the Barbarian army in Vienna');
+
+    const attack = moveCampaignArmyForFaction(
+      campaign,
+      'barbarian',
+      army.id,
+      'krak',
+    );
+
+    expect(attack.type).toBe('battle');
+    if (attack.type !== 'battle') throw new Error('Expected a campaign battle');
+    expect(attack.battle).toMatchObject({
+      attackerFactionId: 'barbarian',
+      defenderFactionId: 'poland',
+      fromProvinceId: 'wied',
+      targetProvinceId: 'krak',
+    });
+  });
+
+  it('lets an AI army regroup to a friendly province on the front', () => {
+    const campaign = createCampaignState(918);
+    const army = campaign.armies.barbarian.find(
+      (candidate) => candidate.provinceId === 'wied',
+    );
+    if (!army) throw new Error('Expected the Barbarian army in Vienna');
+
+    const repositioned = repositionCampaignArmyForFaction(
+      campaign,
+      'barbarian',
+      army.id,
+      'lond',
+    );
+
+    expect(repositioned.armies.barbarian[0]?.provinceId).toBe('lond');
+    expect(repositioned.armies.barbarian[0]?.movedThisTurn).toBe(true);
+    expect(repositioned.armies.barbarian[0]?.moveStreak).toBe(1);
+  });
+
+  it('recovers unmoved armies when the campaign year ends', () => {
+    const campaign = createCampaignState(919);
+    const armies = {
+      ...campaign.armies,
+      poland: campaign.armies.poland.map((army) => ({
+        ...army,
+        movedThisTurn: true,
+      })),
+      barbarian: campaign.armies.barbarian.map((army, index) =>
+        index === 0
+          ? { ...army, deckSize: 14, moveStreak: 2, movedThisTurn: false }
+          : army,
+      ),
+    };
+
+    const nextYear = advanceCampaignTurn({ ...campaign, armies });
+
+    expect(nextYear.armies.barbarian[0]).toMatchObject({
+      deckSize: 15,
+      moveStreak: 0,
+      movedThisTurn: false,
+    });
+  });
+
+  it('starts a siege and applies yearly attacker and defender attrition', () => {
+    const campaign = createCampaignState(920);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const march = moveCampaignArmy(campaign, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    const nextYear = advanceCampaignTurn(march.state);
+    const siege = beginCampaignSiege(nextYear, army.id, 'wied');
+
+    expect(siege.armies.poland[0]?.provinceId).toBe('krak');
+    expect(siege.armies.poland[0]?.movedThisTurn).toBe(true);
+    expect(getCampaignSiege(siege, 'wied')).toMatchObject({
+      attackerFactionId: 'poland',
+      armyId: army.id,
+      turns: 1,
+    });
+
+    const afterSiegeYear = advanceCampaignTurn(siege);
+
+    expect(getCampaignSiege(afterSiegeYear, 'wied')?.turns).toBe(2);
+    expect(afterSiegeYear.armies.poland[0]?.deckSize).toBe(19);
+    expect(afterSiegeYear.armies.barbarian[0]?.deckSize).toBe(19);
+  });
+
+  it('starves a garrison deck without recovering it like an army', () => {
+    const initial = createCampaignState(921);
+    const army = initial.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const march = moveCampaignArmy(initial, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    const ready = advanceCampaignTurn({
+      ...march.state,
+      armies: {
+        ...march.state.armies,
+        barbarian: march.state.armies.barbarian.filter(
+          (defender) => defender.provinceId !== 'wied',
+        ),
+      },
+    });
+    const siege = beginCampaignSiege(ready, army.id, 'wied');
+    const nextYear = advanceCampaignTurn(siege);
+
+    expect(nextYear.garrisonDeck.wied).toBe(12);
+  });
+
+  it('creates a conquest army without reusing an existing army id', () => {
+    const initial = createCampaignState(922);
+    const startingArmy = initial.armies.poland[0];
+    if (!startingArmy) throw new Error('Expected the Polish starting army');
+    const army = {
+      ...startingArmy,
+      id: 'poland-2',
+      leaderIndex: 1,
+      provinceId: 'krak',
+    };
+    const state = {
+      ...initial,
+      conquests: { poland: 1 },
+      armies: { ...initial.armies, poland: [army] },
+    };
+    const attack = moveCampaignArmyForFaction(
+      state,
+      'poland',
+      army.id,
+      'wied',
+    );
+    if (attack.type !== 'battle') throw new Error('Expected a campaign battle');
+
+    const conquered = resolveCampaignBattle(state, attack.battle, 'attacker');
+
+    expect(conquered.armies.poland.map(({ id }) => id)).toEqual([
+      'poland-2',
+      'poland-3',
+    ]);
   });
 });

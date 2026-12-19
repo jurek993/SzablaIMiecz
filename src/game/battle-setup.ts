@@ -5,7 +5,7 @@ import { createBattleState, type BattleSideSetup, type BattleState } from './bat
 import { nextRandom, shuffleWithSeed } from './rng';
 
 const DECK_SIZE = 20;
-const MIN_DECK_SIZE = 12;
+const MIN_DECK_SIZE = 10;
 const TERRAIN_ORDER = ['plain', 'fortress', 'port', 'river', 'forest'] as const;
 const SPECIAL_CARD_IDS = [
   'sp_frost',

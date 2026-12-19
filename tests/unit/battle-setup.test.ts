@@ -40,12 +40,12 @@ describe('standard battle setup', () => {
       aiFactionId: 'barbarian',
       terrainId: 'fortress',
       playerDeckSize: 14,
-      aiDeckSize: 12,
+      aiDeckSize: 10,
     });
 
     expect(state.sides.player.hand).toHaveLength(7);
     expect(state.sides.player.hand.length + state.sides.player.deck.length).toBe(14);
     expect(state.sides.ai.hand).toHaveLength(6);
-    expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(12);
+    expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(10);
   });
 });

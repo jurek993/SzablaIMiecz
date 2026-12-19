@@ -30,7 +30,7 @@ describe('versioned campaign saves', () => {
     expect(
       JSON.parse(storage.getItem(CAMPAIGN_SAVE_KEY) ?? 'null'),
     ).toMatchObject({
-      version: 1,
+      version: 2,
       savedAt: 1_700_000_000_000,
     });
   });
@@ -41,7 +41,7 @@ describe('versioned campaign saves', () => {
 
   it('rejects malformed, unsupported, or invalid saves', () => {
     expect(() => parseCampaignSave('{')).toThrow();
-    expect(() => parseCampaignSave('{"version":2}')).toThrow(
+    expect(() => parseCampaignSave('{"version":3}')).toThrow(
       /unsupported campaign save version/i,
     );
     expect(() =>
@@ -49,6 +49,25 @@ describe('versioned campaign saves', () => {
         JSON.stringify({ version: 1, savedAt: 1, campaign: {} }),
       ),
     ).toThrow();
+  });
+
+  it('migrates version 1 saves with siege defaults', () => {
+    const { sieges, garrisonDeck, ...legacyCampaign } =
+      createCampaignState(106);
+    expect(sieges).toEqual([]);
+    expect(garrisonDeck).toEqual({});
+
+    const migrated = parseCampaignSave(
+      JSON.stringify({
+        version: 1,
+        savedAt: 1_700_000_000_001,
+        campaign: legacyCampaign,
+      }),
+    );
+
+    expect(migrated.version).toBe(2);
+    expect(migrated.campaign.sieges).toEqual([]);
+    expect(migrated.campaign.garrisonDeck).toEqual({});
   });
 
   it('surfaces storage write errors instead of hiding them', () => {

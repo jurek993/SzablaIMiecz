@@ -539,3 +539,221 @@ body {
   }
 }
 
+.campaign-screen {
+  min-height: 100vh;
+  padding: 20px;
+  color: #f3e7c7;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(108, 80, 45, .2), transparent 65%),
+    #171710;
+}
+
+.campaign-header,
+.campaign-layout {
+  width: min(1200px, 100%);
+  margin: 0 auto;
+}
+
+.campaign-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.campaign-header h1,
+.campaign-header p {
+  margin: 0 0 8px;
+}
+
+.campaign-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  align-items: start;
+}
+
+.campaign-map-wrap {
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid rgba(217, 177, 95, .4);
+  border-radius: 12px;
+  background: #22261c;
+}
+
+.campaign-map {
+  position: relative;
+  width: 100%;
+  min-width: 680px;
+  aspect-ratio: 3 / 2;
+  background:
+    radial-gradient(ellipse at 48% 47%, rgba(94, 117, 74, .2), transparent 55%),
+    linear-gradient(145deg, #303329, #1d211a 70%);
+}
+
+.campaign-routes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.campaign-routes line {
+  stroke: rgba(224, 202, 153, .23);
+  stroke-width: 2;
+}
+
+.campaign-province {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 112px;
+  padding: 4px 7px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(230, 215, 176, .55);
+  border-radius: 999px;
+  color: #fff4d8;
+  background: #514638;
+  cursor: default;
+}
+
+.campaign-province.is-reachable {
+  border-color: #f2d077;
+  box-shadow: 0 0 0 2px rgba(242, 208, 119, .28);
+  cursor: pointer;
+}
+
+.campaign-province.is-reachable:hover {
+  background: #75603b;
+}
+
+.campaign-province-name {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campaign-armies {
+  display: flex;
+  gap: 2px;
+}
+
+.campaign-army-marker {
+  font-size: 11px;
+}
+
+.campaign-province.is-besieged {
+  border-style: dashed;
+  border-color: #f2d077;
+}
+
+.campaign-siege-marker {
+  font-size: 11px;
+}
+
+.campaign-province.faction-poland {
+  background-color: #7d3540;
+}
+
+.campaign-province.faction-france {
+  background-color: #304c78;
+}
+
+.campaign-province.faction-spain {
+  background-color: #8b6829;
+}
+
+.campaign-province.faction-ottoman {
+  background-color: #35705a;
+}
+
+.campaign-province.faction-barbarian {
+  background-color: #554f43;
+}
+
+.campaign-panel {
+  padding: 16px;
+  border: 1px solid rgba(217, 177, 95, .4);
+  border-radius: 12px;
+  background: rgba(34, 38, 28, .9);
+}
+
+.campaign-armies-list {
+  display: grid;
+  gap: 8px;
+}
+
+.campaign-army-choice {
+  padding: 9px;
+  border: 1px solid rgba(217, 177, 95, .35);
+  border-radius: 8px;
+  color: inherit;
+  text-align: left;
+  background: #34372d;
+  cursor: pointer;
+}
+
+.campaign-army-choice.selected {
+  border-color: #f2d077;
+  box-shadow: 0 0 0 2px rgba(242, 208, 119, .2);
+}
+
+.campaign-army-choice:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.campaign-panel .menu-btn {
+  width: 100%;
+}
+
+.campaign-setup-form {
+  display: grid;
+  width: min(520px, 100%);
+  gap: 12px;
+  margin: 10vh auto 0;
+}
+
+.campaign-setup-form label {
+  display: grid;
+  gap: 5px;
+}
+
+.campaign-setup-form select {
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid rgba(217, 177, 95, .45);
+  border-radius: 6px;
+  color: inherit;
+  background: #282a22;
+}
+
+.campaign-finished {
+  color: #f2d077;
+  font-weight: 700;
+}
+
+.campaign-save-error {
+  position: relative;
+  z-index: 3;
+  margin: 8px;
+  padding: 10px;
+}
+
+@media (max-width: 760px) {
+  .campaign-screen {
+    padding: 12px;
+  }
+
+  .campaign-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .campaign-panel {
+    order: -1;
+  }
+}

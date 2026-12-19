@@ -27,6 +27,68 @@ test('starts a seeded engine battle from the application menu', async ({
   });
 });
 
+test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+
+  await expect(page.locator('.campaign-map')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeDisabled();
+  await page.locator('[data-army-id]').first().click();
+  await page.locator('[data-province-id="krak"]').click();
+  await expect(page.locator('[data-province-id="krak"] .campaign-army-marker')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeEnabled();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await expect(page.locator('[data-province-id="krak"] .campaign-army-marker')).toHaveCount(1);
+});
+
+test('starts and resumes a saved siege', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    save.campaign.armies.poland[0].provinceId = 'krak';
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+
+  await page.locator('[data-army-id]').first().click();
+  await page.locator('[data-province-id="buda"]').click();
+  await page.getByRole('button', { name: '🏰 Oblegaj miasto (Głód)' }).click();
+  await expect(page.locator('[data-province-id="buda"]')).toHaveClass(/is-besieged/);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await expect(page.locator('[data-province-id="buda"]')).toHaveClass(/is-besieged/);
+});
+
+test('resolves a campaign storm through the battle engine', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    save.campaign.armies.poland[0].provinceId = 'krak';
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+
+  await page.locator('[data-army-id]').first().click();
+  await page.locator('[data-province-id="buda"]').click();
+  await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
+  await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
+});
+
 test('exposes and resolves available orders through the engine', async ({
   page,
 }) => {
