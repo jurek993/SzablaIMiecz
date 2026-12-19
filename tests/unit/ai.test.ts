@@ -5,8 +5,140 @@ import {
   createBattleState,
 } from '../../src/game/battle';
 import { chooseAiAction, simulateAIBattle } from '../../src/ai/engine-ai';
+import { scoreBattleSide } from '../../src/game/scoring';
 
 describe('engine-based AI', () => {
+  it('passes after the player in round one while keeping at least five cards', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a playable Close unit');
+    const cards = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        uid: `${prefix}-${index}`,
+        definitionId: unit.id,
+        damage: 0,
+        bonus: 0,
+      }));
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: cards('player', 5),
+      },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: cards('ai', 5),
+      },
+    });
+    const playerPassed = applyBattleAction(state, {
+      type: 'PASS',
+      actor: 'player',
+    }).state;
+    const aiPass = chooseAiAction(playerPassed, 'ai');
+    const roundPending = applyBattleAction(playerPassed, aiPass).state;
+    const roundEnded = applyBattleAction(roundPending, {
+      type: 'END_ROUND',
+    }).state;
+
+    expect(aiPass).toEqual({ type: 'PASS', actor: 'ai' });
+    expect(roundEnded.round).toBe(1);
+    expect(roundEnded.sides.ai.hand.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('passes with a safe first-round lead while conserving six cards', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a playable Close unit');
+    const hand = Array.from({ length: 6 }, (_, index) => ({
+      uid: `ai-${index}`,
+      definitionId: unit.id,
+      damage: 0,
+      bonus: 0,
+    }));
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      starter: 'ai',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1', hand },
+    });
+    const state = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [{ uid: 'ai-lead', definitionId: unit.id, damage: 0, bonus: 28 }],
+          },
+        },
+      },
+    };
+
+    expect(
+      scoreBattleSide(state, 'ai', { includeDzik: true }) -
+        scoreBattleSide(state, 'player', { includeDzik: true }),
+    ).toBeGreaterThanOrEqual(28);
+    expect(chooseAiAction(state, 'ai')).toEqual({ type: 'PASS', actor: 'ai' });
+  });
+
+  it('passes an unrecoverable first-round loss before spending seven cards', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a playable Close unit');
+    const hand = Array.from({ length: 7 }, (_, index) => ({
+      uid: `ai-${index}`,
+      definitionId: unit.id,
+      damage: 0,
+      bonus: 0,
+    }));
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      starter: 'ai',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1', hand },
+    });
+    const state = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'player-lead', definitionId: unit.id, damage: 0, bonus: 25 }],
+          },
+        },
+      },
+    };
+
+    expect(
+      scoreBattleSide(state, 'player', { includeDzik: true }) -
+        scoreBattleSide(state, 'ai', { includeDzik: true }),
+    ).toBeGreaterThanOrEqual(25);
+    expect(chooseAiAction(state, 'ai')).toEqual({ type: 'PASS', actor: 'ai' });
+  });
+
   it('chooses a legal order and plays cards through the battle engine', () => {
     const unit = CARD_DEFINITIONS.find(
       (card) =>

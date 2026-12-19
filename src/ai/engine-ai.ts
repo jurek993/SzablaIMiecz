@@ -9,7 +9,12 @@ import {
   type PlayerId,
 } from '../game/battle';
 import { previewBattleAction } from '../game/preview';
-import { scoreBattleCard, scoreBattleRow } from '../game/scoring';
+import {
+  getBattleWinner,
+  scoreBattleCard,
+  scoreBattleRow,
+  scoreBattleSide,
+} from '../game/scoring';
 
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
@@ -334,8 +339,6 @@ export function chooseAiAction(
     const maneuver = chooseManoeuvre(state, actor);
     if (maneuver) return maneuver;
   }
-  const selectedOrder = orderAction(state, actor);
-  if (selectedOrder) return selectedOrder;
   if (side.hand.length === 0) {
     const leaderAction: BattleAction = { type: 'USE_LEADER', actor };
     if (canUseLeader(state, actor)) {
@@ -349,6 +352,36 @@ export function chooseAiAction(
     }
     return { type: 'PASS', actor };
   }
+
+  if (actor === 'ai') {
+    const scores = {
+      player: scoreBattleSide(state, 'player', { includeDzik: true }),
+      ai: scoreBattleSide(state, 'ai', { includeDzik: true }),
+    };
+    const aiAhead = getBattleWinner(state, scores) === 'ai';
+    const playerHasPassed = state.sides.player.passed;
+
+    if (playerHasPassed && aiAhead) return { type: 'PASS', actor };
+    if (
+      !playerHasPassed &&
+      side.gems === 2 &&
+      scores.player - scores.ai >= 25 &&
+      side.hand.length <= 7
+    ) {
+      return { type: 'PASS', actor };
+    }
+    if (
+      !playerHasPassed &&
+      side.gems === 2 &&
+      scores.ai - scores.player >= 28 &&
+      side.hand.length <= 6
+    ) {
+      return { type: 'PASS', actor };
+    }
+  }
+
+  const selectedOrder = orderAction(state, actor);
+  if (selectedOrder) return selectedOrder;
 
   const candidateActions = side.hand.map((card) => {
     const action = playAction(state, actor, card.uid);
