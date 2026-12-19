@@ -9,6 +9,7 @@ import type {
 
 export interface ScoreOptions {
   includeDzik?: boolean;
+  includeDzikUids?: ReadonlySet<string>;
 }
 
 export interface RowScore {
@@ -30,6 +31,13 @@ function getDefinition(instance: CardInstance) {
     throw new RangeError(`Unknown card definition: ${instance.definitionId}`);
   }
   return definition;
+}
+
+function shouldCountDzik(instance: CardInstance, options: ScoreOptions): boolean {
+  if (options.includeDzikUids) {
+    return options.includeDzikUids.has(instance.uid);
+  }
+  return options.includeDzik === true;
 }
 
 interface BattleScoringEffectContext {
@@ -307,7 +315,12 @@ export function scoreCard(
 ): number {
   const definition = getDefinition(instance);
   if (definition.special || definition.traitor) return 0;
-  if (definition.ability === 'hist_dzik' && !options.includeDzik) return 0;
+  if (
+    definition.ability === 'hist_dzik' &&
+    !shouldCountDzik(instance, options)
+  ) {
+    return 0;
+  }
   if (definition.hero) return definition.str;
 
   return Math.max(1, definition.str + instance.bonus - instance.damage);
@@ -324,7 +337,8 @@ export function scoreRow(
     return (
       !definition.special &&
       !definition.traitor &&
-      (definition.ability !== 'hist_dzik' || options.includeDzik)
+      (definition.ability !== 'hist_dzik' ||
+        shouldCountDzik(instance, options))
     );
   });
   const cardsSum = cards.reduce(
@@ -359,7 +373,12 @@ export function scoreBattleCard(
 ): number {
   const definition = getDefinition(instance);
   if (definition.special || definition.traitor) return 0;
-  if (definition.ability === 'hist_dzik' && !options.includeDzik) return 0;
+  if (
+    definition.ability === 'hist_dzik' &&
+    !shouldCountDzik(instance, options)
+  ) {
+    return 0;
+  }
   if (definition.hero) return definition.str;
 
   const weathered = isBattleRowWeathered(state, row);
@@ -404,7 +423,8 @@ export function scoreBattleRow(
     return (
       !definition.special &&
       !definition.traitor &&
-      (definition.ability !== 'hist_dzik' || options.includeDzik)
+      (definition.ability !== 'hist_dzik' ||
+        shouldCountDzik(instance, options))
     );
   });
   const hasUnits = countedUnits.length > 0;
@@ -466,9 +486,21 @@ export function scoreBattleSide(
   );
 }
 
-export function getBattleWinner(state: BattleState): PlayerId | 'draw' {
-  const playerScore = scoreBattleSide(state, 'player', { includeDzik: true });
-  const aiScore = scoreBattleSide(state, 'ai', { includeDzik: true });
-  if (playerScore === aiScore) return 'draw';
-  return playerScore > aiScore ? 'player' : 'ai';
+export function getBattleWinner(
+  state: BattleState,
+  scores?: Record<PlayerId, number>,
+): PlayerId | 'draw' {
+  if (state.roundResult) return state.roundResult.winner;
+  const resolvedScores = scores ?? {
+    player: scoreBattleSide(state, 'player', { includeDzik: true }),
+    ai: scoreBattleSide(state, 'ai', { includeDzik: true }),
+  };
+  const playerScore = resolvedScores.player;
+  const aiScore = resolvedScores.ai;
+  if (playerScore > aiScore) return 'player';
+  if (aiScore > playerScore) return 'ai';
+  const playerIsFrance = state.sides.player.factionId === 'france';
+  const aiIsFrance = state.sides.ai.factionId === 'france';
+  if (playerIsFrance !== aiIsFrance) return playerIsFrance ? 'player' : 'ai';
+  return 'draw';
 }

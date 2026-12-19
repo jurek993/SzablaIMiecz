@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
   applyBattleAction,
+  availableManeuverActions,
   BattleActionError,
   createBattleState,
 } from '../../src/game/battle';
@@ -96,7 +97,6 @@ describe('battle orders', () => {
     const ended = applyBattleAction(aiPass.state, { type: 'END_ROUND' });
     const nextRound = applyBattleAction(ended.state, {
       type: 'START_NEXT_ROUND',
-      winner: 'draw',
     });
 
     expect(nextRound.state.sides.player.activeOrder).toBeNull();
@@ -429,5 +429,48 @@ describe('battle orders', () => {
         operation: { type: 'move', cardUid: 'unit', toRow: 'siege' },
       }),
     ).toThrow(BattleActionError);
+  });
+
+  it('lists only legal maneuver actions and excludes spies', () => {
+    const spy = CARD_DEFINITIONS.find((card) => card.ability === 'spy');
+    const closeUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!spy || !closeUnit) throw new Error('Expected spy and close unit');
+
+    const state = createState();
+    const selected = applyBattleAction(state, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'manewr',
+    });
+    const withUnits = {
+      ...selected.state,
+      sides: {
+        ...selected.state.sides,
+        player: {
+          ...selected.state.sides.player,
+          board: {
+            ...selected.state.sides.player.board,
+            close: [
+              { uid: 'spy', definitionId: spy.id, damage: 0, bonus: 0 },
+              { uid: 'unit', definitionId: closeUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(availableManeuverActions(withUnits, 'player')).toEqual([
+      {
+        type: 'USE_MANEUVER',
+        actor: 'player',
+        operation: { type: 'move', cardUid: 'unit', toRow: 'ranged' },
+      },
+    ]);
   });
 });

@@ -1,0 +1,222 @@
+import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
+import { FACTION_DEFINITIONS, type FactionDefinition } from '../content/factions';
+import { TERRAIN_DEFINITIONS } from '../content/terrains';
+import { createBattleState, type BattleSideSetup, type BattleState } from './battle';
+import { nextRandom, shuffleWithSeed } from './rng';
+
+const DECK_SIZE = 20;
+const OPENING_HAND_SIZE = 10;
+const TERRAIN_ORDER = ['plain', 'fortress', 'port', 'river', 'forest'] as const;
+const SPECIAL_CARD_IDS = [
+  'sp_frost',
+  'sp_fog',
+  'sp_rain',
+  'sp_clear',
+  'sp_horn',
+  'sp_scorch',
+  'sp_decoy',
+];
+
+export interface StandardBattleOptions {
+  playerFactionId?: string;
+  aiFactionId?: string;
+  playerLeaderId?: string;
+  aiLeaderId?: string;
+  terrainId?: string;
+}
+
+function factionFor(factionId: string): FactionDefinition {
+  const faction = FACTION_DEFINITIONS.find(
+    (candidate) => candidate.id === factionId,
+  );
+  if (!faction || faction.playable === false) {
+    throw new RangeError(`Unknown playable faction: ${factionId}`);
+  }
+  return faction;
+}
+
+function selectSeeded<T>(
+  candidates: readonly T[],
+  seed: number,
+): { selection: T; nextState: number } {
+  if (candidates.length === 0) {
+    throw new RangeError('Cannot select from an empty battle setup list');
+  }
+  const random = nextRandom(seed);
+  const selection = candidates[Math.floor(random.value * candidates.length)];
+  if (selection === undefined) {
+    throw new RangeError('Battle setup selection failed');
+  }
+  return { selection, nextState: random.nextState };
+}
+
+function buildDeck(
+  factionId: string,
+  seed: number,
+): { cards: CardDefinition[]; nextState: number } {
+  const baseCards = CARD_DEFINITIONS.filter(
+    (card) => card.source === 'faction' && card.faction === factionId,
+  );
+  if (baseCards.length === 0) {
+    throw new RangeError(`No starting cards found for faction: ${factionId}`);
+  }
+
+  const cards = baseCards.flatMap((card) =>
+    card.ability === 'bond' ? [card, card] : [card],
+  );
+  const specialIds = [...SPECIAL_CARD_IDS];
+  if (factionId === 'france') {
+    specialIds.splice(specialIds.indexOf('sp_rain'), 1);
+    specialIds.push('sp_decoy');
+  }
+
+  const specialCards = specialIds.map((id) => {
+    const card = CARD_DEFINITIONS.find(
+      (candidate) => candidate.id === id && candidate.source === 'special',
+    );
+    if (!card) throw new RangeError(`Missing starting special card: ${id}`);
+    return card;
+  });
+
+  let state = shuffleWithSeed([...cards, ...specialCards], seed);
+  const pool = state.items;
+  const protectedCard = (card: CardDefinition) =>
+    card.hero || card.factionSpecial || card.traitor;
+  const trimPredicates: Array<(card: CardDefinition) => boolean> = [
+    (card) =>
+      card.special === true &&
+      !card.factionSpecial &&
+      !protectedCard(card) &&
+      ['sp_frost', 'sp_fog', 'sp_rain'].includes(card.id),
+    (card) =>
+      card.special !== true &&
+      card.traitor !== true &&
+      !protectedCard(card) &&
+      card.ability !== 'bond' &&
+      card.str <= 6,
+    (card) =>
+      card.special === true && !card.factionSpecial && !protectedCard(card),
+    (card) =>
+      card.special !== true && card.traitor !== true && !protectedCard(card),
+    (card) => !card.hero,
+  ];
+
+  for (const shouldTrim of trimPredicates) {
+    for (let index = pool.length - 1; index >= 0 && pool.length > DECK_SIZE; index--) {
+      const card = pool[index];
+      if (!card || !shouldTrim(card)) continue;
+      const unitCount = pool.filter(
+        (candidate) =>
+          candidate.special !== true && candidate.traitor !== true,
+      ).length;
+      if (
+        card.special !== true &&
+        card.traitor !== true &&
+        unitCount <= 7
+      ) {
+        continue;
+      }
+      pool.splice(index, 1);
+    }
+  }
+
+  while (pool.length > DECK_SIZE) pool.pop();
+  state = shuffleWithSeed(pool, state.nextState);
+  return { cards: state.items, nextState: state.nextState };
+}
+
+function makeSide(
+  factionId: string,
+  leaderId: string,
+  seed: number,
+  prefix: string,
+): { setup: BattleSideSetup; nextState: number } {
+  const shuffled = buildDeck(factionId, seed);
+  const instances = shuffled.cards.map((card, index) => ({
+    uid: `${prefix}-${index + 1}`,
+    definitionId: card.id,
+    damage: 0,
+    bonus: 0,
+  }));
+  const hand = [];
+  for (let index = 0; index < OPENING_HAND_SIZE; index++) {
+    const card = instances.pop();
+    if (!card) {
+      throw new RangeError('Starting deck is too small for the opening hand');
+    }
+    hand.push(card);
+  }
+  return {
+    setup: { factionId, leaderId, deck: instances, hand },
+    nextState: shuffled.nextState,
+  };
+}
+
+export function createStandardBattleState(
+  seed: number,
+  options: StandardBattleOptions = {},
+): BattleState {
+  const playerFaction = factionFor(options.playerFactionId ?? 'poland');
+  let rngState = seed;
+  const playerSetup = {
+    factionId: playerFaction.id,
+    leaderId: options.playerLeaderId ?? playerFaction.leaders[0]?.id,
+  };
+  if (!playerSetup.leaderId) {
+    throw new RangeError(`No commander found for faction: ${playerFaction.id}`);
+  }
+
+  let aiFactionId = options.aiFactionId;
+  if (aiFactionId === undefined) {
+    const candidates = FACTION_DEFINITIONS.filter(
+      (faction) => faction.playable !== false,
+    )
+      .map((faction) => faction.id)
+      .filter((factionId) => factionId !== playerFaction.id);
+    const chosen = selectSeeded(candidates, rngState);
+    aiFactionId = chosen.selection;
+    rngState = chosen.nextState;
+  }
+  const aiFaction = factionFor(aiFactionId);
+  if (aiFaction.id === playerFaction.id) {
+    throw new RangeError('Player and AI factions must be different');
+  }
+
+  let terrainId = options.terrainId;
+  if (terrainId === undefined) {
+    const terrainChoices = TERRAIN_ORDER.filter((id) =>
+      TERRAIN_DEFINITIONS.some((terrain) => terrain.id === id),
+    );
+    const chosen = selectSeeded(terrainChoices, rngState);
+    terrainId = chosen.selection;
+    rngState = chosen.nextState;
+  }
+  if (!TERRAIN_DEFINITIONS.some((terrain) => terrain.id === terrainId)) {
+    throw new RangeError(`Unknown battle terrain: ${terrainId}`);
+  }
+
+  let aiLeaderId = options.aiLeaderId;
+  if (aiLeaderId === undefined) {
+    const chosen = selectSeeded(
+      aiFaction.leaders.map((leader) => leader.id),
+      rngState,
+    );
+    aiLeaderId = chosen.selection;
+    rngState = chosen.nextState;
+  }
+
+  const player = makeSide(playerSetup.factionId, playerSetup.leaderId, rngState, 'player');
+  rngState = player.nextState;
+  const ai = makeSide(aiFaction.id, aiLeaderId, rngState, 'ai');
+  rngState = ai.nextState;
+
+  return {
+    ...createBattleState({
+      seed,
+      terrainId,
+      player: player.setup,
+      ai: ai.setup,
+    }),
+    rngState,
+  };
+}

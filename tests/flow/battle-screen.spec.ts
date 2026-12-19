@@ -57,6 +57,67 @@ test('battle screen sends player actions through the engine', async ({ page }) =
   await expect(page.locator('#playerTotalScore')).not.toHaveText('0');
 });
 
+test('battle screen previews plays without mutation and logs engine events', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const cardName = await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ applyBattleAction, createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a playable Close unit');
+    let state = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'preview-unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    mountBattleScreen(
+      document.querySelector<HTMLElement>('#app')!,
+      state,
+      (action) => {
+        const result = applyBattleAction(state, action);
+        state = result.state;
+        return result;
+      },
+    );
+    return unit.name;
+  });
+
+  await page.getByRole('button', { name: `Wybierz kartę ${cardName}` }).click();
+  await expect(page.getByLabel('Podgląd wyniku')).toContainText('Gracz +');
+  await expect(page.locator('#playerTotalScore')).toHaveText('0');
+  await expect(page.locator('#cards-player-close')).toBeEmpty();
+
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('#cards-player-close')).toContainText(cardName);
+  await expect(page.locator('.battle-log')).toContainText(
+    `Gracz zagrywa ${cardName}`,
+  );
+});
+
 test('battle screen displays engine action errors', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(async () => {
@@ -504,6 +565,82 @@ test('battle screen resolves a round and starts the next one through the engine'
   });
 
   await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
+  await expect(page.getByRole('status')).toContainText('Wynik końcowy:');
   await page.getByRole('button', { name: 'Następna runda' }).click();
   await expect(page.locator('#roundBadge')).toHaveText('R2');
+});
+
+test('battle screen ends the match and invokes the menu exit callback', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a playable Close unit');
+    let state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    state = {
+      ...state,
+      phase: 'ROUND_PENDING',
+      activePlayer: null,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          board: {
+            ...state.sides.player.board,
+            close: [{ uid: 'final-unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+          },
+        },
+        ai: { ...state.sides.ai, gems: 1 },
+      },
+    };
+    const { applyBattleAction } = await loadModule<
+      typeof import('../../src/game/battle')
+    >(`${window.location.origin}/src/game/battle.ts`);
+    mountBattleScreen(
+      document.querySelector<HTMLElement>('#app')!,
+      state,
+      (action) => {
+        const result = applyBattleAction(state, action);
+        state = result.state;
+        return result;
+      },
+      () => {
+        document.body.dataset.returnedToMenu = 'true';
+      },
+    );
+  });
+
+  await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
+  await expect(page.getByRole('status')).toContainText('ZWYCIĘSTWO W BITWIE');
+  await page.getByRole('button', { name: 'Powrót do Menu Głównego' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-returned-to-menu',
+    'true',
+  );
 });

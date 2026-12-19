@@ -1,13 +1,15 @@
 import { CARD_DEFINITIONS } from '../content/cards';
 import {
   applyBattleAction,
+  availableManeuverActions,
+  canUseLeader,
   type BattleAction,
   type BattleRow,
   type BattleState,
   type PlayerId,
 } from '../game/battle';
 import { previewBattleAction } from '../game/preview';
-import { scoreBattleCard, scoreBattleRow, scoreBattleSide } from '../game/scoring';
+import { scoreBattleCard, scoreBattleRow } from '../game/scoring';
 
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
@@ -93,39 +95,10 @@ function chooseManoeuvre(
   actor: PlayerId,
 ): BattleAction | undefined {
   const side = state.sides[actor];
-  const moveActions: BattleAction[] = [];
-  for (const fromRow of rows) {
-    for (const card of side.board[fromRow]) {
-      const definition = definitionFor(card.definitionId);
-      if (
-        definition.hero ||
-        definition.special ||
-        definition.traitor ||
-        definition.immovable
-      ) {
-        continue;
-      }
-      const destinations: BattleRow[] =
-        definition.row === 'agile'
-          ? fromRow === 'close'
-            ? ['ranged']
-            : fromRow === 'ranged'
-              ? ['close']
-              : []
-          : fromRow === 'close'
-            ? ['ranged']
-            : fromRow === 'ranged'
-              ? ['close', 'siege']
-              : ['ranged'];
-      for (const toRow of destinations) {
-        moveActions.push({
-          type: 'USE_MANEUVER',
-          actor,
-          operation: { type: 'move', cardUid: card.uid, toRow },
-        });
-      }
-    }
-  }
+  const actions = availableManeuverActions(state, actor);
+  const moveActions = actions.filter(
+    (action) => action.operation.type === 'move',
+  );
 
   const bestMove = moveActions
     .map((action) => ({
@@ -140,18 +113,13 @@ function chooseManoeuvre(
       definitionFor(left.definitionId).str -
       definitionFor(right.definitionId).str,
   )[0];
-  const deckCard = side.deck.at(-1);
-  if (handCard && deckCard) {
-    return {
-      type: 'USE_MANEUVER',
-      actor,
-      operation: {
-        type: 'exchange',
-        handCardUid: handCard.uid,
-        deckCardUid: deckCard.uid,
-      },
-    };
-  }
+  const exchange = actions.find(
+    (action) =>
+      action.operation.type === 'exchange' &&
+      handCard &&
+      action.operation.handCardUid === handCard.uid,
+  );
+  if (exchange) return exchange;
   return undefined;
 }
 
@@ -368,7 +336,19 @@ export function chooseAiAction(
   }
   const selectedOrder = orderAction(state, actor);
   if (selectedOrder) return selectedOrder;
-  if (side.hand.length === 0) return { type: 'PASS', actor };
+  if (side.hand.length === 0) {
+    const leaderAction: BattleAction = { type: 'USE_LEADER', actor };
+    if (canUseLeader(state, actor)) {
+      const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+      const preview = previewBattleAction(state, leaderAction);
+      if (
+        preview.scores.delta[actor] - preview.scores.delta[opponent] > 0
+      ) {
+        return leaderAction;
+      }
+    }
+    return { type: 'PASS', actor };
+  }
 
   const candidateActions = side.hand.map((card) => {
     const action = playAction(state, actor, card.uid);
@@ -389,11 +369,6 @@ export function chooseAiAction(
   return selected.action;
 }
 
-function battleWinner(scores: Record<PlayerId, number>): PlayerId | 'draw' {
-  if (scores.player === scores.ai) return 'draw';
-  return scores.player > scores.ai ? 'player' : 'ai';
-}
-
 export function simulateAIBattle(
   initialState: BattleState,
   maxActions = 256,
@@ -406,14 +381,22 @@ export function simulateAIBattle(
   let actions = 0;
   while (actions <= maxActions) {
     if (state.phase === 'ROUND_END' || state.phase === 'MATCH_END') {
-      const scores = {
-        player: scoreBattleSide(state, 'player', { includeDzik: true }),
-        ai: scoreBattleSide(state, 'ai', { includeDzik: true }),
-      };
+      const roundResult = state.roundResult;
+      if (!roundResult) {
+        throw new RangeError('Battle ended without a round result');
+      }
+      const winner =
+        state.phase === 'MATCH_END'
+          ? state.sides.player.gems > 0 && state.sides.ai.gems <= 0
+            ? 'player'
+            : state.sides.ai.gems > 0 && state.sides.player.gems <= 0
+              ? 'ai'
+              : 'draw'
+          : roundResult.winner;
       return {
         seed: initialState.seed,
-        winner: battleWinner(scores),
-        scores,
+        winner,
+        scores: roundResult.scores,
         actions,
       };
     }

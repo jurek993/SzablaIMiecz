@@ -2,6 +2,12 @@ import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import { resolveCardEffect } from './effects';
+import { nextRandom } from './rng';
+import {
+  getBattleWinner,
+  scoreBattleCard,
+  scoreBattleSide,
+} from './scoring';
 
 export type PlayerId = 'player' | 'ai';
 export type BattleRow = 'close' | 'ranged' | 'siege';
@@ -27,6 +33,7 @@ export interface BattleSideState {
   leaderUsed: boolean;
   gems: number;
   passed: boolean;
+  firstCloseDone: boolean;
   firstSiegeDmgReduced: boolean;
   vaubanShieldUsed: boolean;
   playedSiegeThisRound: boolean;
@@ -46,6 +53,12 @@ export interface BattleSideState {
   reserve: { card: CardInstance; row: 'close' | 'ranged' } | null;
 }
 
+export interface BattleRoundResult {
+  round: number;
+  scores: Record<PlayerId, number>;
+  winner: PlayerId | 'draw';
+}
+
 export interface BattleState {
   seed: number;
   rngState: number;
@@ -54,6 +67,7 @@ export interface BattleState {
   activePlayer: PlayerId | null;
   nextStarter: PlayerId;
   terrainId: string;
+  roundResult: BattleRoundResult | null;
   weather: {
     frost: boolean;
     fog: boolean;
@@ -79,6 +93,9 @@ export interface CreateBattleStateInput {
 
 export type BattleAction = {
   type: 'PASS';
+  actor: PlayerId;
+} | {
+  type: 'USE_LEADER';
   actor: PlayerId;
 } | {
   type: 'CHOOSE_ORDER';
@@ -140,7 +157,6 @@ export type BattleAction = {
   type: 'END_ROUND';
 } | {
   type: 'START_NEXT_ROUND';
-  winner: PlayerId | 'draw';
 };
 
 export type BattleEvent =
@@ -201,6 +217,11 @@ export type BattleEvent =
       type: 'order-selected';
       actor: PlayerId;
       order: BattleOrder;
+    }
+  | {
+      type: 'leader-used';
+      actor: PlayerId;
+      leaderId: string;
     }
   | {
       type: 'order-triggered';
@@ -312,6 +333,21 @@ export type BattleEvent =
       cardUid: string;
     }
   | { type: 'round-pending'; round: number }
+  | {
+      type: 'boar-helped';
+      actor: PlayerId;
+      cardUid: string;
+      points: number;
+    }
+  | { type: 'boar-fled'; actor: PlayerId; cardUid: string }
+  | {
+      type: 'round-resolved';
+      round: number;
+      scores: Record<PlayerId, number>;
+      winner: PlayerId | 'draw';
+      gems: Record<PlayerId, number>;
+      matchOver: boolean;
+    }
   | { type: 'round-ended'; round: number }
   | {
       type: 'round-started';
@@ -345,6 +381,7 @@ export type BattleActionErrorCode =
   | 'ORDER_SELECTION_CLOSED'
   | 'INVALID_ORDER_TARGET'
   | 'ORDER_NOT_AVAILABLE'
+  | 'LEADER_NOT_AVAILABLE'
   | 'INVALID_MANEUVER'
   | 'CARD_NOT_IN_DECK';
 
@@ -366,6 +403,24 @@ const factionDefinitions = new Map(
   FACTION_DEFINITIONS.map((faction) => [faction.id, faction]),
 );
 const terrainIds = new Set(TERRAIN_DEFINITIONS.map((terrain) => terrain.id));
+const leaderHornRows: Partial<Record<string, BattleRow>> = {
+  pl_l1: 'close',
+  fr_l2: 'ranged',
+  es_l1: 'ranged',
+  os_l1: 'siege',
+};
+const supportedLeaderIds = new Set([
+  ...Object.keys(leaderHornRows),
+  'pl_l2',
+  'fr_l1',
+  'es_l2',
+  'os_l2',
+  'br_l1',
+  'br_l2',
+  'br_l3',
+  'br_l4',
+  'br_l5',
+]);
 
 function assertSeed(seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffff_ffff) {
@@ -417,6 +472,7 @@ function createSideState(
     leaderUsed: false,
     gems: 2,
     passed: false,
+    firstCloseDone: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
     playedSiegeThisRound: false,
@@ -460,6 +516,7 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
     activePlayer: starter,
     nextStarter: starter,
     terrainId: input.terrainId,
+    roundResult: null,
     weather: { frost: false, fog: false, rain: false },
     sides: { player, ai },
   };
@@ -467,6 +524,91 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
 
 function turnPhase(actor: PlayerId): BattlePhase {
   return actor === 'player' ? 'PLAYER_TURN' : 'AI_TURN';
+}
+
+export function canUseLeader(state: BattleState, actor: PlayerId): boolean {
+  const side = state.sides[actor];
+  if (
+    state.activePlayer !== actor ||
+    state.phase !== turnPhase(actor) ||
+    side.passed ||
+    side.leaderUsed ||
+    !supportedLeaderIds.has(side.leaderId)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+export function availableManeuverActions(
+  state: BattleState,
+  actor: PlayerId,
+): Extract<BattleAction, { type: 'USE_MANEUVER' }>[] {
+  const side = state.sides[actor];
+  if (
+    state.activePlayer !== actor ||
+    state.phase !== turnPhase(actor) ||
+    side.passed ||
+    side.activeOrder !== 'manewr' ||
+    side.orderTriggered
+  ) {
+    return [];
+  }
+
+  const actions: Extract<BattleAction, { type: 'USE_MANEUVER' }>[] = [];
+  const boardRows = ['close', 'ranged', 'siege'] as const;
+  for (const fromRow of boardRows) {
+    for (const card of side.board[fromRow]) {
+      const definition = cardDefinitions.get(card.definitionId);
+      if (
+        !definition ||
+        definition.hero ||
+        definition.special ||
+        definition.traitor ||
+        definition.immovable ||
+        definition.ability === 'spy'
+      ) {
+        continue;
+      }
+
+      const destinations: BattleRow[] =
+        definition.row === 'agile'
+          ? fromRow === 'close'
+            ? ['ranged']
+            : fromRow === 'ranged'
+              ? ['close']
+              : []
+          : fromRow === 'close'
+            ? ['ranged']
+            : fromRow === 'ranged'
+              ? ['close', 'siege']
+              : ['ranged'];
+      for (const toRow of destinations) {
+        actions.push({
+          type: 'USE_MANEUVER',
+          actor,
+          operation: { type: 'move', cardUid: card.uid, toRow },
+        });
+      }
+    }
+  }
+
+  const deckCard = side.deck.at(-1);
+  if (deckCard) {
+    for (const card of side.hand) {
+      actions.push({
+        type: 'USE_MANEUVER',
+        actor,
+        operation: {
+          type: 'exchange',
+          handCardUid: card.uid,
+          deckCardUid: deckCard.uid,
+        },
+      });
+    }
+  }
+  return actions;
 }
 
 function findOwnedCard(
@@ -495,6 +637,7 @@ function prepareSideForNextRound(
       ...side,
       leaderUsed: false,
       passed: false,
+      firstCloseDone: false,
       firstSiegeDmgReduced: false,
       vaubanShieldUsed: false,
       playedSiegeThisRound: false,
@@ -533,12 +676,22 @@ export function applyBattleAction(
       const side = sides[actor];
       if (!side.reserve) continue;
       const { card, row } = side.reserve;
+      const definition = cardDefinitions.get(card.definitionId);
+      const marksFirstClose =
+        row === 'close' && !side.firstCloseDone && definition?.hero !== true;
+      const revealedCard =
+        marksFirstClose &&
+        state.terrainId === 'river' &&
+        definition?.hero !== true
+          ? { ...card, terrainPenalty: -2 }
+          : card;
       sides[actor] = {
         ...side,
         reserve: null,
+        firstCloseDone: side.firstCloseDone || marksFirstClose,
         board: {
           ...side.board,
-          [row]: [...side.board[row], card],
+          [row]: [...side.board[row], revealedCard],
         },
       };
       events.push({
@@ -549,21 +702,165 @@ export function applyBattleAction(
       });
     }
 
+    let resolvedState: BattleState = {
+      ...state,
+      phase: 'ROUND_END',
+      activePlayer: null,
+      roundResult: null,
+      sides,
+    };
+    const baseScores = {
+      player: scoreBattleSide(resolvedState, 'player'),
+      ai: scoreBattleSide(resolvedState, 'ai'),
+    };
+    const countedDzikUids = new Set<string>();
+
+    for (const actor of ['player', 'ai'] as const) {
+      const side = resolvedState.sides[actor];
+      const boar = side.board.close.find(
+        (instance) =>
+          cardDefinitions.get(instance.definitionId)?.ability === 'hist_dzik',
+      );
+      if (!boar) continue;
+
+      const opponent = actor === 'player' ? 'ai' : 'player';
+      const difference = baseScores[actor] - baseScores[opponent];
+      if (difference < 0 && difference >= -5) {
+        countedDzikUids.add(boar.uid);
+        events.push({
+          type: 'boar-helped',
+          actor,
+          cardUid: boar.uid,
+          points: scoreBattleCard(
+            resolvedState,
+            actor,
+            'close',
+            boar,
+            { includeDzik: true },
+          ),
+        });
+      } else if (difference > 0) {
+        resolvedState = {
+          ...resolvedState,
+          sides: {
+            ...resolvedState.sides,
+            [actor]: {
+              ...side,
+              board: {
+                ...side.board,
+                close: side.board.close.filter(
+                  (instance) => instance.uid !== boar.uid,
+                ),
+              },
+              grave: [
+                ...side.grave,
+                { ...boar, damage: 0, bonus: 0, terrainPenalty: 0 },
+              ],
+            },
+          },
+        };
+        events.push({ type: 'boar-fled', actor, cardUid: boar.uid });
+      } else if (difference === 0) {
+        const updatedSides = { ...resolvedState.sides };
+        for (const target of ['player', 'ai'] as const) {
+          const targetSide = updatedSides[target];
+          const morale = Math.max(-2, targetSide.morale.close - 1);
+          if (morale === targetSide.morale.close) continue;
+          updatedSides[target] = {
+            ...targetSide,
+            morale: { ...targetSide.morale, close: morale },
+          };
+          events.push({
+            type: 'morale-changed',
+            actor,
+            target,
+            row: 'close',
+            delta: morale - targetSide.morale.close,
+            morale,
+          });
+        }
+        resolvedState = { ...resolvedState, sides: updatedSides };
+      }
+    }
+
+    const scores = {
+      player: scoreBattleSide(resolvedState, 'player', {
+        includeDzikUids: countedDzikUids,
+      }),
+      ai: scoreBattleSide(resolvedState, 'ai', {
+        includeDzikUids: countedDzikUids,
+      }),
+    };
+    const winner = getBattleWinner(resolvedState, scores);
+    const resolvedSides = { ...resolvedState.sides };
+    if (winner === 'player') {
+      resolvedSides.ai = { ...resolvedSides.ai, gems: resolvedSides.ai.gems - 1 };
+    } else if (winner === 'ai') {
+      resolvedSides.player = {
+        ...resolvedSides.player,
+        gems: resolvedSides.player.gems - 1,
+      };
+    } else {
+      resolvedSides.player = {
+        ...resolvedSides.player,
+        gems: resolvedSides.player.gems - 1,
+      };
+      resolvedSides.ai = { ...resolvedSides.ai, gems: resolvedSides.ai.gems - 1 };
+    }
+
+    if (winner !== 'draw') {
+      const winningSide = resolvedSides[winner];
+      if (winningSide.factionId === 'poland') {
+        const deck = [...winningSide.deck];
+        const card = deck.pop();
+        if (card) {
+          resolvedSides[winner] = {
+            ...winningSide,
+            deck,
+            hand: [...winningSide.hand, card],
+          };
+          events.push({
+            type: 'cards-drawn',
+            actor: winner,
+            count: 1,
+            cardUids: [card.uid],
+          });
+        }
+      }
+    }
+
+    const gems = {
+      player: resolvedSides.player.gems,
+      ai: resolvedSides.ai.gems,
+    };
+    const matchOver = gems.player <= 0 || gems.ai <= 0;
+    const roundResult = { round: state.round, scores, winner };
+    events.push(
+      { type: 'round-resolved', round: state.round, scores, winner, gems, matchOver },
+      { type: 'round-ended', round: state.round },
+    );
+
     return {
-      state: { ...state, phase: 'ROUND_END', activePlayer: null, sides },
-      events: [...events, { type: 'round-ended', round: state.round }],
+      state: {
+        ...resolvedState,
+        phase: matchOver ? 'MATCH_END' : 'ROUND_END',
+        roundResult,
+        sides: resolvedSides,
+      },
+      events,
     };
   }
 
   if (action.type === 'START_NEXT_ROUND') {
-    if (state.phase !== 'ROUND_END') {
+    if (state.phase !== 'ROUND_END' || !state.roundResult) {
       throw new BattleActionError(
         'INVALID_PHASE',
         `Cannot start a round during phase ${state.phase}`,
       );
     }
 
-    const starter: PlayerId = action.winner === 'ai' ? 'ai' : 'player';
+    const starter: PlayerId =
+      state.roundResult.winner === 'ai' ? 'ai' : 'player';
     const playerReset = prepareSideForNextRound(state.sides.player);
     const aiReset = prepareSideForNextRound(state.sides.ai);
     const sides: Record<PlayerId, BattleSideState> = {
@@ -579,6 +876,7 @@ export function applyBattleAction(
         phase: turnPhase(starter),
         activePlayer: starter,
         nextStarter: starter,
+        roundResult: null,
         weather: { frost: false, fog: false, rain: false },
         sides,
       },
@@ -615,6 +913,218 @@ export function applyBattleAction(
       'ALREADY_PASSED',
       `${action.actor} has already passed this round`,
     );
+  }
+
+  if (action.type === 'USE_LEADER') {
+    if (!canUseLeader(state, action.actor)) {
+      throw new BattleActionError(
+        'LEADER_NOT_AVAILABLE',
+        `Commander ${actorState.leaderId} cannot be used now`,
+      );
+    }
+
+    const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';
+    const leaderId = actorState.leaderId;
+    let nextState: BattleState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        [action.actor]: { ...actorState, leaderUsed: true },
+      },
+    };
+    const events: BattleEvent[] = [
+      { type: 'leader-used', actor: action.actor, leaderId },
+    ];
+    const appendAction = (result: BattleActionResult): void => {
+      nextState = result.state;
+      events.push(...result.events);
+    };
+    const changeWeather = (weather: BattleState['weather']): void => {
+      nextState = { ...nextState, weather };
+      events.push({ type: 'weather-changed', actor: action.actor, weather });
+    };
+    const boostRow = (row: BattleRow): void => {
+      const currentSide = nextState.sides[action.actor];
+      const boosted = currentSide.board[row].map((instance) => {
+        const definition = cardDefinitions.get(instance.definitionId);
+        if (!definition || definition.hero) return instance;
+        events.push({
+          type: 'card-boosted',
+          actor: action.actor,
+          row,
+          cardUid: instance.uid,
+          delta: 2,
+        });
+        return { ...instance, bonus: instance.bonus + 2 };
+      });
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [action.actor]: {
+            ...currentSide,
+            board: { ...currentSide.board, [row]: boosted },
+          },
+        },
+      };
+    };
+    const damageTop = (count: number, amount: number, onlyRow?: BattleRow): void => {
+      const targets = (['close', 'ranged', 'siege'] as const)
+        .filter((row) => onlyRow === undefined || row === onlyRow)
+        .flatMap((row) =>
+          nextState.sides[opponent].board[row]
+            .filter((instance) => {
+              const definition = cardDefinitions.get(instance.definitionId);
+              return definition && !definition.hero;
+            })
+            .map((instance) => ({ row, instance })),
+        )
+        .sort(
+          (left, right) =>
+            scoreBattleCard(
+              nextState,
+              opponent,
+              right.row,
+              right.instance,
+            ) -
+            scoreBattleCard(
+              nextState,
+              opponent,
+              left.row,
+              left.instance,
+            ),
+        )
+        .slice(0, count);
+      for (const { row, instance } of targets) {
+        appendAction(
+          applyBattleAction(nextState, {
+            type: 'DEAL_DAMAGE',
+            actor: action.actor,
+            target: opponent,
+            row,
+            cardUid: instance.uid,
+            amount,
+          }),
+        );
+      }
+    };
+    const drawOne = (): void => {
+      const currentSide = nextState.sides[action.actor];
+      const deck = [...currentSide.deck];
+      const card = deck.pop();
+      if (!card) return;
+      const hand = [...currentSide.hand, card];
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [action.actor]: { ...currentSide, deck, hand },
+        },
+      };
+      events.push({
+        type: 'cards-drawn',
+        actor: action.actor,
+        count: 1,
+        cardUids: [card.uid],
+      });
+    };
+
+    const hornRow = leaderHornRows[leaderId];
+    if (hornRow) {
+      const currentSide = nextState.sides[action.actor];
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [action.actor]: {
+            ...currentSide,
+            horn: { ...currentSide.horn, [hornRow]: true },
+          },
+        },
+      };
+      events.push({ type: 'horn-activated', actor: action.actor, row: hornRow });
+    } else {
+      switch (leaderId) {
+        case 'pl_l2':
+          changeWeather({ frost: false, fog: false, rain: false });
+          boostRow('close');
+          break;
+        case 'fr_l1':
+        case 'br_l4':
+          drawOne();
+          damageTop(2, 2);
+          break;
+        case 'es_l2':
+          changeWeather({ ...nextState.weather, frost: true });
+          damageTop(2, 2);
+          break;
+        case 'os_l2':
+          changeWeather({ ...nextState.weather, rain: false });
+          damageTop(2, 3);
+          break;
+        case 'br_l1':
+          boostRow('close');
+          damageTop(1, 2, 'close');
+          break;
+        case 'br_l2':
+          boostRow('ranged');
+          damageTop(1, 2);
+          break;
+        case 'br_l3':
+          changeWeather({ ...nextState.weather, rain: false });
+          boostRow('siege');
+          break;
+        case 'br_l5':
+          changeWeather({ ...nextState.weather, fog: true });
+          for (const row of ['close', 'ranged', 'siege'] as const) {
+            const currentSide = nextState.sides[action.actor];
+            const allies = currentSide.board[row].filter((instance) => {
+              const definition = cardDefinitions.get(instance.definitionId);
+              return definition && !definition.hero;
+            });
+            if (allies.length === 0) continue;
+            const random = nextRandom(nextState.rngState);
+            nextState = { ...nextState, rngState: random.nextState };
+            const target = allies[Math.floor(random.value * allies.length)];
+            if (!target) throw new RangeError('Could not select commander target');
+            const board = currentSide.board[row].map((instance) =>
+              instance.uid === target.uid
+                ? { ...instance, bonus: instance.bonus + 2 }
+                : instance,
+            );
+            nextState = {
+              ...nextState,
+              sides: {
+                ...nextState.sides,
+                [action.actor]: {
+                  ...currentSide,
+                  board: { ...currentSide.board, [row]: board },
+                },
+              },
+            };
+            events.push({
+              type: 'card-boosted',
+              actor: action.actor,
+              row,
+              cardUid: target.uid,
+              delta: 2,
+            });
+          }
+          break;
+      }
+    }
+
+    const nextActor: PlayerId = state.sides[opponent].passed
+      ? action.actor
+      : opponent;
+    return {
+      state: {
+        ...nextState,
+        activePlayer: nextActor,
+        phase: turnPhase(nextActor),
+      },
+      events,
+    };
   }
 
   if (action.type === 'CHOOSE_ORDER') {
@@ -688,7 +1198,8 @@ export function applyBattleAction(
         definition.hero ||
         definition.special ||
         definition.traitor ||
-        definition.immovable
+        definition.immovable ||
+        definition.ability === 'spy'
       ) {
         throw new BattleActionError(
           'INVALID_MANEUVER',
@@ -1298,8 +1809,15 @@ export function applyBattleAction(
         });
       }
     }
+    const firstClosePlayed =
+      action.row === 'close' && !actorState.firstCloseDone;
     const playedInstance = {
       ...instance,
+      ...(firstClosePlayed &&
+      state.terrainId === 'river' &&
+      !definition.hero
+        ? { terrainPenalty: -2 }
+        : {}),
       bonus:
         instance.bonus +
         (spendFireBoost ? 2 : 0) +
@@ -1309,6 +1827,7 @@ export function applyBattleAction(
       ...actorState,
       hand,
       fireTokens,
+      firstCloseDone: actorState.firstCloseDone || firstClosePlayed,
       playedSiegeThisRound:
         actorState.playedSiegeThisRound || action.row === 'siege',
       orderTriggered:

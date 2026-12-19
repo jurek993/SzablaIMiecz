@@ -186,7 +186,7 @@ describe('engine-based AI', () => {
     expect(state).toEqual(original);
     expect(first).toMatchObject({
       seed: 912,
-      winner: 'draw',
+      winner: 'ai',
       scores: { player: expect.any(Number), ai: expect.any(Number) },
     });
     expect(replay).toMatchObject({

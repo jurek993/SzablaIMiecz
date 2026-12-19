@@ -26,6 +26,7 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     leaderUsed: false,
     gems: 2,
     passed: false,
+    firstCloseDone: false,
     firstSiegeDmgReduced: false,
     vaubanShieldUsed: false,
     playedSiegeThisRound: false,
@@ -74,7 +75,7 @@ function battleState(
 }
 
 describe('battle scoring', () => {
-  it('determines the round winner using end-of-round Dzik scoring', () => {
+  it('scores Dzik and gives a tied round to the French faction', () => {
     const boar = CARD_DEFINITIONS.find((card) => card.ability === 'hist_dzik');
     const unit = CARD_DEFINITIONS.find(
       (card) =>
@@ -98,7 +99,7 @@ describe('battle scoring', () => {
           { close: [instance(unit.id, 'ai-unit')] },
         ),
       ),
-    ).toBe('draw');
+    ).toBe('ai');
   });
 
   it('scores a basic unit from strength, bonus, and damage with a floor of one', () => {

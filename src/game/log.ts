@@ -1,4 +1,5 @@
 import { CARD_DEFINITIONS } from '../content/cards';
+import { FACTION_DEFINITIONS } from '../content/factions';
 import type {
   BattleEvent,
   BattleState,
@@ -13,6 +14,11 @@ export interface BattleLogEntry {
 
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
+);
+const leaderNames = new Map(
+  FACTION_DEFINITIONS.flatMap((faction) =>
+    faction.leaders.map((leader) => [leader.id, leader.name] as const),
+  ),
 );
 
 function playerName(player: PlayerId): string {
@@ -126,6 +132,11 @@ function describeEvent(
       return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
     case 'order-selected':
       return `${playerName(event.actor)} wybiera rozkaz: ${orderName(event.order)}.`;
+    case 'leader-used': {
+      const name = leaderNames.get(event.leaderId);
+      if (!name) throw new RangeError(`Unknown commander: ${event.leaderId}`);
+      return `${playerName(event.actor)} używa Dowódcy: ${name}.`;
+    }
     case 'order-triggered':
       return `Rozkaz ${orderName(event.order)} gracza ${playerName(event.actor)} zostaje wykonany.`;
     case 'card-moved':
@@ -177,6 +188,17 @@ function describeEvent(
       return `${playerName(event.actor)} przywraca ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
     case 'round-pending':
       return `Runda ${event.round} oczekuje na rozstrzygnięcie.`;
+    case 'boar-helped':
+      return `${playerName(event.actor)} korzysta z pomocy Dzika (+${event.points}).`;
+    case 'boar-fled':
+      return `Dzik ${playerName(event.actor)} ucieka przy prowadzeniu.`;
+    case 'round-resolved': {
+      const result =
+        event.winner === 'draw'
+          ? 'remis'
+          : `${playerName(event.winner)} wygrywa`;
+      return `Koniec rundy ${event.round}: Gracz ${event.scores.player} : ${event.scores.ai} AI — ${result}.`;
+    }
     case 'round-ended':
       return `Runda ${event.round} zakończona.`;
     case 'round-started': {

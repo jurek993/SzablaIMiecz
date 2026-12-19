@@ -5,6 +5,10 @@ import {
   BattleActionError,
   createBattleState,
 } from '../../src/game/battle';
+import {
+  scoreBattleCard,
+  scoreBattleSide,
+} from '../../src/game/scoring';
 
 function cardInstance(definitionId: string, uid: string, damage = 0, bonus = 0) {
   return { uid, definitionId, damage, bonus };
@@ -50,7 +54,366 @@ function createPendingRoundState() {
   }).state;
 }
 
+function stateWithCloseCards(
+  playerCards: ReturnType<typeof cardInstance>[],
+  aiCards: ReturnType<typeof cardInstance>[],
+) {
+  const initial = createBattleState({
+    seed: 912,
+    terrainId: 'forest',
+    player: { factionId: 'spain', leaderId: 'es_l1' },
+    ai: { factionId: 'ottoman', leaderId: 'os_l1' },
+  });
+  return {
+    ...initial,
+    phase: 'ROUND_PENDING' as const,
+    activePlayer: null,
+    sides: {
+      ...initial.sides,
+      player: {
+        ...initial.sides.player,
+        board: { ...initial.sides.player.board, close: playerCards },
+      },
+      ai: {
+        ...initial.sides.ai,
+        board: { ...initial.sides.ai.board, close: aiCards },
+      },
+    },
+  };
+}
+
 describe('battle round lifecycle', () => {
+  it('applies the river penalty to the first non-hero close unit', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close unit');
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'river',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [cardInstance(unit.id, 'p-unit')],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    const result = applyBattleAction(state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-unit',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.firstCloseDone).toBe(true);
+    expect(result.state.sides.player.board.close[0]?.terrainPenalty).toBe(-2);
+  });
+
+  it('applies the river penalty when a close reserve is revealed first', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close unit');
+    const created = createBattleState({
+      seed: 913,
+      terrainId: 'river',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const pending = {
+      ...created,
+      phase: 'ROUND_PENDING' as const,
+      activePlayer: null,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          reserve: { card: cardInstance(unit.id, 'p-reserve'), row: 'close' as const },
+        },
+      },
+    };
+
+    const result = applyBattleAction(pending, { type: 'END_ROUND' });
+
+    expect(result.state.sides.player.firstCloseDone).toBe(true);
+    expect(result.state.sides.player.board.close[0]?.terrainPenalty).toBe(-2);
+  });
+
+  it('resolves the round score, gem loss, and result in the engine', () => {
+    const pending = createPendingRoundState();
+    const scores = {
+      player: scoreBattleSide(pending, 'player'),
+      ai: scoreBattleSide(pending, 'ai'),
+    };
+
+    const result = applyBattleAction(pending, { type: 'END_ROUND' });
+
+    expect(result.state.phase).toBe('ROUND_END');
+    expect(result.state.sides.player.gems).toBe(2);
+    expect(result.state.sides.ai.gems).toBe(1);
+    expect(result.state.roundResult).toEqual({
+      round: 1,
+      scores,
+      winner: 'player',
+    });
+    expect(result.events).toContainEqual({
+      type: 'round-resolved',
+      round: 1,
+      scores,
+      winner: 'player',
+      gems: { player: 2, ai: 1 },
+      matchOver: false,
+    });
+    expect(result.state.sides.player.hand.map(({ uid }) => uid)).toContain(
+      'p-draw',
+    );
+    expect(result.events).toContainEqual({
+      type: 'cards-drawn',
+      actor: 'player',
+      count: 1,
+      cardUids: ['p-draw'],
+    });
+  });
+
+  it('ends the match when round resolution removes the final gem', () => {
+    const pending = createPendingRoundState();
+    const finalGemState = {
+      ...pending,
+      sides: {
+        ...pending.sides,
+        ai: { ...pending.sides.ai, gems: 1 },
+      },
+    };
+
+    const result = applyBattleAction(finalGemState, { type: 'END_ROUND' });
+
+    expect(result.state.phase).toBe('MATCH_END');
+    expect(result.state.sides.ai.gems).toBe(0);
+    expect(result.state.roundResult?.winner).toBe('player');
+  });
+
+  it('gives a tied round to France and removes the loser gem', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a unit card');
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [cardInstance(unit.id, 'p-unit')],
+      },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [cardInstance(unit.id, 'ai-unit')],
+      },
+    });
+    const playerPlay = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-unit',
+      row: 'close',
+    });
+    const aiPlay = applyBattleAction(playerPlay.state, {
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-unit',
+      row: 'close',
+    });
+    const playerPass = applyBattleAction(aiPlay.state, {
+      type: 'PASS',
+      actor: 'player',
+    });
+    const aiPass = applyBattleAction(playerPass.state, {
+      type: 'PASS',
+      actor: 'ai',
+    });
+    const result = applyBattleAction(aiPass.state, { type: 'END_ROUND' });
+
+    expect(result.state.roundResult).toMatchObject({ winner: 'ai' });
+    expect(result.state.roundResult?.scores.player).toBe(
+      result.state.roundResult?.scores.ai,
+    );
+    expect(result.state.sides.player.gems).toBe(1);
+    expect(result.state.sides.ai.gems).toBe(2);
+  });
+
+  it('removes one gem from each side when a non-French round is tied', () => {
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!unit) throw new Error('Expected a close unit');
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'spain',
+        leaderId: 'es_l1',
+        hand: [cardInstance(unit.id, 'p-unit')],
+      },
+      ai: {
+        factionId: 'ottoman',
+        leaderId: 'os_l1',
+        hand: [cardInstance(unit.id, 'ai-unit')],
+      },
+    });
+    const playerPlay = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-unit',
+      row: 'close',
+    });
+    const aiPlay = applyBattleAction(playerPlay.state, {
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-unit',
+      row: 'close',
+    });
+    const playerPass = applyBattleAction(aiPlay.state, {
+      type: 'PASS',
+      actor: 'player',
+    });
+    const aiPass = applyBattleAction(playerPass.state, {
+      type: 'PASS',
+      actor: 'ai',
+    });
+
+    const result = applyBattleAction(aiPass.state, { type: 'END_ROUND' });
+
+    expect(result.state.roundResult?.winner).toBe('draw');
+    expect(result.state.sides.player.gems).toBe(1);
+    expect(result.state.sides.ai.gems).toBe(1);
+  });
+
+  it('counts Dzik when its side trails by up to five points', () => {
+    const boar = CARD_DEFINITIONS.find((card) => card.ability === 'hist_dzik');
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!boar || !unit) throw new Error('Expected Dzik and a close unit');
+    const atStrength = (uid: string, strength: number) =>
+      cardInstance(
+        unit.id,
+        uid,
+        Math.max(unit.str - strength, 0),
+        Math.max(strength - unit.str, 0),
+      );
+    const pending = stateWithCloseCards(
+      [atStrength('p-unit', 5), cardInstance(boar.id, 'p-boar')],
+      [atStrength('ai-unit', 6)],
+    );
+    const expectedScore =
+      scoreBattleSide(pending, 'player') +
+      scoreBattleCard(
+        pending,
+        'player',
+        'close',
+        cardInstance(boar.id, 'p-boar'),
+        { includeDzik: true },
+      );
+
+    const result = applyBattleAction(pending, { type: 'END_ROUND' });
+
+    expect(result.state.roundResult?.scores.player).toBe(expectedScore);
+    expect(result.state.roundResult?.winner).toBe('player');
+    expect(result.events).toContainEqual(
+      expect.objectContaining({ type: 'boar-helped', cardUid: 'p-boar' }),
+    );
+  });
+
+  it('removes Dzik to the graveyard when its side is already leading', () => {
+    const boar = CARD_DEFINITIONS.find((card) => card.ability === 'hist_dzik');
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!boar || !unit) throw new Error('Expected Dzik and a close unit');
+    const atStrength = (uid: string, strength: number) =>
+      cardInstance(
+        unit.id,
+        uid,
+        Math.max(unit.str - strength, 0),
+        Math.max(strength - unit.str, 0),
+      );
+    const pending = stateWithCloseCards(
+      [atStrength('p-unit', 6), cardInstance(boar.id, 'p-boar')],
+      [atStrength('ai-unit', 5)],
+    );
+
+    const result = applyBattleAction(pending, { type: 'END_ROUND' });
+
+    expect(result.state.sides.player.board.close.map(({ uid }) => uid)).toEqual([
+      'p-unit',
+    ]);
+    expect(result.state.sides.player.grave.map(({ uid }) => uid)).toContain(
+      'p-boar',
+    );
+    expect(result.events).toContainEqual({
+      type: 'boar-fled',
+      actor: 'player',
+      cardUid: 'p-boar',
+    });
+  });
+
+  it('lets a tied Dzik reduce both sides close morale without scoring it', () => {
+    const boar = CARD_DEFINITIONS.find((card) => card.ability === 'hist_dzik');
+    const unit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!boar || !unit) throw new Error('Expected Dzik and a close unit');
+    const atStrength = (uid: string, strength: number) =>
+      cardInstance(
+        unit.id,
+        uid,
+        Math.max(unit.str - strength, 0),
+        Math.max(strength - unit.str, 0),
+      );
+    const pending = stateWithCloseCards(
+      [atStrength('p-unit', 5), cardInstance(boar.id, 'p-boar')],
+      [atStrength('ai-unit', 5)],
+    );
+
+    const result = applyBattleAction(pending, { type: 'END_ROUND' });
+
+    expect(result.state.sides.player.morale.close).toBe(-1);
+    expect(result.state.sides.ai.morale.close).toBe(-1);
+    expect(result.state.roundResult?.scores).toEqual({ player: 4, ai: 4 });
+    expect(result.state.roundResult?.winner).toBe('draw');
+  });
+
   it('keeps a reserved Kozak off the board until the round ends', () => {
     const kozaks = CARD_DEFINITIONS.find(
       (card) => card.ability === 'hist_kozacy_zap',
@@ -105,10 +468,35 @@ describe('battle round lifecycle', () => {
 
   it('ends a pending round and starts the next with one draw per side', () => {
     const pending = createPendingRoundState();
-    const ended = applyBattleAction(pending, { type: 'END_ROUND' });
+    const strongUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!strongUnit) throw new Error('Expected a close unit');
+    const aiLeading = {
+      ...pending,
+      sides: {
+        ...pending.sides,
+        ai: {
+          ...pending.sides.ai,
+          board: {
+            ...pending.sides.ai.board,
+            close: [cardInstance(strongUnit.id, 'ai-board', 0, 10)],
+          },
+        },
+      },
+    };
+    const ended = applyBattleAction(aiLeading, { type: 'END_ROUND' });
 
     expect(ended.state.phase).toBe('ROUND_END');
-    expect(ended.events).toEqual([{ type: 'round-ended', round: 1 }]);
+    expect(ended.state.roundResult?.winner).toBe('ai');
+    expect(ended.events).toContainEqual({ type: 'round-ended', round: 1 });
+    expect(ended.events).toContainEqual(
+      expect.objectContaining({ type: 'round-resolved', round: 1 }),
+    );
 
     const nextRound = applyBattleAction(
       {
@@ -138,7 +526,7 @@ describe('battle round lifecycle', () => {
           },
         },
       },
-      { type: 'START_NEXT_ROUND', winner: 'ai' },
+      { type: 'START_NEXT_ROUND' },
     );
 
     expect(nextRound.state).toMatchObject({
@@ -200,20 +588,18 @@ describe('battle round lifecycle', () => {
     ]);
   });
 
-  it('starts the player after a drawn round and rejects out-of-order transitions', () => {
+  it('starts the round winner and rejects out-of-order transitions', () => {
     const pending = createPendingRoundState();
 
     expect(() =>
       applyBattleAction(pending, {
         type: 'START_NEXT_ROUND',
-        winner: 'draw',
       }),
     ).toThrow(BattleActionError);
 
     const ended = applyBattleAction(pending, { type: 'END_ROUND' });
     const nextRound = applyBattleAction(ended.state, {
       type: 'START_NEXT_ROUND',
-      winner: 'draw',
     });
 
     expect(nextRound.state.activePlayer).toBe('player');

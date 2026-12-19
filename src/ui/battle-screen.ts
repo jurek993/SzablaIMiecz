@@ -1,16 +1,20 @@
 import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
+import { availableManeuverActions, canUseLeader } from '../game/battle';
 import type {
   BattleAction,
+  BattleActionResult,
+  BattleOrder,
   BattleRow,
   BattleState,
   CardInstance,
   PlayerId,
 } from '../game/battle';
 import { BattleActionError } from '../game/battle';
+import { battleEventsToLog, type BattleLogEntry } from '../game/log';
+import { previewBattleAction } from '../game/preview';
 import {
-  getBattleWinner,
   scoreBattleCard,
   scoreBattleRow,
   scoreBattleSide,
@@ -242,6 +246,51 @@ interface PlaySelection {
   spendFireBoost?: boolean;
 }
 
+function playCardAction(
+  cardUid: string,
+  selection: PlaySelection,
+): BattleAction {
+  return {
+    type: 'PLAY_CARD',
+    actor: 'player',
+    cardUid,
+    row: selection.row,
+    ...(selection.targetCardUid
+      ? { targetCardUid: selection.targetCardUid }
+      : {}),
+    ...(selection.targetCardUids
+      ? { targetCardUids: selection.targetCardUids }
+      : {}),
+    ...(selection.targetPositions
+      ? { targetPositions: selection.targetPositions }
+      : {}),
+    ...(selection.targetPosition !== undefined
+      ? { targetPosition: selection.targetPosition }
+      : {}),
+    ...(selection.salwaTargetUid
+      ? { salwaTargetUid: selection.salwaTargetUid }
+      : {}),
+    ...(selection.discardCardUid
+      ? { discardCardUid: selection.discardCardUid }
+      : {}),
+    ...(selection.swapHandCardUid
+      ? { swapHandCardUid: selection.swapHandCardUid }
+      : {}),
+    ...(selection.marketChoice
+      ? { marketChoice: selection.marketChoice }
+      : {}),
+    ...(selection.portChoice
+      ? {
+          portChoice:
+            selection.portChoice === 'skip'
+              ? 'exchange'
+              : selection.portChoice,
+        }
+      : {}),
+    ...(selection.spendFireBoost ? { spendFireBoost: true } : {}),
+  };
+}
+
 const rowChoiceAbilities = new Set([
   'horn',
   'hist_tyfus',
@@ -296,6 +345,93 @@ function selectionButton(
     value === undefined ? '' : ` data-value="${escapeHtml(value)}"`;
   const indexAttribute = index === undefined ? '' : ` data-index="${index}"`;
   return `<button type="button" class="action-pill selection-option${selected ? ' selected-option' : ''}" data-action="${action}"${valueAttribute}${indexAttribute} aria-pressed="${selected}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
+}
+
+function orderSelectionMarkup(state: BattleState): string {
+  const side = state.sides.player;
+  if (
+    state.activePlayer !== 'player' ||
+    state.phase !== 'PLAYER_TURN' ||
+    side.passed ||
+    side.activeOrder !== null ||
+    Object.values(side.board).some((row) => row.length > 0)
+  ) {
+    return '';
+  }
+
+  const orders: Array<{ id: BattleOrder; label: string }> = [
+    { id: 'natarcie', label: '📯 Natarcie' },
+    { id: 'salwa', label: '🏹 Salwa' },
+    { id: 'manewr', label: '⇄ Manewr' },
+  ];
+  const available = orders.filter((order) => !side.ordersUsed[order.id]);
+  if (available.length === 0) return '';
+
+  return `<div class="selection-panel order-panel" aria-label="Wybór rozkazu"><strong>Wybierz rozkaz na tę rundę</strong><div class="selection-group">${available
+    .map((order) => selectionButton('choose-order', order.label, order.id))
+    .join('')}</div></div>`;
+}
+
+function maneuverPanelMarkup(state: BattleState): string {
+  const side = state.sides.player;
+  if (
+    state.activePlayer !== 'player' ||
+    state.phase !== 'PLAYER_TURN' ||
+    side.passed ||
+    side.activeOrder !== 'manewr' ||
+    side.orderTriggered
+  ) {
+    return '';
+  }
+
+  const actions = availableManeuverActions(state, 'player');
+  if (actions.length === 0) {
+    return '<div class="selection-panel" aria-label="Manewr"><strong>⇄ Brak jednostek do przeniesienia i kart w talii do wymiany.</strong></div>';
+  }
+
+  const buttons = actions.map((action) => {
+    const operation = action.operation;
+    if (operation.type === 'move') {
+      const sourceRow = (['close', 'ranged', 'siege'] as const).find((row) =>
+        side.board[row].some(
+          (instance) => instance.uid === operation.cardUid,
+        ),
+      );
+      if (!sourceRow) {
+        throw new RangeError(
+          `Maneuver unit ${operation.cardUid} is not on the board`,
+        );
+      }
+      const instance = side.board[sourceRow].find(
+        (card) => card.uid === operation.cardUid,
+      );
+      if (!instance) {
+        throw new RangeError(
+          `Maneuver unit ${operation.cardUid} is not on the board`,
+        );
+      }
+      const sourceName = rows.find((row) => row.id === sourceRow)?.name;
+      const destinationName = rows.find(
+        (row) => row.id === operation.toRow,
+      )?.name;
+      if (!sourceName || !destinationName) {
+        throw new RangeError('Could not render a maneuver destination');
+      }
+      return `<button type="button" class="action-pill selection-option" data-action="maneuver-move" data-card-uid="${escapeHtml(instance.uid)}" data-to-row="${operation.toRow}">⇄ ${escapeHtml(cardDefinition(instance).name)}: ${escapeHtml(sourceName)} → ${escapeHtml(destinationName)}</button>`;
+    }
+
+    const instance = side.hand.find(
+      (card) => card.uid === operation.handCardUid,
+    );
+    if (!instance) {
+      throw new RangeError(
+        `Maneuver hand card ${operation.handCardUid} is unavailable`,
+      );
+    }
+    return `<button type="button" class="action-pill selection-option" data-action="maneuver-exchange" data-card-uid="${escapeHtml(instance.uid)}" data-deck-card-uid="${escapeHtml(operation.deckCardUid)}">🃏 Wymień ${escapeHtml(cardDefinition(instance).name)} z talią</button>`;
+  });
+
+  return `<div class="selection-panel maneuver-panel" aria-label="Manewr"><strong>⇄ Manewr — nie zużywa zagrania karty</strong><div class="selection-group">${buttons.join('')}</div></div>`;
 }
 
 function targetCandidates(
@@ -585,22 +721,22 @@ function playSelectionMarkup(
     state.sides.player.activeOrder === 'salwa' &&
     !state.sides.player.orderTriggered &&
     (selection.row === 'ranged' || selection.row === 'siege');
-  if (salwaIsActive) {
-    const targets = targetCandidates(state, ability, true);
-    if (targets.length > 1) {
-      controls.push(
-        `<div class="selection-group" aria-label="Wybierz cel Salwy">${targets
-          .map(({ uid, label }) =>
-            selectionButton(
-              'choose-salwa-target',
-              label,
-              uid,
-              selection.salwaTargetUid === uid,
-            ),
-          )
-          .join('')}</div>`,
-      );
-    }
+  const salwaTargets = salwaIsActive
+    ? targetCandidates(state, ability, true)
+    : [];
+  if (salwaTargets.length > 1) {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz cel Salwy">${salwaTargets
+        .map(({ uid, label }) =>
+          selectionButton(
+            'choose-salwa-target',
+            label,
+            uid,
+            selection.salwaTargetUid === uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
   }
 
   if (
@@ -641,9 +777,11 @@ function playSelectionMarkup(
     selection.targetCardUid !== undefined &&
     selection.targetCardUid !== 'RESERVE';
   const needsDecoyTarget =
-    ability === 'decoy' && effectTargets.length > 0
-      ? !selection.targetCardUid
-      : ability === 'decoy';
+    ability === 'decoy' &&
+    effectTargets.length > 0 &&
+    !selection.targetCardUid;
+  const needsSalwaTarget =
+    salwaTargets.length > 1 && selection.salwaTargetUid === undefined;
   const needsWhiteFlagTarget =
     ability === 'sp_white_flag' &&
     effectTargets.length > 0 &&
@@ -658,6 +796,7 @@ function playSelectionMarkup(
     (!needsPortChoice || selection.portChoice !== undefined) &&
     (!needsSwap || selection.swapHandCardUid !== undefined) &&
     (!needsDiscard || selection.discardCardUid !== undefined) &&
+    !needsSalwaTarget &&
     !needsDecoyTarget &&
     !needsWhiteFlagTarget &&
     !needsCountermarchPositions &&
@@ -666,7 +805,22 @@ function playSelectionMarkup(
     `<div class="selection-group">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}</div>`,
   );
 
-  return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${controls.join('')}</div>`;
+  const previewMarkup = canPlay
+    ? (() => {
+        const preview = previewBattleAction(
+          state,
+          playCardAction(selectedCardUid, selection),
+        );
+        const formatDelta = (delta: number) =>
+          delta > 0 ? `+${delta}` : `${delta}`;
+        const events = preview.log
+          .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
+          .join('');
+        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events ? `<ul>${events}</ul>` : ''}</div>`;
+      })()
+    : '';
+
+  return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${controls.join('')}${previewMarkup}</div>`;
 }
 
 export function renderBattleScreen(
@@ -674,6 +828,7 @@ export function renderBattleScreen(
   selectedCardUid: string | null = null,
   errorMessage = '',
   selection: PlaySelection | null = null,
+  logEntries: readonly BattleLogEntry[] = [],
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -698,7 +853,34 @@ export function renderBattleScreen(
       ? '<button type="button" class="action-pill round-btn" data-action="end-round">Rozstrzygnij rundę</button>'
       : state.phase === 'ROUND_END'
         ? '<button type="button" class="action-pill round-btn" data-action="start-next-round">Następna runda</button>'
-        : '';
+        : state.phase === 'MATCH_END'
+          ? '<button type="button" class="action-pill round-btn" data-action="return-menu">Powrót do Menu Głównego</button>'
+          : '';
+  const roundResult = state.roundResult;
+  const roundResultTitle =
+    state.phase === 'MATCH_END'
+      ? state.sides.player.gems > 0 && state.sides.ai.gems <= 0
+        ? '👑 ZWYCIĘSTWO W BITWIE!'
+        : state.sides.ai.gems > 0 && state.sides.player.gems <= 0
+          ? '⚔️ PORAŻKA W BITWIE'
+          : '⚖️ KRWAWY REMIS'
+      : roundResult?.winner === 'player'
+        ? `🏆 Wygrywasz Rundę ${roundResult.round}!`
+        : roundResult?.winner === 'ai'
+          ? `💀 Przegrywasz Rundę ${roundResult.round}`
+          : roundResult
+            ? `⚖️ Remis w Rundzie ${roundResult.round}`
+            : '';
+  const roundResultMarkup =
+    roundResult && (state.phase === 'ROUND_END' || state.phase === 'MATCH_END')
+      ? `<div class="round-result" role="status"><strong>${escapeHtml(roundResultTitle)}</strong><span>Wynik końcowy: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}</div>`
+      : '';
+  const battleLog = logEntries
+    .slice(-20)
+    .reverse()
+    .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
+    .join('');
+  const battleLogMarkup = `<details class="battle-log"><summary>📜 Dziennik bitwy (${logEntries.length})</summary><ol aria-live="polite">${battleLog || '<li>Brak zdarzeń.</li>'}</ol></details>`;
 
   return `<section id="gameScreen" class="screen active">
     <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
@@ -714,8 +896,11 @@ export function renderBattleScreen(
     <footer class="player-console">
       <div class="player-bar">
         ${sideHeaderMarkup(state, 'player')}
-        <div class="player-actions">${roundAction}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
+        <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
+      ${orderSelectionMarkup(state)}
+      ${maneuverPanelMarkup(state)}
+      ${roundResultMarkup}
       <div class="tactical-res-bar">
         <span class="res-pill terrain-pill" id="hudTerrainPill" title="${escapeHtml(terrain.desc)}">${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</span>
         <span class="res-pill" id="hudFireBtn">🔥 Ogień: ${state.sides.player.fireTokens}/3</span>
@@ -723,6 +908,7 @@ export function renderBattleScreen(
         ${playerReserve}${enemyReserve}
       </div>
       ${playSelectionMarkup(state, selectedCardUid, selection)}
+      ${battleLogMarkup}
       <div class="hand-dock">
         <div class="hand-viewport"><div class="hand-strip" id="playerHand">${playerHand}</div></div>
       </div>
@@ -735,15 +921,19 @@ export interface BattleScreenController {
   destroy(): void;
 }
 
+export type BattleScreenActionOutcome = BattleState | BattleActionResult;
+
 export function mountBattleScreen(
   root: HTMLElement,
   initialState: BattleState,
-  onAction: (action: BattleAction) => BattleState,
+  onAction: (action: BattleAction) => BattleScreenActionOutcome,
+  onExit?: () => void,
 ): BattleScreenController {
   let state = initialState;
   let selectedCardUid: string | null = null;
   let selection: PlaySelection | null = null;
   let errorMessage = '';
+  let logEntries: BattleLogEntry[] = [];
 
   const render = () => {
     root.innerHTML = renderBattleScreen(
@@ -751,11 +941,21 @@ export function mountBattleScreen(
       selectedCardUid,
       errorMessage,
       selection,
+      logEntries,
     );
   };
   const dispatch = (action: BattleAction) => {
     try {
-      state = onAction(action);
+      const outcome = onAction(action);
+      if ('state' in outcome && 'events' in outcome) {
+        state = outcome.state;
+        logEntries = [
+          ...logEntries,
+          ...battleEventsToLog(outcome.events, outcome.state),
+        ];
+      } else {
+        state = outcome;
+      }
       selectedCardUid = null;
       selection = null;
       errorMessage = '';
@@ -773,6 +973,51 @@ export function mountBattleScreen(
     if (!control || !root.contains(control)) return;
 
     switch (control.dataset.action) {
+      case 'use-leader':
+        dispatch({ type: 'USE_LEADER', actor: 'player' });
+        return;
+      case 'choose-order':
+        if (
+          control.dataset.value === 'natarcie' ||
+          control.dataset.value === 'salwa' ||
+          control.dataset.value === 'manewr'
+        ) {
+          dispatch({
+            type: 'CHOOSE_ORDER',
+            actor: 'player',
+            order: control.dataset.value,
+          });
+        }
+        return;
+      case 'maneuver-move':
+        if (
+          control.dataset.cardUid &&
+          isBattleRow(control.dataset.toRow)
+        ) {
+          dispatch({
+            type: 'USE_MANEUVER',
+            actor: 'player',
+            operation: {
+              type: 'move',
+              cardUid: control.dataset.cardUid,
+              toRow: control.dataset.toRow,
+            },
+          });
+        }
+        return;
+      case 'maneuver-exchange':
+        if (control.dataset.cardUid && control.dataset.deckCardUid) {
+          dispatch({
+            type: 'USE_MANEUVER',
+            actor: 'player',
+            operation: {
+              type: 'exchange',
+              handCardUid: control.dataset.cardUid,
+              deckCardUid: control.dataset.deckCardUid,
+            },
+          });
+        }
+        return;
       case 'select-card':
         if (
           state.phase !== 'PLAYER_TURN' ||
@@ -957,48 +1202,7 @@ export function mountBattleScreen(
         return;
       case 'play-selected': {
         if (!selectedCardUid || !selection) return;
-        const action: BattleAction = {
-          type: 'PLAY_CARD',
-          actor: 'player',
-          cardUid: selectedCardUid,
-          row: selection.row,
-          ...(selection.targetCardUid
-            ? { targetCardUid: selection.targetCardUid }
-            : {}),
-          ...(selection.targetCardUids
-            ? { targetCardUids: selection.targetCardUids }
-            : {}),
-          ...(selection.targetPositions
-            ? { targetPositions: selection.targetPositions }
-            : {}),
-          ...(selection.targetPosition !== undefined
-            ? { targetPosition: selection.targetPosition }
-            : {}),
-          ...(selection.salwaTargetUid
-            ? { salwaTargetUid: selection.salwaTargetUid }
-            : {}),
-          ...(selection.discardCardUid
-            ? { discardCardUid: selection.discardCardUid }
-            : {}),
-          ...(selection.swapHandCardUid
-            ? { swapHandCardUid: selection.swapHandCardUid }
-            : {}),
-          ...(selection.marketChoice
-            ? { marketChoice: selection.marketChoice }
-            : {}),
-          ...(selection.portChoice
-            ? {
-                portChoice:
-                  selection.portChoice === 'skip'
-                    ? 'exchange'
-                    : selection.portChoice,
-              }
-            : {}),
-          ...(selection.spendFireBoost
-            ? { spendFireBoost: true }
-            : {}),
-        };
-        dispatch(action);
+        dispatch(playCardAction(selectedCardUid, selection));
         return;
       }
       case 'play-row': {
@@ -1031,8 +1235,10 @@ export function mountBattleScreen(
       case 'start-next-round':
         dispatch({
           type: 'START_NEXT_ROUND',
-          winner: getBattleWinner(state),
         });
+        return;
+      case 'return-menu':
+        if (state.phase === 'MATCH_END') onExit?.();
         return;
     }
   };
