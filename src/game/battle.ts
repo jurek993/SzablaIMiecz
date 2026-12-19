@@ -1778,7 +1778,6 @@ export function applyBattleAction(
           row: selectedTarget.row,
           cardUid: selectedTarget.target.uid,
           amount: 2,
-          fromSiegeEffect: action.row === 'siege',
         });
       }
     }

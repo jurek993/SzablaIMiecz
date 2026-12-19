@@ -192,6 +192,59 @@ describe('battle orders', () => {
     });
   });
 
+  it('does not apply the fortress siege-damage penalty to Salwa', () => {
+    const siege = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'siege' &&
+        ['morale', 'bond', 'row_synergy'].includes(card.ability) &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    const enemy = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor,
+    );
+    if (!siege || !enemy) throw new Error('Expected siege and enemy units');
+
+    const state = createBattleState({
+      seed: 912,
+      terrainId: 'fortress',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'siege', definitionId: siege.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const withEnemy = {
+      ...state,
+      sides: {
+        ...state.sides,
+        ai: {
+          ...state.sides.ai,
+          board: {
+            ...state.sides.ai.board,
+            close: [{ uid: 'enemy', definitionId: enemy.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const selected = applyBattleAction(withEnemy, {
+      type: 'CHOOSE_ORDER',
+      actor: 'player',
+      order: 'salwa',
+    });
+    const played = applyBattleAction(selected.state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'siege',
+      row: 'siege',
+    });
+
+    expect(played.state.sides.ai.board.close[0].damage).toBe(2);
+    expect(played.state.sides.player.firstSiegeDmgReduced).toBe(false);
+  });
+
   it('preserves Salwa triggering on a ranged hero when a single enemy is available', () => {
     const hero = CARD_DEFINITIONS.find(
       (card) => card.row === 'ranged' && card.hero,
