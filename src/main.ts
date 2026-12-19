@@ -460,7 +460,7 @@ function handleClick(event: MouseEvent): void {
   } else if (event.target.closest('[data-action="campaign-cancel"]')) {
     const pending = pendingCampaignBattle;
     pendingCampaignBattle = null;
-    if (pending) showCampaign(pending.baseState, false);
+    if (pending) showCampaign(pending.baseState);
   } else if (event.target.closest('[data-action="start-game"]')) {
     startBattle();
   } else if (event.target.closest('[data-action="start-campaign"]')) {

@@ -140,6 +140,43 @@ test('starts and resumes a saved siege', async ({ page }) => {
   await expect(page.locator('[data-province-id="buda"]')).toHaveClass(/is-besieged/);
 });
 
+test('cancelling a campaign storm restores the saved army action', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    save.campaign.armies.poland[0].provinceId = 'krak';
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await page.locator('[data-army-id]').first().click();
+  await page.locator('[data-province-id="buda"]').click();
+  await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
+  await page.getByRole('button', { name: 'Cofnij' }).click();
+  await page.getByRole('button', { name: 'Cofnij' }).click();
+
+  const savedArmy = await page.evaluate(() => {
+    const save = JSON.parse(
+      localStorage.getItem('szabla-i-muszkiet.campaign') ?? 'null',
+    );
+    return save.campaign.armies.poland[0];
+  });
+  expect(savedArmy).toMatchObject({
+    provinceId: 'krak',
+    movedThisTurn: false,
+  });
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await expect(page.locator('[data-army-id]').first()).toBeEnabled();
+});
+
 test('resolves a campaign storm through the battle engine', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
