@@ -42,16 +42,19 @@ function migrateLegacyCampaign(
   savedAt: number,
   campaign: CampaignState,
 ): CampaignSaveV3 {
+  const hasHistoricalUnlocks =
+    campaign.historicalUnlocks.faction.length > 0 ||
+    campaign.historicalUnlocks.neutral.length > 0;
   return CampaignSaveV3Schema.parse({
     version: 3,
     savedAt,
     campaign: {
       ...campaign,
-      historicalUnlocks: createStarterHistoricalUnlocks(
-        campaign.playerFactionId,
-      ),
-      historicalSwaps: { faction: [], neutral: [] },
-      pendingReward: null,
+      historicalUnlocks: hasHistoricalUnlocks
+        ? campaign.historicalUnlocks
+        : createStarterHistoricalUnlocks(campaign.playerFactionId),
+      historicalSwaps: campaign.historicalSwaps,
+      pendingReward: campaign.pendingReward,
     },
   });
 }

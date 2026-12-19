@@ -116,6 +116,39 @@ describe('versioned campaign saves', () => {
     expect(migrated.campaign.pendingReward).toBeNull();
   });
 
+  it('preserves historical progression fields if present in a legacy payload', () => {
+    const campaign = createCampaignState(108);
+    const historicalUnlocks = {
+      faction: [...campaign.historicalUnlocks.faction, 'hist_pl_tabor'],
+      neutral: campaign.historicalUnlocks.neutral,
+    };
+    const historicalSwaps = {
+      faction: ['hist_pl_lisowczycy'],
+      neutral: ['hist_nt_dzik'],
+    };
+    const pendingReward = {
+      provinceId: 'krak',
+      cardIds: ['hist_pl_kordecki'],
+    };
+
+    const migrated = parseCampaignSave(
+      JSON.stringify({
+        version: 2,
+        savedAt: 1_700_000_000_003,
+        campaign: {
+          ...campaign,
+          historicalUnlocks,
+          historicalSwaps,
+          pendingReward,
+        },
+      }),
+    );
+
+    expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
+    expect(migrated.campaign.historicalSwaps).toEqual(historicalSwaps);
+    expect(migrated.campaign.pendingReward).toEqual(pendingReward);
+  });
+
   it('surfaces storage write errors instead of hiding them', () => {
     const storage = {
       getItem: () => null,
