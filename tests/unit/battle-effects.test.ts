@@ -3160,4 +3160,158 @@ describe('registered weather card effects', () => {
       amount: 2,
     });
   });
+
+  it('lets Markietanka choose powder and raises Ranged morale', () => {
+    const markietanka = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_markietanka',
+    );
+    if (!markietanka) throw new Error('Expected Markietanka definition');
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'markietanka',
+            definitionId: markietanka.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'markietanka',
+      row: 'ranged',
+      marketChoice: 'powder',
+    });
+
+    expect(result.state.sides.player.powder).toBe(2);
+    expect(result.state.sides.player.morale.ranged).toBe(1);
+    expect(result.events).toContainEqual({
+      type: 'powder-changed',
+      actor: 'player',
+      delta: 1,
+      powder: 2,
+    });
+  });
+
+  it('caps Markietanka powder at three while still increasing Ranged morale', () => {
+    const markietanka = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_markietanka',
+    );
+    if (!markietanka) throw new Error('Expected Markietanka definition');
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'markietanka',
+            definitionId: markietanka.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: { ...created.sides.player, powder: 3 },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'markietanka',
+      row: 'ranged',
+      marketChoice: 'powder',
+    });
+
+    expect(result.state.sides.player.powder).toBe(3);
+    expect(result.state.sides.player.morale.ranged).toBe(1);
+    expect(result.events.some((event) => event.type === 'powder-changed')).toBe(
+      false,
+    );
+  });
+
+  it('reveals seeded intelligence when Markietanka chooses scouting', () => {
+    const markietanka = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_markietanka',
+    );
+    const enemy = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.special && !card.traitor,
+    );
+    if (!markietanka || !enemy) {
+      throw new Error('Expected Markietanka and enemy card definitions');
+    }
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'markietanka',
+            definitionId: markietanka.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [
+          { uid: 'enemy-1', definitionId: enemy.id, damage: 0, bonus: 0 },
+          { uid: 'enemy-2', definitionId: enemy.id, damage: 0, bonus: 0 },
+        ],
+      },
+    });
+    const reserve = {
+      card: { uid: 'reserve', definitionId: enemy.id, damage: 0, bonus: 0 },
+      row: 'close' as const,
+    };
+    const stateWithReserve = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        ai: { ...initial.sides.ai, reserve },
+      },
+    };
+    const expected = shuffleWithSeed(
+      stateWithReserve.sides.ai.hand,
+      stateWithReserve.rngState,
+    );
+
+    const result = applyBattleAction(stateWithReserve, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'markietanka',
+      row: 'ranged',
+      marketChoice: 'scout',
+    });
+
+    expect(result.state.rngState).toBe(expected.nextState);
+    expect(result.events).toContainEqual({
+      type: 'scout-revealed',
+      actor: 'player',
+      target: 'ai',
+      handCardUids: expected.items.slice(0, 1).map((card) => card.uid),
+      reserve: { cardUid: 'reserve', row: 'close' },
+    });
+  });
 });

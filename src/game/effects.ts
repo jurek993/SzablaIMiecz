@@ -20,6 +20,7 @@ interface CardEffectContext {
   targetCardUids?: string[];
   targetPosition?: number;
   discardCardUid?: string;
+  marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange';
   dealDamage: (
     state: BattleState,
@@ -545,6 +546,59 @@ const cossackReserveEffect: CardEffectHandler = ({
     },
     events: [{ type: 'reserve-set', actor, row }],
   };
+};
+
+const markietankaEffect: CardEffectHandler = ({
+  state,
+  actor,
+  marketChoice,
+  adjustMorale,
+}) => {
+  if (!marketChoice) {
+    throw new RangeError('Markietanka requires a support choice');
+  }
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const moraleResult = adjustMorale(state, actor, 'ranged', 1);
+  let nextState = moraleResult.state;
+  const events = [...moraleResult.events];
+
+  if (marketChoice === 'powder') {
+    const side = nextState.sides[actor];
+    const powder = Math.min(3, side.powder + 1);
+    if (powder > side.powder) {
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [actor]: { ...side, powder },
+        },
+      };
+      events.push({
+        type: 'powder-changed',
+        actor,
+        delta: powder - side.powder,
+        powder,
+      });
+    }
+  } else {
+    const enemy = nextState.sides[opponent];
+    const shuffled = shuffleWithSeed(enemy.hand, nextState.rngState);
+    nextState = {
+      ...nextState,
+      rngState: shuffled.nextState,
+    };
+    events.push({
+      type: 'scout-revealed',
+      actor,
+      target: opponent,
+      handCardUids: shuffled.items.slice(0, 1).map((instance) => instance.uid),
+      reserve: enemy.reserve
+        ? { cardUid: enemy.reserve.card.uid, row: enemy.reserve.row }
+        : null,
+    });
+  }
+
+  return { state: nextState, events };
 };
 
 const cardDefinitions = new Map(
@@ -1949,6 +2003,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_herreruelos', herreruelosEffect],
   ['hist_conde', condeEffect],
   ['hist_kozacy_zap', cossackReserveEffect],
+  ['hist_markietanka', markietankaEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

@@ -132,6 +132,7 @@ export type BattleAction = {
   targetCardUids?: string[];
   targetPosition?: number;
   discardCardUid?: string;
+  marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange';
 } | {
   type: 'END_ROUND';
@@ -270,6 +271,13 @@ export type BattleEvent =
       actor: PlayerId;
       target: PlayerId;
       cardUid: string;
+    }
+  | {
+      type: 'scout-revealed';
+      actor: PlayerId;
+      target: PlayerId;
+      handCardUids: string[];
+      reserve: { cardUid: string; row: 'close' | 'ranged' } | null;
     }
   | {
       type: 'spy-placed';
@@ -1110,6 +1118,7 @@ export function applyBattleAction(
         targetCardUids: action.targetCardUids,
         targetPosition: action.targetPosition,
         discardCardUid: action.discardCardUid,
+        marketChoice: action.marketChoice,
         portChoice: action.portChoice,
         dealDamage: (
           currentState,
@@ -1319,6 +1328,7 @@ export function applyBattleAction(
       targetCardUids: action.targetCardUids,
       targetPosition: action.targetPosition,
       discardCardUid: action.discardCardUid,
+      marketChoice: action.marketChoice,
       portChoice: action.portChoice,
       dealDamage: (
         currentState,
