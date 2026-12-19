@@ -87,6 +87,9 @@ test('resolves a campaign storm through the battle engine', async ({ page }) => 
   await page.locator('[data-province-id="buda"]').click();
   await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
   await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
+  await expect(page.locator('#gameScreen .season-chip-hud')).toHaveText(
+    '🌸 Wiosna',
+  );
 });
 
 test('exposes and resolves available orders through the engine', async ({

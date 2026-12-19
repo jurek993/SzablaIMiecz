@@ -325,6 +325,7 @@ function startCampaignBattle(
         playerDeckSize: battle.attackerDeckSize,
         aiDeckSize: battle.defenderDeckSize,
         terrainId: battle.terrainId,
+        season: campaignState.season,
       }
     : {
         playerFactionId: battle.defenderFactionId,
@@ -334,6 +335,7 @@ function startCampaignBattle(
         playerDeckSize: battle.defenderDeckSize,
         aiDeckSize: battle.attackerDeckSize,
         terrainId: battle.terrainId,
+        season: campaignState.season,
       };
   startBattle(
     options,

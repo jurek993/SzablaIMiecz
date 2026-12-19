@@ -48,4 +48,33 @@ describe('standard battle setup', () => {
     expect(state.sides.ai.hand).toHaveLength(6);
     expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(10);
   });
+
+  it.each([
+    ['spring', 'sp_fog'],
+    ['summer', 'sp_scorch'],
+    ['autumn', 'sp_rain'],
+    ['winter', 'sp_frost'],
+  ] as const)(
+    'keeps the %s card in small campaign decks',
+    (season, seasonCardId) => {
+      for (let seed = 912; seed < 921; seed += 1) {
+        const state = createStandardBattleState(seed, {
+          playerFactionId: 'france',
+          aiFactionId: 'barbarian',
+          terrainId: 'plain',
+          playerDeckSize: 10,
+          aiDeckSize: 10,
+          season,
+        });
+
+        for (const side of Object.values(state.sides)) {
+          expect(
+            [...side.hand, ...side.deck].some(
+              (card) => card.definitionId === seasonCardId,
+            ),
+          ).toBe(true);
+        }
+      }
+    },
+  );
 });

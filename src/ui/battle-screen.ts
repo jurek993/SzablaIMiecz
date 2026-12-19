@@ -838,7 +838,16 @@ export function renderBattleScreen(
       cardMarkup(state, 'player', null, instance, selectedCardUid),
     )
     .join('');
+  const season = state.season
+    ? {
+        spring: '🌸 Wiosna',
+        summer: '☀️ Lato',
+        autumn: '🍂 Jesień',
+        winter: '❄️ Zima',
+      }[state.season]
+    : '';
   const weather = [
+    season ? `<span class="season-chip-hud">${season}</span>` : '',
     state.weather.frost ? '<span class="w-pill">❄️</span>' : '',
     state.weather.fog ? '<span class="w-pill">🌫️</span>' : '',
     state.weather.rain ? '<span class="w-pill">🌧️</span>' : '',

@@ -3,6 +3,7 @@ import { CARD_DEFINITIONS } from '../content/cards';
 import type {
   BattleActionResult,
   BattleRow,
+  BattleSeason,
   BattleState,
   CardInstance,
   PlayerId,
@@ -947,17 +948,64 @@ function destroyUnit(
 
 function weatherEffect(
   updateWeather: (current: BattleState['weather']) => BattleState['weather'],
+  seasonalBoost?: { season: BattleSeason; row: BattleRow },
 ): CardEffectHandler {
   return (context) => {
-    const { state, actor } = context;
+    const { state, actor, dealDamage } = context;
     const weather = updateWeather(state.weather);
-    return consumeCard(
-      context,
-      { ...state, weather },
-      [
-        { type: 'weather-changed', actor, weather },
-      ],
-    );
+    const events: BattleActionResult['events'] = [
+      { type: 'weather-changed', actor, weather },
+    ];
+    let updatedState: BattleState = { ...state, weather };
+    const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+    if (seasonalBoost && state.season === seasonalBoost.season) {
+      const opponentSide = updatedState.sides[opponent];
+      if (opponentSide.horn[seasonalBoost.row]) {
+        updatedState = {
+          ...updatedState,
+          sides: {
+            ...updatedState.sides,
+            [opponent]: {
+              ...opponentSide,
+              horn: {
+                ...opponentSide.horn,
+                [seasonalBoost.row]: false,
+              },
+            },
+          },
+        };
+        events.push({
+          type: 'horn-broken',
+          actor,
+          target: opponent,
+          row: seasonalBoost.row,
+        });
+      }
+
+      const targets = updatedState.sides[opponent].board[seasonalBoost.row]
+        .filter((instance) => !getCardDefinition(instance).hero)
+        .map((instance) => instance.uid);
+      for (const cardUid of targets) {
+        if (
+          !updatedState.sides[opponent].board[seasonalBoost.row].some(
+            (instance) => instance.uid === cardUid,
+          )
+        ) {
+          continue;
+        }
+        const result = dealDamage(
+          updatedState,
+          opponent,
+          seasonalBoost.row,
+          cardUid,
+          2,
+        );
+        updatedState = result.state;
+        events.push(...result.events);
+      }
+    }
+
+    return consumeCard(context, updatedState, events);
   };
 }
 
@@ -1418,6 +1466,58 @@ const scorchEffect: CardEffectHandler = (context) => {
     );
     state = destroyed.state;
     events.push(...destroyed.events);
+  }
+
+  if (state.season === 'summer' && victims.length > 0) {
+    const opponent: PlayerId = context.actor === 'player' ? 'ai' : 'player';
+    const remaining = (['player', 'ai'] as const).flatMap((playerId) =>
+      (['close', 'ranged', 'siege'] as const).flatMap((row) =>
+        state.sides[playerId].board[row]
+          .filter((instance) => !getCardDefinition(instance).hero)
+          .map((card) => ({
+            playerId,
+            row,
+            card,
+            strength: scoreBattleCard(state, playerId, row, card),
+          })),
+      ),
+    );
+
+    if (victims.length === 1 && remaining.length > 0) {
+      remaining.sort(
+        (left, right) =>
+          right.strength - left.strength ||
+          Number(right.playerId === opponent) -
+            Number(left.playerId === opponent),
+      );
+      const secondVictim = remaining[0];
+      if (secondVictim) {
+        const destroyed = destroyUnit(
+          context,
+          state,
+          secondVictim.playerId,
+          secondVictim.row,
+          secondVictim.card.uid,
+        );
+        state = destroyed.state;
+        events.push(...destroyed.events);
+      }
+    } else if (victims.length > 1) {
+      const secondVictim = remaining
+        .filter((target) => target.playerId === opponent)
+        .sort((left, right) => right.strength - left.strength)[0];
+      if (secondVictim) {
+        const damaged = context.dealDamage(
+          state,
+          opponent,
+          secondVictim.row,
+          secondVictim.card.uid,
+          2,
+        );
+        state = damaged.state;
+        events.push(...damaged.events);
+      }
+    }
   }
 
   return { state, events: [...consumed.events, ...events] };
@@ -2138,10 +2238,25 @@ const traitorEffect: CardEffectHandler = (context) => {
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
-    weatherEffect((current) => ({ ...current, frost: true })),
+    weatherEffect((current) => ({ ...current, frost: true }), {
+      season: 'winter',
+      row: 'close',
+    }),
   ],
-  ['weather_fog', weatherEffect((current) => ({ ...current, fog: true }))],
-  ['weather_rain', weatherEffect((current) => ({ ...current, rain: true }))],
+  [
+    'weather_fog',
+    weatherEffect((current) => ({ ...current, fog: true }), {
+      season: 'spring',
+      row: 'ranged',
+    }),
+  ],
+  [
+    'weather_rain',
+    weatherEffect((current) => ({ ...current, rain: true }), {
+      season: 'autumn',
+      row: 'siege',
+    }),
+  ],
   [
     'weather_clear',
     weatherEffect(() => ({ frost: false, fog: false, rain: false })),

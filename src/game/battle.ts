@@ -11,6 +11,7 @@ import {
 
 export type PlayerId = 'player' | 'ai';
 export type BattleRow = 'close' | 'ranged' | 'siege';
+export type BattleSeason = 'spring' | 'summer' | 'autumn' | 'winter';
 export type BattleOrder = 'natarcie' | 'salwa' | 'manewr';
 export type BattlePhase =
   | 'PLAYER_TURN'
@@ -67,6 +68,7 @@ export interface BattleState {
   activePlayer: PlayerId | null;
   nextStarter: PlayerId;
   terrainId: string;
+  season: BattleSeason | null;
   roundResult: BattleRoundResult | null;
   weather: {
     frost: boolean;
@@ -86,6 +88,7 @@ export interface BattleSideSetup {
 export interface CreateBattleStateInput {
   seed: number;
   terrainId: string;
+  season?: BattleSeason | null;
   starter?: PlayerId;
   player: BattleSideSetup;
   ai: BattleSideSetup;
@@ -516,6 +519,7 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
     activePlayer: starter,
     nextStarter: starter,
     terrainId: input.terrainId,
+    season: input.season ?? null,
     roundResult: null,
     weather: { frost: false, fog: false, rain: false },
     sides: { player, ai },

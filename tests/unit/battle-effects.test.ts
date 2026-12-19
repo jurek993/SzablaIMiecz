@@ -119,6 +119,164 @@ describe('registered weather card effects', () => {
     ]);
   });
 
+  it.each([
+    ['winter', 'weather_frost', 'close'],
+    ['spring', 'weather_fog', 'ranged'],
+    ['autumn', 'weather_rain', 'siege'],
+  ] as const)(
+    'enhances %s weather against non-hero units in the affected row',
+    (season, ability, row) => {
+      const weather = CARD_DEFINITIONS.find((card) => card.ability === ability);
+      const unit = CARD_DEFINITIONS.find(
+        (card) => card.row === row && !card.hero && !card.special && !card.traitor,
+      );
+      if (!weather || !unit) {
+        throw new Error(`Expected ${ability} and a ${row} unit`);
+      }
+
+      const created = createBattleState({
+        seed: 912,
+        terrainId: 'plain',
+        player: {
+          factionId: 'poland',
+          leaderId: 'pl_l1',
+          hand: [
+            { uid: 'season-weather', definitionId: weather.id, damage: 0, bonus: 0 },
+          ],
+        },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const initial = {
+        ...created,
+        season,
+        sides: {
+          ...created.sides,
+          ai: {
+            ...created.sides.ai,
+            horn: { ...created.sides.ai.horn, [row]: true },
+            board: {
+              ...created.sides.ai.board,
+              [row]: [{ uid: 'weather-target', definitionId: unit.id, damage: 0, bonus: 0 }],
+            },
+          },
+        },
+      };
+
+      const result = applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'season-weather',
+        row: 'close',
+      });
+
+      expect(result.state.sides.ai.board[row][0]?.damage).toBe(2);
+      expect(result.state.sides.ai.horn[row]).toBe(false);
+    },
+  );
+
+  it('lets summer Scorch destroy the next strongest unit after its first target', () => {
+    const scorch = CARD_DEFINITIONS.find((card) => card.ability === 'scorch');
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!scorch || !unit) throw new Error('Expected Scorch and a Close unit');
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'summer-scorch', definitionId: scorch.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      season: 'summer' as const,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'strongest', definitionId: unit.id, damage: 0, bonus: 5 },
+              { uid: 'second', definitionId: unit.id, damage: 0, bonus: 3 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'summer-scorch',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toEqual([]);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
+      'second',
+    );
+  });
+
+  it('lets summer Scorch scorch an enemy after a tied first wave', () => {
+    const scorch = CARD_DEFINITIONS.find((card) => card.ability === 'scorch');
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.hero && !card.special && !card.traitor,
+    );
+    if (!scorch || !unit) throw new Error('Expected Scorch and a Close unit');
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'summer-scorch', definitionId: scorch.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      season: 'summer' as const,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [
+              { uid: 'strongest-a', definitionId: unit.id, damage: 0, bonus: 5 },
+              { uid: 'strongest-b', definitionId: unit.id, damage: 0, bonus: 5 },
+            ],
+          },
+        },
+        ai: {
+          ...created.sides.ai,
+          board: {
+            ...created.sides.ai.board,
+            close: [
+              { uid: 'enemy-unit', definitionId: unit.id, damage: 0, bonus: 3 },
+            ],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'summer-scorch',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toEqual([]);
+    expect(result.state.sides.ai.board.close[0]?.damage).toBe(2);
+  });
+
   it('activates the command horn for non-hero units in the chosen row', () => {
     const horn = CARD_DEFINITIONS.find((card) => card.ability === 'horn');
     const unit = CARD_DEFINITIONS.find(

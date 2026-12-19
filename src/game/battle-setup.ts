@@ -1,7 +1,12 @@
 import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import { FACTION_DEFINITIONS, type FactionDefinition } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
-import { createBattleState, type BattleSideSetup, type BattleState } from './battle';
+import {
+  createBattleState,
+  type BattleSeason,
+  type BattleSideSetup,
+  type BattleState,
+} from './battle';
 import { nextRandom, shuffleWithSeed } from './rng';
 
 const DECK_SIZE = 20;
@@ -23,6 +28,7 @@ export interface StandardBattleOptions {
   playerLeaderId?: string;
   aiLeaderId?: string;
   terrainId?: string;
+  season?: BattleSeason;
   playerDeckSize?: number;
   aiDeckSize?: number;
 }
@@ -78,6 +84,8 @@ function selectSeeded<T>(
 function buildDeck(
   factionId: string,
   seed: number,
+  targetSize: number,
+  season: BattleSeason | undefined,
 ): { cards: CardDefinition[]; nextState: number } {
   const baseCards = CARD_DEFINITIONS.filter(
     (card) => card.source === 'faction' && card.faction === factionId,
@@ -89,10 +97,26 @@ function buildDeck(
   const cards = baseCards.flatMap((card) =>
     card.ability === 'bond' ? [card, card] : [card],
   );
+  const seasonCardId = season
+    ? {
+        spring: 'sp_fog',
+        summer: 'sp_scorch',
+        autumn: 'sp_rain',
+        winter: 'sp_frost',
+      }[season]
+    : null;
   const specialIds = [...SPECIAL_CARD_IDS];
   if (factionId === 'france') {
-    specialIds.splice(specialIds.indexOf('sp_rain'), 1);
+    const dropCandidate = ['sp_rain', 'sp_frost', 'sp_fog'].find(
+      (id) => id !== seasonCardId,
+    );
+    if (dropCandidate) specialIds.splice(specialIds.indexOf(dropCandidate), 1);
     specialIds.push('sp_decoy');
+  } else if (factionId === 'barbarian') {
+    const dropCandidate = ['sp_decoy', 'sp_rain', 'sp_frost'].find(
+      (id) => id !== seasonCardId,
+    );
+    if (dropCandidate) specialIds.splice(specialIds.indexOf(dropCandidate), 1);
   }
 
   const specialCards = specialIds.map((id) => {
@@ -106,7 +130,10 @@ function buildDeck(
   let state = shuffleWithSeed([...cards, ...specialCards], seed);
   const pool = state.items;
   const protectedCard = (card: CardDefinition) =>
-    card.hero || card.factionSpecial || card.traitor;
+    card.hero ||
+    card.factionSpecial ||
+    card.traitor ||
+    (seasonCardId !== null && card.id === seasonCardId);
   const trimPredicates: Array<(card: CardDefinition) => boolean> = [
     (card) =>
       card.special === true &&
@@ -123,11 +150,16 @@ function buildDeck(
       card.special === true && !card.factionSpecial && !protectedCard(card),
     (card) =>
       card.special !== true && card.traitor !== true && !protectedCard(card),
-    (card) => !card.hero,
+    (card) =>
+      !card.hero && !(seasonCardId !== null && card.id === seasonCardId),
   ];
 
   for (const shouldTrim of trimPredicates) {
-    for (let index = pool.length - 1; index >= 0 && pool.length > DECK_SIZE; index--) {
+    for (
+      let index = pool.length - 1;
+      index >= 0 && pool.length > targetSize;
+      index--
+    ) {
       const card = pool[index];
       if (!card || !shouldTrim(card)) continue;
       const unitCount = pool.filter(
@@ -145,7 +177,7 @@ function buildDeck(
     }
   }
 
-  while (pool.length > DECK_SIZE) pool.pop();
+  while (pool.length > targetSize) pool.pop();
   state = shuffleWithSeed(pool, state.nextState);
   return { cards: state.items, nextState: state.nextState };
 }
@@ -156,8 +188,9 @@ function makeSide(
   seed: number,
   prefix: string,
   deckSize: number,
+  season: BattleSeason | undefined,
 ): { setup: BattleSideSetup; nextState: number } {
-  const shuffled = buildDeck(factionId, seed);
+  const shuffled = buildDeck(factionId, seed, deckSize, season);
   const instances = shuffled.cards.slice(0, deckSize).map((card, index) => ({
     uid: `${prefix}-${index + 1}`,
     definitionId: card.id,
@@ -241,6 +274,7 @@ export function createStandardBattleState(
     rngState,
     'player',
     playerDeckSize,
+    options.season,
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -249,6 +283,7 @@ export function createStandardBattleState(
     rngState,
     'ai',
     aiDeckSize,
+    options.season,
   );
   rngState = ai.nextState;
 
@@ -256,6 +291,7 @@ export function createStandardBattleState(
     ...createBattleState({
       seed,
       terrainId,
+      season: options.season,
       player: player.setup,
       ai: ai.setup,
     }),
