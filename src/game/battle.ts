@@ -1958,3 +1958,11 @@ export function applyBattleAction(
     events,
   };
 }
+
+export function getMatchWinner(state: BattleState): PlayerId | 'draw' {
+  const playerGems = state.sides.player.gems;
+  const aiGems = state.sides.ai.gems;
+  if (playerGems > 0 && aiGems <= 0) return 'player';
+  if (aiGems > 0 && playerGems <= 0) return 'ai';
+  return 'draw';
+}

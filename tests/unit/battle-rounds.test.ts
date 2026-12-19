@@ -4,6 +4,7 @@ import {
   applyBattleAction,
   BattleActionError,
   createBattleState,
+  getMatchWinner,
 } from '../../src/game/battle';
 import {
   scoreBattleCard,
@@ -199,6 +200,7 @@ describe('battle round lifecycle', () => {
     expect(result.state.phase).toBe('MATCH_END');
     expect(result.state.sides.ai.gems).toBe(0);
     expect(result.state.roundResult?.winner).toBe('player');
+    expect(getMatchWinner(result.state)).toBe('player');
   });
 
   it('gives a tied round to France and removes the loser gem', () => {

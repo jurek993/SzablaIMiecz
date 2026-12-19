@@ -44,6 +44,8 @@ export interface CampaignBattle {
   terrainId: CampaignProvince['terrain'];
   attackerLeaderId: string;
   defenderLeaderId: string;
+  attackerDeckSize: number;
+  defenderDeckSize: number;
 }
 
 export type CampaignMoveResult =
@@ -495,6 +497,8 @@ export function moveCampaignArmy(
       terrainId: targetProvince.terrain,
       attackerLeaderId,
       defenderLeaderId,
+      attackerDeckSize: army.deckSize,
+      defenderDeckSize: defenderArmy?.deckSize ?? 18,
     },
   };
 }

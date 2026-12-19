@@ -101,6 +101,8 @@ describe('campaign setup', () => {
       fromProvinceId: 'krak',
       targetProvinceId: 'wied',
       terrainId: 'fortress',
+      attackerDeckSize: 20,
+      defenderDeckSize: 20,
     });
 
     const conquered = resolveCampaignBattle(attack.state, attack.battle, 'attacker');

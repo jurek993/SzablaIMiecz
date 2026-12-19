@@ -5,7 +5,7 @@ import { createBattleState, type BattleSideSetup, type BattleState } from './bat
 import { nextRandom, shuffleWithSeed } from './rng';
 
 const DECK_SIZE = 20;
-const OPENING_HAND_SIZE = 10;
+const MIN_DECK_SIZE = 12;
 const TERRAIN_ORDER = ['plain', 'fortress', 'port', 'river', 'forest'] as const;
 const SPECIAL_CARD_IDS = [
   'sp_frost',
@@ -23,16 +23,41 @@ export interface StandardBattleOptions {
   playerLeaderId?: string;
   aiLeaderId?: string;
   terrainId?: string;
+  playerDeckSize?: number;
+  aiDeckSize?: number;
 }
 
-function factionFor(factionId: string): FactionDefinition {
+function factionFor(
+  factionId: string,
+  allowUnplayable = false,
+): FactionDefinition {
   const faction = FACTION_DEFINITIONS.find(
     (candidate) => candidate.id === factionId,
   );
-  if (!faction || faction.playable === false) {
+  if (!faction || (!allowUnplayable && faction.playable === false)) {
     throw new RangeError(`Unknown playable faction: ${factionId}`);
   }
   return faction;
+}
+
+function validateDeckSize(deckSize: number): void {
+  if (
+    !Number.isInteger(deckSize) ||
+    deckSize < MIN_DECK_SIZE ||
+    deckSize > DECK_SIZE
+  ) {
+    throw new RangeError(
+      `Battle deck size must be an integer from ${MIN_DECK_SIZE} to ${DECK_SIZE}`,
+    );
+  }
+}
+
+function openingHandSize(deckSize: number): number {
+  if (deckSize >= 20) return 10;
+  if (deckSize >= 18) return 9;
+  if (deckSize >= 16) return 8;
+  if (deckSize >= 14) return 7;
+  return 6;
 }
 
 function selectSeeded<T>(
@@ -130,16 +155,17 @@ function makeSide(
   leaderId: string,
   seed: number,
   prefix: string,
+  deckSize: number,
 ): { setup: BattleSideSetup; nextState: number } {
   const shuffled = buildDeck(factionId, seed);
-  const instances = shuffled.cards.map((card, index) => ({
+  const instances = shuffled.cards.slice(0, deckSize).map((card, index) => ({
     uid: `${prefix}-${index + 1}`,
     definitionId: card.id,
     damage: 0,
     bonus: 0,
   }));
   const hand = [];
-  for (let index = 0; index < OPENING_HAND_SIZE; index++) {
+  for (let index = 0; index < openingHandSize(deckSize); index++) {
     const card = instances.pop();
     if (!card) {
       throw new RangeError('Starting deck is too small for the opening hand');
@@ -157,6 +183,10 @@ export function createStandardBattleState(
   options: StandardBattleOptions = {},
 ): BattleState {
   const playerFaction = factionFor(options.playerFactionId ?? 'poland');
+  const playerDeckSize = options.playerDeckSize ?? DECK_SIZE;
+  const aiDeckSize = options.aiDeckSize ?? DECK_SIZE;
+  validateDeckSize(playerDeckSize);
+  validateDeckSize(aiDeckSize);
   let rngState = seed;
   const playerSetup = {
     factionId: playerFaction.id,
@@ -177,7 +207,7 @@ export function createStandardBattleState(
     aiFactionId = chosen.selection;
     rngState = chosen.nextState;
   }
-  const aiFaction = factionFor(aiFactionId);
+  const aiFaction = factionFor(aiFactionId, options.aiFactionId !== undefined);
   if (aiFaction.id === playerFaction.id) {
     throw new RangeError('Player and AI factions must be different');
   }
@@ -205,9 +235,21 @@ export function createStandardBattleState(
     rngState = chosen.nextState;
   }
 
-  const player = makeSide(playerSetup.factionId, playerSetup.leaderId, rngState, 'player');
+  const player = makeSide(
+    playerSetup.factionId,
+    playerSetup.leaderId,
+    rngState,
+    'player',
+    playerDeckSize,
+  );
   rngState = player.nextState;
-  const ai = makeSide(aiFaction.id, aiLeaderId, rngState, 'ai');
+  const ai = makeSide(
+    aiFaction.id,
+    aiLeaderId,
+    rngState,
+    'ai',
+    aiDeckSize,
+  );
   rngState = ai.nextState;
 
   return {

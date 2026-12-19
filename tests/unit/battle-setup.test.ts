@@ -33,4 +33,19 @@ describe('standard battle setup', () => {
     expect(first.round).toBe(1);
     expect(first.phase).toBe('PLAYER_TURN');
   });
+
+  it('creates campaign battle decks at each army size', () => {
+    const state = createStandardBattleState(702, {
+      playerFactionId: 'poland',
+      aiFactionId: 'barbarian',
+      terrainId: 'fortress',
+      playerDeckSize: 14,
+      aiDeckSize: 12,
+    });
+
+    expect(state.sides.player.hand).toHaveLength(7);
+    expect(state.sides.player.hand.length + state.sides.player.deck.length).toBe(14);
+    expect(state.sides.ai.hand).toHaveLength(6);
+    expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(12);
+  });
 });
