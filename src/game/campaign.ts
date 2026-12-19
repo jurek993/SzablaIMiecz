@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import {
   CampaignFactionIdSchema,
+  CAMPAIGN_EDGES,
   CAMPAIGN_PROVINCES,
   type CampaignProvince,
 } from '../content/campaign';
-import { shuffleWithSeed } from './rng';
+import { nextRandom, shuffleWithSeed } from './rng';
 
 export type CampaignFactionId = z.infer<typeof CampaignFactionIdSchema>;
 export type CampaignPlayableFactionId = Exclude<
@@ -33,6 +34,21 @@ export interface CreateCampaignOptions {
   startingSeason?: CampaignSeason;
   leaderIndex?: number;
 }
+
+export interface CampaignBattle {
+  attackerFactionId: CampaignFactionId;
+  defenderFactionId: CampaignFactionId;
+  attackerArmyId: string;
+  fromProvinceId: string;
+  targetProvinceId: string;
+  terrainId: CampaignProvince['terrain'];
+  attackerLeaderId: string;
+  defenderLeaderId: string;
+}
+
+export type CampaignMoveResult =
+  | { type: 'moved'; state: CampaignState }
+  | { type: 'battle'; state: CampaignState; battle: CampaignBattle };
 
 const CampaignArmySchema = z
   .object({
@@ -181,6 +197,15 @@ const difficulties: CampaignDifficulty[] = [
   'legend',
 ];
 const barbarianArmyStarts = ['wied', 'lond', 'kijo'];
+const adjacency = new Map<string, Set<string>>();
+for (const [left, right] of CAMPAIGN_EDGES) {
+  const leftNeighbors = adjacency.get(left) ?? new Set<string>();
+  const rightNeighbors = adjacency.get(right) ?? new Set<string>();
+  leftNeighbors.add(right);
+  rightNeighbors.add(left);
+  adjacency.set(left, leftNeighbors);
+  adjacency.set(right, rightNeighbors);
+}
 
 function assertSeed(seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffff_ffff) {
@@ -349,4 +374,260 @@ export function createCampaignState(
 
 export function campaignProvince(state: CampaignState, provinceId: string) {
   return findProvince(CAMPAIGN_PROVINCES, provinceId);
+}
+
+export function selectCampaignArmy(
+  state: CampaignState,
+  armyId: string,
+): CampaignState {
+  if (state.isOver) throw new RangeError('Campaign is already over');
+  if (!state.armies[state.playerFactionId].some((army) => army.id === armyId)) {
+    throw new RangeError(`Unknown player campaign army: ${armyId}`);
+  }
+  return { ...state, selectedArmyId: armyId };
+}
+
+export function getAvailableCampaignMoves(
+  state: CampaignState,
+): string[] {
+  if (!state.selectedArmyId) return [];
+  const army = state.armies[state.playerFactionId].find(
+    (candidate) => candidate.id === state.selectedArmyId,
+  );
+  if (!army || army.movedThisTurn || state.isOver) return [];
+  const neighbors = adjacency.get(army.provinceId);
+  if (!neighbors) return [];
+  return CAMPAIGN_PROVINCES.filter(({ id }) => neighbors.has(id)).map(
+    ({ id }) => id,
+  );
+}
+
+function moveArmy(army: CampaignArmy): CampaignArmy {
+  const moveStreak = army.moveStreak + 1;
+  return {
+    ...army,
+    movedThisTurn: true,
+    moveStreak,
+    deckSize:
+      moveStreak > 3 ? Math.max(12, army.deckSize - 1) : army.deckSize,
+  };
+}
+
+function updateArmy(
+  state: CampaignState,
+  factionId: CampaignFactionId,
+  army: CampaignArmy,
+): CampaignState {
+  return {
+    ...state,
+    armies: {
+      ...state.armies,
+      [factionId]: state.armies[factionId].map((candidate) =>
+        candidate.id === army.id ? army : candidate,
+      ),
+    },
+  };
+}
+
+export function moveCampaignArmy(
+  state: CampaignState,
+  armyId: string,
+  targetProvinceId: string,
+): CampaignMoveResult {
+  if (state.isOver) throw new RangeError('Campaign is already over');
+  const factionId = state.playerFactionId;
+  const army = state.armies[factionId].find(
+    (candidate) => candidate.id === armyId,
+  );
+  if (!army) throw new RangeError(`Unknown player campaign army: ${armyId}`);
+  if (army.movedThisTurn) {
+    throw new RangeError(`Campaign army has already moved this year: ${armyId}`);
+  }
+  const targetProvince = findProvince(CAMPAIGN_PROVINCES, targetProvinceId);
+  if (!adjacency.get(army.provinceId)?.has(targetProvinceId)) {
+    throw new RangeError(
+      `Campaign provinces are not connected: ${army.provinceId}/${targetProvinceId}`,
+    );
+  }
+
+  const movedArmy = moveArmy(army);
+  const nextState = updateArmy(
+    state,
+    factionId,
+    state.ownership[targetProvinceId] === factionId
+      ? { ...movedArmy, provinceId: targetProvinceId }
+      : movedArmy,
+  );
+
+  if (state.ownership[targetProvinceId] === factionId) {
+    return { type: 'moved', state: nextState };
+  }
+
+  const defenderFactionId = state.ownership[targetProvinceId];
+  if (!defenderFactionId) {
+    throw new RangeError(`Province has no campaign owner: ${targetProvinceId}`);
+  }
+  const attacker = FACTION_DEFINITIONS.find(
+    (candidate) => candidate.id === factionId,
+  );
+  const defender = FACTION_DEFINITIONS.find(
+    (candidate) => candidate.id === defenderFactionId,
+  );
+  const defenderArmy = state.armies[defenderFactionId].find(
+    (candidate) => candidate.provinceId === targetProvinceId,
+  );
+  const attackerLeaderId = attacker?.leaders[army.leaderIndex]?.id;
+  const defenderLeaderId =
+    defender?.leaders[defenderArmy?.leaderIndex ?? 0]?.id;
+  if (!attackerLeaderId || !defenderLeaderId) {
+    throw new RangeError('Could not resolve campaign battle commanders');
+  }
+
+  return {
+    type: 'battle',
+    state: nextState,
+    battle: {
+      attackerFactionId: factionId,
+      defenderFactionId,
+      attackerArmyId: army.id,
+      fromProvinceId: army.provinceId,
+      targetProvinceId,
+      terrainId: targetProvince.terrain,
+      attackerLeaderId,
+      defenderLeaderId,
+    },
+  };
+}
+
+export function resolveCampaignBattle(
+  state: CampaignState,
+  battle: CampaignBattle,
+  winner: 'attacker' | 'defender' | 'draw',
+): CampaignState {
+  if (winner !== 'attacker') return state;
+
+  const attackerArmy = state.armies[battle.attackerFactionId].find(
+    (army) => army.id === battle.attackerArmyId,
+  );
+  if (!attackerArmy || attackerArmy.provinceId !== battle.fromProvinceId) {
+    throw new RangeError('Campaign battle attacker no longer exists at origin');
+  }
+  if (state.ownership[battle.targetProvinceId] !== battle.defenderFactionId) {
+    throw new RangeError('Campaign battle target ownership has changed');
+  }
+
+  const ownership = {
+    ...state.ownership,
+    [battle.targetProvinceId]: battle.attackerFactionId,
+  };
+  const conquests = {
+    ...state.conquests,
+    [battle.attackerFactionId]:
+      (state.conquests[battle.attackerFactionId] ?? 0) + 1,
+  };
+  let rngState = state.rngState;
+  const armies = {
+    ...state.armies,
+    [battle.attackerFactionId]: state.armies[battle.attackerFactionId].map(
+      (army) =>
+        army.id === battle.attackerArmyId
+          ? { ...army, provinceId: battle.targetProvinceId }
+          : army,
+    ),
+    [battle.defenderFactionId]: [...state.armies[battle.defenderFactionId]],
+  };
+  const defenderOwned = CAMPAIGN_PROVINCES.filter(
+    (province) => ownership[province.id] === battle.defenderFactionId,
+  );
+  armies[battle.defenderFactionId] = armies[battle.defenderFactionId].flatMap(
+    (army) => {
+      if (army.provinceId !== battle.targetProvinceId) return [army];
+      if (defenderOwned.length === 0) return [];
+      const random = nextRandom(rngState);
+      rngState = random.nextState;
+      const destination =
+        defenderOwned[Math.floor(random.value * defenderOwned.length)];
+      if (!destination) {
+        throw new RangeError('Could not relocate defeated campaign army');
+      }
+      return [{ ...army, provinceId: destination.id }];
+    },
+  );
+
+  const attackerFaction = FACTION_DEFINITIONS.find(
+    (faction) => faction.id === battle.attackerFactionId,
+  );
+  const maxArmies = battle.attackerFactionId === 'barbarian' ? 5 : 2;
+  const conquestCount = conquests[battle.attackerFactionId] ?? 0;
+  const requiresNewArmy =
+    conquestCount >= 2 &&
+    armies[battle.attackerFactionId].length < maxArmies &&
+    (battle.attackerFactionId !== 'barbarian' || conquestCount % 2 === 0);
+  if (requiresNewArmy && attackerFaction) {
+    const usedLeaderIndices = armies[battle.attackerFactionId].map(
+      (army) => army.leaderIndex,
+    );
+    const leaderIndex = attackerFaction.leaders.findIndex(
+      (_, index) => !usedLeaderIndices.includes(index),
+    );
+    if (leaderIndex >= 0) {
+      const armyIndex = armies[battle.attackerFactionId].length;
+      armies[battle.attackerFactionId] = [
+        ...armies[battle.attackerFactionId],
+        {
+          ...createArmy(
+            battle.attackerFactionId,
+            battle.targetProvinceId,
+            leaderIndex,
+            armyIndex,
+          ),
+          fresh: true,
+          movedThisTurn: true,
+        },
+      ];
+    }
+  }
+
+  const ownsAllProvinces = CAMPAIGN_PROVINCES.every(
+    (province) => ownership[province.id] === battle.attackerFactionId,
+  );
+  const playerHasProvinces = CAMPAIGN_PROVINCES.some(
+    (province) => ownership[province.id] === state.playerFactionId,
+  );
+  return {
+    ...state,
+    rngState,
+    ownership,
+    conquests,
+    armies,
+    isOver:
+      state.isOver ||
+      ownsAllProvinces ||
+      (!playerHasProvinces && state.playerFactionId !== battle.attackerFactionId),
+  };
+}
+
+export function advanceCampaignTurn(state: CampaignState): CampaignState {
+  if (state.isOver) throw new RangeError('Campaign is already over');
+  if (state.armies[state.playerFactionId].some((army) => !army.movedThisTurn)) {
+    throw new RangeError('All player armies must move before ending the year');
+  }
+  const turn = state.turn + 1;
+  const seasonIndex =
+    (seasons.indexOf(state.startingSeason) + turn - 1) % seasons.length;
+  const season = seasons[seasonIndex];
+  if (!season) throw new RangeError('Could not determine campaign season');
+  return {
+    ...state,
+    turn,
+    year: 1649 + turn,
+    season,
+    selectedArmyId: null,
+    armies: Object.fromEntries(
+      Object.entries(state.armies).map(([factionId, armies]) => [
+        factionId,
+        armies.map((army) => ({ ...army, movedThisTurn: false })),
+      ]),
+    ) as Record<CampaignFactionId, CampaignArmy[]>,
+  };
 }

@@ -3,7 +3,14 @@ import {
   CAMPAIGN_EDGES,
   CAMPAIGN_PROVINCES,
 } from '../../src/content/campaign';
-import { createCampaignState } from '../../src/game/campaign';
+import {
+  advanceCampaignTurn,
+  createCampaignState,
+  getAvailableCampaignMoves,
+  moveCampaignArmy,
+  resolveCampaignBattle,
+  selectCampaignArmy,
+} from '../../src/game/campaign';
 
 describe('campaign setup', () => {
   it('preserves the 35 legacy provinces and their historical ownership', () => {
@@ -71,5 +78,71 @@ describe('campaign setup', () => {
       ).toHaveLength(5);
     }
     expect(first.armies.barbarian).toHaveLength(3);
+  });
+
+  it('moves armies along legacy routes and resolves a province conquest', () => {
+    const campaign = createCampaignState(914);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+
+    const march = moveCampaignArmy(campaign, army.id, 'krak');
+    expect(march.type).toBe('moved');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    expect(march.state.armies.poland[0]?.provinceId).toBe('krak');
+    expect(march.state.armies.poland[0]?.movedThisTurn).toBe(true);
+
+    const nextTurn = advanceCampaignTurn(march.state);
+    const attack = moveCampaignArmy(nextTurn, army.id, 'wied');
+    expect(attack.type).toBe('battle');
+    if (attack.type !== 'battle') throw new Error('Expected a hostile battle');
+    expect(attack.battle).toMatchObject({
+      attackerFactionId: 'poland',
+      defenderFactionId: 'barbarian',
+      fromProvinceId: 'krak',
+      targetProvinceId: 'wied',
+      terrainId: 'fortress',
+    });
+
+    const conquered = resolveCampaignBattle(attack.state, attack.battle, 'attacker');
+
+    expect(conquered.ownership.wied).toBe('poland');
+    expect(conquered.armies.poland[0]?.provinceId).toBe('wied');
+    expect(conquered.conquests.poland).toBe(1);
+  });
+
+  it('exposes legal routes from the selected army and advances the season', () => {
+    const campaign = createCampaignState(915);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+
+    const selected = selectCampaignArmy(campaign, army.id);
+
+    expect(selected.selectedArmyId).toBe(army.id);
+    expect(getAvailableCampaignMoves(selected)).toContain('krak');
+    expect(getAvailableCampaignMoves(selected)).not.toContain('stam');
+
+    const moved = moveCampaignArmy(selected, army.id, 'krak');
+    if (moved.type !== 'moved') throw new Error('Expected a friendly march');
+    const nextYear = advanceCampaignTurn(moved.state);
+
+    expect(nextYear.year).toBe(1651);
+    expect(nextYear.season).toBe('summer');
+    expect(nextYear.armies.poland[0]?.movedThisTurn).toBe(false);
+  });
+
+  it('rejects disconnected routes and a second move in the same year', () => {
+    const campaign = createCampaignState(916);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+
+    expect(() => moveCampaignArmy(campaign, army.id, 'lond')).toThrow(
+      'Campaign provinces are not connected',
+    );
+
+    const march = moveCampaignArmy(campaign, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    expect(() => moveCampaignArmy(march.state, army.id, 'wied')).toThrow(
+      'Campaign army has already moved this year',
+    );
   });
 });
