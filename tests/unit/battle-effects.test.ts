@@ -3314,4 +3314,110 @@ describe('registered weather card effects', () => {
       reserve: { cardUid: 'reserve', row: 'close' },
     });
   });
+
+  it('scouts and swaps a selected hand card with Cabinet noir', () => {
+    const cabinet = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_cabinet_noir',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => card.row === 'close' && !card.special && !card.traitor,
+    );
+    if (!cabinet || !unit) {
+      throw new Error('Expected Cabinet noir and unit card definitions');
+    }
+    const returnedCard = {
+      uid: 'return',
+      definitionId: unit.id,
+      damage: 0,
+      bonus: 0,
+    };
+    const deck = [
+      { uid: 'deck-1', definitionId: unit.id, damage: 0, bonus: 0 },
+      { uid: 'deck-2', definitionId: unit.id, damage: 0, bonus: 0 },
+    ];
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [
+          {
+            uid: 'cabinet',
+            definitionId: cabinet.id,
+            damage: 0,
+            bonus: 0,
+          },
+          returnedCard,
+        ],
+        deck,
+      },
+      ai: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'enemy-1', definitionId: unit.id, damage: 0, bonus: 0 },
+          { uid: 'enemy-2', definitionId: unit.id, damage: 0, bonus: 0 },
+          { uid: 'enemy-3', definitionId: unit.id, damage: 0, bonus: 0 },
+        ],
+      },
+    });
+    const reserve = {
+      card: { uid: 'enemy-reserve', definitionId: unit.id, damage: 0, bonus: 0 },
+      row: 'ranged' as const,
+    };
+    const stateWithReserve = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        ai: { ...initial.sides.ai, reserve },
+      },
+    };
+    const expectedScout = shuffleWithSeed(
+      stateWithReserve.sides.ai.hand,
+      stateWithReserve.rngState,
+    );
+    const expectedDeck = shuffleWithSeed(
+      [...stateWithReserve.sides.player.deck, returnedCard],
+      expectedScout.nextState,
+    );
+    const expectedDraw = expectedDeck.items.at(-1);
+    if (!expectedDraw) throw new Error('Expected a Cabinet deck replacement');
+
+    const result = applyBattleAction(stateWithReserve, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'cabinet',
+      row: 'siege',
+      swapHandCardUid: 'return',
+    });
+
+    expect(result.state.sides.player.fireTokens).toBe(1);
+    expect(result.state.sides.player.morale.siege).toBe(1);
+    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
+      'cabinet',
+    );
+    expect(result.state.sides.player.deck).toEqual(
+      expectedDeck.items.slice(0, -1),
+    );
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toContain(
+      expectedDraw.uid,
+    );
+    expect(result.state.rngState).toBe(expectedDeck.nextState);
+    expect(result.events).toContainEqual({
+      type: 'scout-revealed',
+      actor: 'player',
+      target: 'ai',
+      handCardUids: expectedScout.items
+        .slice(0, 2)
+        .map((card) => card.uid),
+      reserve: { cardUid: 'enemy-reserve', row: 'ranged' },
+    });
+    expect(result.events).toContainEqual({
+      type: 'card-swapped-with-deck',
+      actor: 'player',
+      returnedCardUid: 'return',
+      drawnCardUid: expectedDraw.uid,
+    });
+  });
 });

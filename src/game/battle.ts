@@ -132,6 +132,7 @@ export type BattleAction = {
   targetCardUids?: string[];
   targetPosition?: number;
   discardCardUid?: string;
+  swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange';
 } | {
@@ -177,13 +178,23 @@ export type BattleEvent =
       actor: PlayerId;
       delta: number;
       fireTokens: number;
-      reason: 'close-boost' | 'unit-played' | 'hist-conde';
+      reason:
+        | 'close-boost'
+        | 'unit-played'
+        | 'hist-conde'
+        | 'hist-cabinet-noir';
     }
   | {
       type: 'powder-changed';
       actor: PlayerId;
       delta: number;
       powder: number;
+    }
+  | {
+      type: 'card-swapped-with-deck';
+      actor: PlayerId;
+      returnedCardUid: string;
+      drawnCardUid: string;
     }
   | {
       type: 'order-selected';
@@ -1118,6 +1129,7 @@ export function applyBattleAction(
         targetCardUids: action.targetCardUids,
         targetPosition: action.targetPosition,
         discardCardUid: action.discardCardUid,
+        swapHandCardUid: action.swapHandCardUid,
         marketChoice: action.marketChoice,
         portChoice: action.portChoice,
         dealDamage: (
@@ -1328,6 +1340,7 @@ export function applyBattleAction(
       targetCardUids: action.targetCardUids,
       targetPosition: action.targetPosition,
       discardCardUid: action.discardCardUid,
+      swapHandCardUid: action.swapHandCardUid,
       marketChoice: action.marketChoice,
       portChoice: action.portChoice,
       dealDamage: (

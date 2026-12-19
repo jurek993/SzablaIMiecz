@@ -150,7 +150,7 @@ describe('battle state and pass actions', () => {
     ).toThrow(BattleActionError);
   });
 
-  it('requires an effect handler before placing a special card', () => {
+  it('resolves a registered special card effect instead of placing it', () => {
     const special = CARD_DEFINITIONS.find(
       (card) => card.special && card.ability === 'hist_cabinet_noir',
     );
@@ -167,14 +167,18 @@ describe('battle state and pass actions', () => {
       ai: { factionId: 'france', leaderId: 'fr_l1' },
     });
 
-    expect(() =>
-      applyBattleAction(state, {
-        type: 'PLAY_CARD',
-        actor: 'player',
-        cardUid: 'p-special',
-        row: 'close',
-      }),
-    ).toThrow(BattleActionError);
+    const result = applyBattleAction(state, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-special',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close).toEqual([]);
+    expect(result.state.sides.player.grave).toContainEqual(
+      instance(special.id, 'p-special'),
+    );
+    expect(result.state.sides.player.fireTokens).toBe(1);
   });
 
   it('keeps the active side moving after its opponent has passed', () => {

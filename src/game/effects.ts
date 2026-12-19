@@ -20,6 +20,7 @@ interface CardEffectContext {
   targetCardUids?: string[];
   targetPosition?: number;
   discardCardUid?: string;
+  swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange';
   dealDamage: (
@@ -595,6 +596,102 @@ const markietankaEffect: CardEffectHandler = ({
       reserve: enemy.reserve
         ? { cardUid: enemy.reserve.card.uid, row: enemy.reserve.row }
         : null,
+    });
+  }
+
+  return { state: nextState, events };
+};
+
+const cabinetNoirEffect: CardEffectHandler = (context) => {
+  const { state, actor, row, swapHandCardUid } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const consumed = consumeCard(context, state, []);
+  let nextState = consumed.state;
+  const events = [...consumed.events];
+
+  const side = nextState.sides[actor];
+  const fireTokens = Math.min(3, side.fireTokens + 1);
+  if (fireTokens > side.fireTokens) {
+    nextState = {
+      ...nextState,
+      sides: {
+        ...nextState.sides,
+        [actor]: { ...side, fireTokens },
+      },
+    };
+    events.push({
+      type: 'fire-changed',
+      actor,
+      delta: fireTokens - side.fireTokens,
+      fireTokens,
+      reason: 'hist-cabinet-noir',
+    });
+  }
+
+  const morale = context.adjustMorale(nextState, actor, row, 1);
+  nextState = morale.state;
+  events.push(...morale.events);
+
+  const enemy = nextState.sides[opponent];
+  const intelligence = shuffleWithSeed(enemy.hand, nextState.rngState);
+  nextState = { ...nextState, rngState: intelligence.nextState };
+  events.push({
+    type: 'scout-revealed',
+    actor,
+    target: opponent,
+    handCardUids: intelligence.items.slice(0, 2).map((instance) => instance.uid),
+    reserve: enemy.reserve
+      ? { cardUid: enemy.reserve.card.uid, row: enemy.reserve.row }
+      : null,
+  });
+
+  const sideAfterMorale = nextState.sides[actor];
+  if (
+    !swapHandCardUid &&
+    sideAfterMorale.hand.length > 0 &&
+    sideAfterMorale.deck.length > 0
+  ) {
+    throw new RangeError('Cabinet noir requires a hand card to exchange');
+  }
+  if (swapHandCardUid) {
+    const returnedCard = sideAfterMorale.hand.find(
+      (instance) => instance.uid === swapHandCardUid,
+    );
+    if (!returnedCard || sideAfterMorale.deck.length === 0) {
+      throw new RangeError(`Card ${swapHandCardUid} cannot be exchanged`);
+    }
+
+    const shuffledDeck = shuffleWithSeed(
+      [...sideAfterMorale.deck, returnedCard],
+      nextState.rngState,
+    );
+    const deck = [...shuffledDeck.items];
+    const drawnCard = deck.pop();
+    if (!drawnCard) {
+      throw new RangeError('Cabinet noir could not draw a replacement card');
+    }
+    nextState = {
+      ...nextState,
+      rngState: shuffledDeck.nextState,
+      sides: {
+        ...nextState.sides,
+        [actor]: {
+          ...sideAfterMorale,
+          deck,
+          hand: [
+            ...sideAfterMorale.hand.filter(
+              (instance) => instance.uid !== returnedCard.uid,
+            ),
+            drawnCard,
+          ],
+        },
+      },
+    };
+    events.push({
+      type: 'card-swapped-with-deck',
+      actor,
+      returnedCardUid: returnedCard.uid,
+      drawnCardUid: drawnCard.uid,
     });
   }
 
@@ -2004,6 +2101,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_conde', condeEffect],
   ['hist_kozacy_zap', cossackReserveEffect],
   ['hist_markietanka', markietankaEffect],
+  ['hist_cabinet_noir', cabinetNoirEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],
