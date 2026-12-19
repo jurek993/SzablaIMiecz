@@ -131,6 +131,7 @@ export type BattleAction = {
   targetCardUid?: string;
   targetCardUids?: string[];
   targetPosition?: number;
+  targetPositions?: number[];
   discardCardUid?: string;
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
@@ -1128,6 +1129,7 @@ export function applyBattleAction(
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
         targetPosition: action.targetPosition,
+        targetPositions: action.targetPositions,
         discardCardUid: action.discardCardUid,
         swapHandCardUid: action.swapHandCardUid,
         marketChoice: action.marketChoice,
@@ -1339,6 +1341,7 @@ export function applyBattleAction(
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
       targetPosition: action.targetPosition,
+      targetPositions: action.targetPositions,
       discardCardUid: action.discardCardUid,
       swapHandCardUid: action.swapHandCardUid,
       marketChoice: action.marketChoice,

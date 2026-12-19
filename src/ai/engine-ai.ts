@@ -239,6 +239,43 @@ function playAction(
       )[0];
     if (exchange) action.swapHandCardUid = exchange.uid;
   }
+  if (definition.ability === 'hist_kontrmarsz') {
+    const targets = rows
+      .flatMap((row) =>
+        side.board[row]
+          .filter((instance) => {
+            const target = definitionFor(instance.definitionId);
+            return !target.hero && !target.immovable;
+          })
+          .map((instance) => ({ row, instance })),
+      )
+      .slice(0, 2);
+    const workingBoards: Record<BattleRow, typeof side.board.close> = {
+      close: [...side.board.close],
+      ranged: [...side.board.ranged],
+      siege: [...side.board.siege],
+    };
+    action.targetCardUids = targets.map(({ instance }) => instance.uid);
+    action.targetPositions = [];
+    for (const { row, instance } of targets) {
+      const rowCards = workingBoards[row];
+      const index = rowCards.findIndex(
+        (candidate) => candidate.uid === instance.uid,
+      );
+      const [target] = rowCards.splice(index, 1);
+      if (!target) continue;
+      const anchorIndex = rowCards.findIndex((candidate) => {
+        const targetDefinition = definitionFor(candidate.definitionId);
+        return (
+          targetDefinition.ability === 'hist_tabor' ||
+          targetDefinition.ability === 'hist_kociol'
+        );
+      });
+      const position = anchorIndex >= 0 ? anchorIndex + 1 : rowCards.length;
+      action.targetPositions.push(position);
+      rowCards.splice(position, 0, target);
+    }
+  }
   if (
     definition.ability === 'hist_galeon' &&
     state.terrainId === 'port'

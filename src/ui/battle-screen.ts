@@ -233,6 +233,7 @@ interface PlaySelection {
   targetCardUid?: string;
   targetCardUids?: string[];
   targetPosition?: number;
+  targetPositions?: number[];
   salwaTargetUid?: string;
   discardCardUid?: string;
   swapHandCardUid?: string;
@@ -259,6 +260,7 @@ const targetAbilities = new Set([
   'hist_lisowczycy',
   'hist_potosi',
   'hist_tatarzy_kr',
+  'hist_kontrmarsz',
   'sp_white_flag',
   'sp_aztec_gold',
 ]);
@@ -288,10 +290,12 @@ function selectionButton(
   value?: string | number,
   selected = false,
   disabled = false,
+  index?: number,
 ): string {
   const valueAttribute =
     value === undefined ? '' : ` data-value="${escapeHtml(value)}"`;
-  return `<button type="button" class="action-pill selection-option${selected ? ' selected-option' : ''}" data-action="${action}"${valueAttribute} aria-pressed="${selected}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
+  const indexAttribute = index === undefined ? '' : ` data-index="${index}"`;
+  return `<button type="button" class="action-pill selection-option${selected ? ' selected-option' : ''}" data-action="${action}"${valueAttribute}${indexAttribute} aria-pressed="${selected}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
 }
 
 function targetCandidates(
@@ -331,6 +335,8 @@ function targetCandidates(
       ? ['ranged']
       : ability === 'decoy' || ability === 'sp_white_flag'
         ? ['close', 'ranged', 'siege']
+        : ability === 'hist_kontrmarsz'
+          ? ['close', 'ranged', 'siege']
       : ability === 'hist_conde' || ability === 'hist_deliler'
         ? ['close']
         : ability === 'hist_lisowczycy' || ability === 'hist_tatarzy_kr'
@@ -340,7 +346,8 @@ function targetCandidates(
     !salwa &&
     (ability === 'hist_herreruelos' ||
       ability === 'decoy' ||
-      ability === 'sp_white_flag')
+    ability === 'sp_white_flag' ||
+    ability === 'hist_kontrmarsz')
       ? ownSide
       : opposingSide;
 
@@ -353,7 +360,8 @@ function targetCandidates(
         if (
           ability === 'hist_herreruelos' ||
           ability === 'decoy' ||
-          ability === 'sp_white_flag'
+          ability === 'sp_white_flag' ||
+          ability === 'hist_kontrmarsz'
         ) {
           return !definition.immovable;
         }
@@ -374,6 +382,49 @@ function targetCandidates(
         label: `${cardDefinition(instance).name} — ${rows.find((item) => item.id === row)?.name ?? row}`,
       })),
   );
+}
+
+function nextCountermarchPositions(
+  state: BattleState,
+  selection: PlaySelection,
+): Array<{ position: number; label: string }> | null {
+  const targets = selection.targetCardUids ?? [];
+  const boards: Record<BattleRow, CardInstance[]> = {
+    close: [...state.sides.player.board.close],
+    ranged: [...state.sides.player.board.ranged],
+    siege: [...state.sides.player.board.siege],
+  };
+
+  for (const [index, targetUid] of targets.entries()) {
+    const targetRow = (['close', 'ranged', 'siege'] as const).find((row) =>
+      boards[row].some((instance) => instance.uid === targetUid),
+    );
+    if (!targetRow) return null;
+    const rowCards = boards[targetRow];
+    const targetIndex = rowCards.findIndex(
+      (instance) => instance.uid === targetUid,
+    );
+    const [target] = rowCards.splice(targetIndex, 1);
+    if (!target) return null;
+
+    const chosenPosition = selection.targetPositions?.[index];
+    if (chosenPosition === undefined) {
+      return Array.from({ length: rowCards.length + 1 }, (_, position) => {
+        const label =
+          rowCards.length === 0
+            ? 'Jedyna karta'
+            : position === 0
+              ? `Początek — przed ${cardDefinition(rowCards[0]).name}`
+              : position === rowCards.length
+                ? `Koniec — za ${cardDefinition(rowCards[position - 1]).name}`
+                : `Między ${cardDefinition(rowCards[position - 1]).name} i ${cardDefinition(rowCards[position]).name}`;
+        return { position, label };
+      });
+    }
+    if (chosenPosition < 0 || chosenPosition > rowCards.length) return null;
+    rowCards.splice(chosenPosition, 0, target);
+  }
+  return null;
 }
 
 function playSelectionMarkup(
@@ -431,7 +482,7 @@ function playSelectionMarkup(
             'choose-target',
             label,
             uid,
-            ability === 'sp_white_flag'
+            ability === 'sp_white_flag' || ability === 'hist_kontrmarsz'
               ? selection.targetCardUids?.includes(uid) ?? false
               : selection.targetCardUid === uid,
           ),
@@ -463,6 +514,30 @@ function playSelectionMarkup(
     controls.push(
       `<div class="selection-group" aria-label="Wybierz pozycję">${positions.join('')}</div>`,
     );
+  }
+
+  if (
+    ability === 'hist_kontrmarsz' &&
+    (selection.targetCardUids?.length ?? 0) > 0
+  ) {
+    const positions = nextCountermarchPositions(state, selection);
+    if (positions) {
+      const positionIndex = selection.targetPositions?.length ?? 0;
+      controls.push(
+        `<div class="selection-group" aria-label="Wybierz pozycję kontrmarszu">${positions
+          .map(({ position, label }) =>
+            selectionButton(
+              'choose-countermarch-position',
+              label,
+              position,
+              false,
+              false,
+              positionIndex,
+            ),
+          )
+          .join('')}</div>`,
+      );
+    }
   }
 
   if (
@@ -573,6 +648,11 @@ function playSelectionMarkup(
     ability === 'sp_white_flag' &&
     effectTargets.length > 0 &&
     (selection.targetCardUids?.length ?? 0) === 0;
+  const needsCountermarchPositions =
+    ability === 'hist_kontrmarsz' &&
+    (selection.targetCardUids ?? []).some(
+      (_, index) => selection.targetPositions?.[index] === undefined,
+    );
   const canPlay =
     (!needsMarketChoice || selection.marketChoice !== undefined) &&
     (!needsPortChoice || selection.portChoice !== undefined) &&
@@ -580,6 +660,7 @@ function playSelectionMarkup(
     (!needsDiscard || selection.discardCardUid !== undefined) &&
     !needsDecoyTarget &&
     !needsWhiteFlagTarget &&
+    !needsCountermarchPositions &&
     (!needsPosition || selection.targetPosition !== undefined);
   controls.push(
     `<div class="selection-group">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}</div>`,
@@ -744,15 +825,25 @@ export function mountBattleScreen(
           const ability = selectedInstance
             ? cardDefinition(selectedInstance).ability
             : '';
-          if (ability === 'sp_white_flag') {
+          if (
+            ability === 'sp_white_flag' ||
+            ability === 'hist_kontrmarsz'
+          ) {
             const selectedTargets = selection.targetCardUids ?? [];
+            const alreadySelected = selectedTargets.includes(
+              control.dataset.value,
+            );
+            const updatedTargets = alreadySelected
+              ? selectedTargets.filter((uid) => uid !== control.dataset.value)
+              : selectedTargets.length < 2
+                ? [...selectedTargets, control.dataset.value]
+                : selectedTargets;
             selection = {
               ...selection,
-              targetCardUids: selectedTargets.includes(control.dataset.value)
-                ? selectedTargets.filter((uid) => uid !== control.dataset.value)
-                : selectedTargets.length < 2
-                  ? [...selectedTargets, control.dataset.value]
-                  : selectedTargets,
+              targetCardUids: updatedTargets,
+              ...(updatedTargets !== selectedTargets
+                ? { targetPositions: [] }
+                : {}),
             };
           } else {
             selection = {
@@ -770,6 +861,18 @@ export function mountBattleScreen(
             ...selection,
             targetPosition: Number(control.dataset.value),
           };
+          render();
+        }
+        return;
+      case 'choose-countermarch-position':
+        if (
+          selection &&
+          control.dataset.index !== undefined &&
+          control.dataset.value !== undefined
+        ) {
+          const positions = [...(selection.targetPositions ?? [])];
+          positions[Number(control.dataset.index)] = Number(control.dataset.value);
+          selection = { ...selection, targetPositions: positions };
           render();
         }
         return;
@@ -864,6 +967,9 @@ export function mountBattleScreen(
             : {}),
           ...(selection.targetCardUids
             ? { targetCardUids: selection.targetCardUids }
+            : {}),
+          ...(selection.targetPositions
+            ? { targetPositions: selection.targetPositions }
             : {}),
           ...(selection.targetPosition !== undefined
             ? { targetPosition: selection.targetPosition }

@@ -100,6 +100,61 @@ describe('engine-based AI', () => {
     expect(() => applyBattleAction(afterOrder, play)).not.toThrow();
   });
 
+  it('passes selected Countermarch units and deterministic positions to the engine', () => {
+    const countermarch = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kontrmarsz',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor && !card.immovable,
+    );
+    if (!countermarch || !unit) {
+      throw new Error('Expected Countermarch and a movable unit');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'countermarch',
+            definitionId: countermarch.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'close-unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+            ranged: [{ uid: 'ranged-unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    const action = chooseAiAction(state, 'player');
+
+    expect(action).toMatchObject({
+      type: 'PLAY_CARD',
+      cardUid: 'countermarch',
+      targetCardUids: ['close-unit', 'ranged-unit'],
+      targetPositions: [0, 0],
+    });
+    expect(applyBattleAction(state, action).state.sides.player.board.close[0]?.bonus)
+      .toBe(1);
+  });
+
   it('simulates a seeded AI battle deterministically without mutating its input', () => {
     const unit = CARD_DEFINITIONS.find(
       (card) =>

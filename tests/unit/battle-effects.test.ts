@@ -989,6 +989,9 @@ describe('registered weather card effects', () => {
           ...created.sides.player,
           board: {
             ...created.sides.player.board,
+            close: [
+              { uid: 'close-target', definitionId: unit.id, damage: 0, bonus: 0 },
+            ],
             ranged: [
               { uid: 'first', definitionId: unit.id, damage: 0, bonus: 0 },
               { uid: 'second', definitionId: unit.id, damage: 0, bonus: 0 },
@@ -1006,11 +1009,16 @@ describe('registered weather card effects', () => {
       actor: 'player',
       cardUid: 'countermarch',
       row: 'ranged',
+      targetCardUids: ['close-target', 'second'],
+      targetPositions: [0, 0],
     });
 
+    expect(result.state.sides.player.board.close).toMatchObject([
+      { uid: 'close-target', bonus: 1 },
+    ]);
     expect(result.state.sides.player.board.ranged).toMatchObject([
-      { uid: 'first', bonus: 1 },
       { uid: 'second', bonus: 1 },
+      { uid: 'first', bonus: 0 },
       { uid: 'third', bonus: 0 },
       { uid: 'hero', bonus: 0 },
       { uid: 'immovable', bonus: 0 },
@@ -1024,6 +1032,62 @@ describe('registered weather card effects', () => {
       delta: 1,
       morale: 1,
     });
+  });
+
+  it('allows Countermarch without moving units when the player finishes selection', () => {
+    const countermarch = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kontrmarsz',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (card) => !card.hero && !card.special && !card.traitor && !card.immovable,
+    );
+    if (!countermarch || !unit) {
+      throw new Error('Expected Countermarch and a movable unit');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'countermarch',
+            definitionId: countermarch.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const initial = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          board: {
+            ...created.sides.player.board,
+            close: [{ uid: 'unit', definitionId: unit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'countermarch',
+      row: 'close',
+    });
+
+    expect(result.state.sides.player.board.close[0]).toMatchObject({
+      uid: 'unit',
+      bonus: 0,
+    });
+    expect(result.state.sides.player.morale.close).toBe(1);
   });
 
   it('places a spy on the enemy row and draws up to two cards from the deck', () => {

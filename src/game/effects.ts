@@ -19,6 +19,7 @@ interface CardEffectContext {
   targetCardUid?: string;
   targetCardUids?: string[];
   targetPosition?: number;
+  targetPositions?: number[];
   discardCardUid?: string;
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
@@ -1310,47 +1311,77 @@ const typhusEffect: CardEffectHandler = (context) => {
 };
 
 const countermarchEffect: CardEffectHandler = (context) => {
-  const { state, actor, row } = context;
+  const { state, actor, row, targetCardUids, targetPositions } = context;
   const consumed = consumeCard(context, state, []);
-  const side = consumed.state.sides[actor];
-  const targets = side.board[row]
-    .filter((instance) => {
-      const definition = cardDefinitions.get(instance.definitionId);
-      return definition && !definition.hero && !definition.immovable;
-    })
-    .slice(0, 2);
-  const targetUids = new Set(targets.map((target) => target.uid));
-  const stateWithBoosts: BattleState = {
-    ...consumed.state,
-    sides: {
-      ...consumed.state.sides,
-      [actor]: {
-        ...side,
-        board: {
-          ...side.board,
-          [row]: side.board[row].map((instance) =>
-            targetUids.has(instance.uid)
-              ? { ...instance, bonus: instance.bonus + 1 }
-              : instance,
-          ),
-        },
-      },
-    },
-  };
-  const moraleResult = context.adjustMorale(stateWithBoosts, actor, row, 1);
+  const moraleResult = context.adjustMorale(consumed.state, actor, row, 1);
+  const selectedUids = targetCardUids?.slice(0, 2) ?? [];
+  if (
+    selectedUids.length > 0 &&
+    (!targetPositions || targetPositions.length < selectedUids.length)
+  ) {
+    throw new RangeError(
+      'Countermarch requires a position for each selected unit',
+    );
+  }
+
+  let side = moraleResult.state.sides[actor];
+  const boostEvents: BattleActionResult['events'] = [];
+  for (const [index, targetUid] of selectedUids.entries()) {
+    const targetRow = (['close', 'ranged', 'siege'] as const).find(
+      (candidateRow) =>
+        side.board[candidateRow].some((instance) => instance.uid === targetUid),
+    );
+    if (!targetRow) {
+      throw new RangeError(`Card ${targetUid} is not on ${actor}'s board`);
+    }
+
+    const currentRow = [...side.board[targetRow]];
+    const targetIndex = currentRow.findIndex(
+      (instance) => instance.uid === targetUid,
+    );
+    const target = currentRow[targetIndex];
+    const definition = target
+      ? cardDefinitions.get(target.definitionId)
+      : undefined;
+    if (!target || !definition || definition.hero || definition.immovable) {
+      throw new RangeError(`Card ${targetUid} cannot be moved by Countermarch`);
+    }
+    currentRow.splice(targetIndex, 1);
+
+    const targetPosition = targetPositions?.[index];
+    if (
+      typeof targetPosition !== 'number' ||
+      !Number.isInteger(targetPosition) ||
+      targetPosition < 0 ||
+      targetPosition > currentRow.length
+    ) {
+      throw new RangeError(
+        `Countermarch requires a valid position for ${targetUid}`,
+      );
+    }
+    currentRow.splice(targetPosition, 0, {
+      ...target,
+      bonus: target.bonus + 1,
+    });
+    side = {
+      ...side,
+      board: { ...side.board, [targetRow]: currentRow },
+    };
+    boostEvents.push({
+      type: 'card-boosted',
+      actor,
+      row: targetRow,
+      cardUid: targetUid,
+      delta: 1,
+    });
+  }
+
   return {
-    state: moraleResult.state,
-    events: [
-      ...consumed.events,
-      ...targets.map((target) => ({
-        type: 'card-boosted' as const,
-        actor,
-        row,
-        cardUid: target.uid,
-        delta: 1,
-      })),
-      ...moraleResult.events,
-    ],
+    state: {
+      ...moraleResult.state,
+      sides: { ...moraleResult.state.sides, [actor]: side },
+    },
+    events: [...consumed.events, ...moraleResult.events, ...boostEvents],
   };
 };
 

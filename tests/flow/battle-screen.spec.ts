@@ -365,6 +365,104 @@ test('battle screen limits White Flag target selection to two allies', async ({
   );
 });
 
+test('battle screen passes Countermarch unit and position choices to the engine', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ applyBattleAction, createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const countermarch = CARD_DEFINITIONS.find(
+      (definition) => definition.ability === 'hist_kontrmarsz',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (definition) =>
+        !definition.hero &&
+        !definition.special &&
+        !definition.traitor &&
+        !definition.immovable,
+    );
+    if (!countermarch || !unit) {
+      throw new Error('Expected Countermarch and a movable unit');
+    }
+    const initial = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'countermarch-card',
+            definitionId: countermarch.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    let state = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        player: {
+          ...initial.sides.player,
+          board: {
+            ...initial.sides.player.board,
+            close: [
+              { uid: 'close-target', definitionId: unit.id, damage: 0, bonus: 0 },
+            ],
+            ranged: [
+              { uid: 'ranged-target', definitionId: unit.id, damage: 0, bonus: 0 },
+              { uid: 'ranged-neighbor', definitionId: unit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      document.body.dataset.lastAction = JSON.stringify(action);
+      state = applyBattleAction(state, action).state;
+      document.body.dataset.closeBonus = String(
+        state.sides.player.board.close[0]?.bonus,
+      );
+      document.body.dataset.rangedFirst = String(
+        state.sides.player.board.ranged[0]?.uid,
+      );
+      return state;
+    });
+  });
+
+  await page.locator('button[data-card-uid="countermarch-card"]').click();
+  await page.locator('button[data-action="choose-target"][data-value="close-target"]').click();
+  await page.locator('button[data-action="choose-target"][data-value="ranged-target"]').click();
+  await page.locator('button[data-action="choose-countermarch-position"][data-index="0"][data-value="0"]').click();
+  await page.locator('button[data-action="choose-countermarch-position"][data-index="1"][data-value="0"]').click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-last-action',
+    /"targetCardUids":\["close-target","ranged-target"\],"targetPositions":\[0,0\]/,
+  );
+  await expect(page.locator('body')).toHaveAttribute('data-close-bonus', '1');
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-ranged-first',
+    'ranged-target',
+  );
+});
+
 test('battle screen resolves a round and starts the next one through the engine', async ({
   page,
 }) => {
