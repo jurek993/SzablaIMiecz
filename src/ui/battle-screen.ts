@@ -310,7 +310,9 @@ export function mountBattleScreen(
       selectedCardUid = null;
       errorMessage = '';
     } catch (error) {
-      if (!(error instanceof BattleActionError)) throw error;
+      if (!(error instanceof BattleActionError || error instanceof RangeError)) {
+        throw error;
+      }
       errorMessage = error.message;
     }
     render();

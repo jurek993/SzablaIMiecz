@@ -62,15 +62,14 @@ test('battle screen displays engine action errors', async ({ page }) => {
   await page.evaluate(async () => {
     const loadModule = <T>(url: string): Promise<T> =>
       import(/* @vite-ignore */ url) as Promise<T>;
-    const [{ BattleActionError, createBattleState }, { mountBattleScreen }] =
-      await Promise.all([
-        loadModule<typeof import('../../src/game/battle')>(
-          `${window.location.origin}/src/game/battle.ts`,
-        ),
-        loadModule<typeof import('../../src/ui/battle-screen')>(
-          `${window.location.origin}/src/ui/battle-screen.ts`,
-        ),
-      ]);
+    const [{ createBattleState }, { mountBattleScreen }] = await Promise.all([
+      loadModule<typeof import('../../src/game/battle')>(
+        `${window.location.origin}/src/game/battle.ts`,
+      ),
+      loadModule<typeof import('../../src/ui/battle-screen')>(
+        `${window.location.origin}/src/ui/battle-screen.ts`,
+      ),
+    ]);
     const state = createBattleState({
       seed: 1,
       terrainId: 'plain',
@@ -78,7 +77,7 @@ test('battle screen displays engine action errors', async ({ page }) => {
       ai: { factionId: 'france', leaderId: 'fr_l1' },
     });
     mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, () => {
-      throw new BattleActionError('INVALID_PHASE', 'Rejected by battle engine');
+      throw new RangeError('Rejected by battle engine');
     });
   });
 
