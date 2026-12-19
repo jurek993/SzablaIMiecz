@@ -81,6 +81,41 @@ test('persists and completes a historical campaign reward', async ({ page }) => 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('shows distinct campaign victory and defeat endings', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    save.campaign.isOver = true;
+    for (const provinceId of Object.keys(save.campaign.ownership)) {
+      save.campaign.ownership[provinceId] = 'poland';
+    }
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await expect(page.locator('.campaign-finished')).toContainText(
+    'ZWYCIĘSTWO w roku 1650',
+  );
+
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    for (const provinceId of Object.keys(save.campaign.ownership)) {
+      save.campaign.ownership[provinceId] = 'france';
+    }
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await expect(page.locator('.campaign-finished')).toHaveText(
+    '💀 Twoja nacja upadła. Kampania przegrana.',
+  );
+});
+
 test('starts and resumes a saved siege', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());

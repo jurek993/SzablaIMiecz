@@ -179,6 +179,81 @@ describe('campaign setup', () => {
     expect(attack.battle.defenderHasArmy).toBe(false);
   });
 
+  it('ends a campaign when the player loses its final province', () => {
+    const campaign = createCampaignState(917);
+    const barbarianArmy = campaign.armies.barbarian[0];
+    if (!barbarianArmy) throw new Error('Expected a barbarian campaign army');
+    const ownership = { ...campaign.ownership };
+    for (const province of CAMPAIGN_PROVINCES) {
+      ownership[province.id] =
+        province.id === 'wars'
+          ? 'poland'
+          : province.id === 'krak'
+            ? 'barbarian'
+            : 'france';
+    }
+    const state = {
+      ...campaign,
+      ownership,
+      armies: {
+        ...campaign.armies,
+        barbarian: [{ ...barbarianArmy, provinceId: 'krak' }],
+      },
+    };
+    const attack = moveCampaignArmyForFaction(
+      state,
+      'barbarian',
+      barbarianArmy.id,
+      'wars',
+    );
+    if (attack.type !== 'battle') throw new Error('Expected a final-province battle');
+
+    const defeated = resolveCampaignBattle(
+      attack.state,
+      attack.battle,
+      'attacker',
+    );
+
+    expect(defeated.isOver).toBe(true);
+    expect(CAMPAIGN_PROVINCES.some(
+      (province) => defeated.ownership[province.id] === 'poland',
+    )).toBe(false);
+  });
+
+  it('ends a campaign in victory when the player conquers every province', () => {
+    const campaign = createCampaignState(918);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const ownership = { ...campaign.ownership };
+    for (const province of CAMPAIGN_PROVINCES) {
+      ownership[province.id] =
+        province.id === 'wied' ? 'barbarian' : 'poland';
+    }
+    const state = {
+      ...campaign,
+      ownership,
+      armies: { ...campaign.armies, barbarian: [] },
+    };
+    const march = moveCampaignArmy(state, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    const nextYear = advanceCampaignTurn(march.state);
+    const attack = moveCampaignArmy(nextYear, army.id, 'wied');
+    if (attack.type !== 'battle') throw new Error('Expected the final-province battle');
+
+    const victorious = resolveCampaignBattle(
+      attack.state,
+      attack.battle,
+      'attacker',
+    );
+
+    expect(victorious.isOver).toBe(true);
+    expect(
+      CAMPAIGN_PROVINCES.every(
+        (province) => victorious.ownership[province.id] === 'poland',
+      ),
+    ).toBe(true);
+  });
+
   it('exposes legal routes from the selected army and advances the season', () => {
     const campaign = createCampaignState(915);
     const army = campaign.armies.poland[0];

@@ -92,6 +92,14 @@ export function mountCampaignScreen(
     autumn: 'Jesień',
     winter: 'Zima',
   }[state.season];
+  const playerOwnsAllProvinces = CAMPAIGN_PROVINCES.every(
+    (province) => state.ownership[province.id] === state.playerFactionId,
+  );
+  const campaignEndMessage = state.isOver
+    ? playerOwnsAllProvinces
+      ? `👑 ZWYCIĘSTWO w roku ${state.year}! ${factionName(state.playerFactionId)} panuje nad całą Europą i Azją Mniejszą.`
+      : '💀 Twoja nacja upadła. Kampania przegrana.'
+    : '';
   const rewardMarkup = state.pendingReward
     ? (() => {
         const cards = state.pendingReward.cardIds.map((cardId) => {
@@ -123,7 +131,7 @@ export function mountCampaignScreen(
           <h2>Twoje armie</h2>
           <div class="campaign-armies-list">${armyButtons || '<p>Brak armii.</p>'}</div>
           <p>${selectedArmy ? 'Wybierz połączoną prowincję na mapie.' : 'Wybierz armię, aby wyznaczyć jej ruch.'}</p>
-          ${state.isOver ? '<p class="campaign-finished" role="status">Kampania zakończona.</p>' : ''}
+          ${campaignEndMessage ? `<p class="campaign-finished" role="status">${escapeHtml(campaignEndMessage)}</p>` : ''}
           <button type="button" class="menu-btn primary" data-action="campaign-end-year"${!state.isOver && !state.pendingReward && (allPlayerArmiesMoved || state.armies[state.playerFactionId].length === 0) ? '' : ' disabled'}>Koniec roku</button>
         </aside>
       </div>
