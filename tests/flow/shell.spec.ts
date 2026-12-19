@@ -45,6 +45,42 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   await expect(page.locator('[data-province-id="krak"] .campaign-army-marker')).toHaveCount(1);
 });
 
+test('persists and completes a historical campaign reward', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    save.campaign.pendingReward = {
+      provinceId: 'wied',
+      cardIds: ['hist_pl_tabor', 'hist_nt_tyfus', 'hist_pl_pasek'],
+    };
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const rewardButton = page.locator('[data-reward-card]').first();
+  const selectedCardId = await rewardButton.getAttribute('data-reward-card');
+  await rewardButton.click();
+  const savedState = await page.evaluate(() => {
+    const save = JSON.parse(
+      localStorage.getItem('szabla-i-muszkiet.campaign') ?? 'null',
+    );
+    return save.campaign;
+  });
+
+  expect(savedState.pendingReward).toBeNull();
+  expect([
+    ...savedState.historicalUnlocks.faction,
+    ...savedState.historicalUnlocks.neutral,
+  ]).toContain(selectedCardId);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('starts and resumes a saved siege', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());

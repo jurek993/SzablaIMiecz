@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  createStarterHistoricalUnlocks,
   CampaignStateSchema,
   type CampaignState,
 } from '../game/campaign';
@@ -20,16 +21,42 @@ const CampaignSaveV2Schema = z
     campaign: CampaignStateSchema,
   })
   .strict();
+const CampaignSaveV3Schema = z
+  .object({
+    version: z.literal(3),
+    savedAt: z.number().int().nonnegative(),
+    campaign: CampaignStateSchema,
+  })
+  .strict();
 
 export type CampaignSaveV1 = z.infer<typeof CampaignSaveV1Schema>;
 export type CampaignSaveV2 = z.infer<typeof CampaignSaveV2Schema>;
+export type CampaignSaveV3 = z.infer<typeof CampaignSaveV3Schema>;
 
 export interface CampaignStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
-export function parseCampaignSave(serialized: string): CampaignSaveV2 {
+function migrateLegacyCampaign(
+  savedAt: number,
+  campaign: CampaignState,
+): CampaignSaveV3 {
+  return CampaignSaveV3Schema.parse({
+    version: 3,
+    savedAt,
+    campaign: {
+      ...campaign,
+      historicalUnlocks: createStarterHistoricalUnlocks(
+        campaign.playerFactionId,
+      ),
+      historicalSwaps: { faction: [], neutral: [] },
+      pendingReward: null,
+    },
+  });
+}
+
+export function parseCampaignSave(serialized: string): CampaignSaveV3 {
   const parsed: unknown = JSON.parse(serialized);
   const versionHeader = z
     .object({ version: z.number().int() })
@@ -37,14 +64,14 @@ export function parseCampaignSave(serialized: string): CampaignSaveV2 {
     .parse(parsed);
   if (versionHeader.version === 1) {
     const legacy = CampaignSaveV1Schema.parse(parsed);
-    return CampaignSaveV2Schema.parse({
-      version: 2,
-      savedAt: legacy.savedAt,
-      campaign: legacy.campaign,
-    });
+    return migrateLegacyCampaign(legacy.savedAt, legacy.campaign);
   }
   if (versionHeader.version === 2) {
-    return CampaignSaveV2Schema.parse(parsed);
+    const legacy = CampaignSaveV2Schema.parse(parsed);
+    return migrateLegacyCampaign(legacy.savedAt, legacy.campaign);
+  }
+  if (versionHeader.version === 3) {
+    return CampaignSaveV3Schema.parse(parsed);
   }
   throw new RangeError(
     `Unsupported campaign save version: ${versionHeader.version}`,
@@ -56,8 +83,8 @@ export function saveCampaign(
   campaign: CampaignState,
   savedAt = Date.now(),
 ): void {
-  const save = CampaignSaveV2Schema.parse({
-    version: 2,
+  const save = CampaignSaveV3Schema.parse({
+    version: 3,
     savedAt,
     campaign,
   });

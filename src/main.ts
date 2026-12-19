@@ -15,6 +15,7 @@ import {
 } from './game/battle';
 import {
   createCampaignState,
+  chooseCampaignReward,
   beginCampaignSiege,
   getCampaignSiege,
   moveCampaignArmy,
@@ -248,6 +249,10 @@ function showCampaign(state: CampaignState, persist = true): void {
       if (!campaignState) return;
       const session = createCampaignAiTurn(campaignState);
       advanceAiCampaign(session);
+    },
+    onChooseReward: (cardId) => {
+      if (!campaignState) return;
+      showCampaign(chooseCampaignReward(campaignState, cardId));
     },
     onMenu: renderMainMenu,
   });

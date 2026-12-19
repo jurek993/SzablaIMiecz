@@ -30,7 +30,7 @@ describe('versioned campaign saves', () => {
     expect(
       JSON.parse(storage.getItem(CAMPAIGN_SAVE_KEY) ?? 'null'),
     ).toMatchObject({
-      version: 2,
+      version: 3,
       savedAt: 1_700_000_000_000,
     });
   });
@@ -41,7 +41,7 @@ describe('versioned campaign saves', () => {
 
   it('rejects malformed, unsupported, or invalid saves', () => {
     expect(() => parseCampaignSave('{')).toThrow();
-    expect(() => parseCampaignSave('{"version":3}')).toThrow(
+    expect(() => parseCampaignSave('{"version":4}')).toThrow(
       /unsupported campaign save version/i,
     );
     expect(() =>
@@ -51,11 +51,24 @@ describe('versioned campaign saves', () => {
     ).toThrow();
   });
 
-  it('migrates version 1 saves with siege defaults', () => {
-    const { sieges, garrisonDeck, ...legacyCampaign } =
+  it('migrates version 1 saves with siege and historical defaults', () => {
+    const {
+      sieges,
+      garrisonDeck,
+      historicalUnlocks,
+      historicalSwaps,
+      pendingReward,
+      ...legacyCampaign
+    } =
       createCampaignState(106);
     expect(sieges).toEqual([]);
     expect(garrisonDeck).toEqual({});
+    expect(historicalUnlocks).toEqual({
+      faction: ['hist_pl_lisowczycy', 'hist_pl_wybraniecka'],
+      neutral: ['hist_nt_kozacy_zap', 'hist_nt_dzik'],
+    });
+    expect(pendingReward).toBeNull();
+    expect(historicalSwaps).toEqual({ faction: [], neutral: [] });
 
     const migrated = parseCampaignSave(
       JSON.stringify({
@@ -65,9 +78,42 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(3);
     expect(migrated.campaign.sieges).toEqual([]);
     expect(migrated.campaign.garrisonDeck).toEqual({});
+    expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
+    expect(migrated.campaign.historicalSwaps).toEqual({
+      faction: [],
+      neutral: [],
+    });
+    expect(migrated.campaign.pendingReward).toBeNull();
+  });
+
+  it('migrates version 2 saves with historical unlock defaults', () => {
+    const {
+      historicalUnlocks,
+      historicalSwaps,
+      pendingReward,
+      ...legacyCampaign
+    } =
+      createCampaignState(107);
+    const migrated = parseCampaignSave(
+      JSON.stringify({
+        version: 2,
+        savedAt: 1_700_000_000_002,
+        campaign: legacyCampaign,
+      }),
+    );
+
+    expect(migrated.version).toBe(3);
+    expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
+    expect(migrated.campaign.historicalSwaps).toEqual({
+      faction: [],
+      neutral: [],
+    });
+    expect(historicalSwaps).toEqual({ faction: [], neutral: [] });
+    expect(pendingReward).toBeNull();
+    expect(migrated.campaign.pendingReward).toBeNull();
   });
 
   it('surfaces storage write errors instead of hiding them', () => {

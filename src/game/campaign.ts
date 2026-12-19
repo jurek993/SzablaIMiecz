@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import {
   CampaignFactionIdSchema,
@@ -32,6 +33,11 @@ export interface CampaignSiege {
   armyId: string;
   targetProvinceId: string;
   turns: number;
+}
+
+export interface CampaignHistoricalSwaps {
+  faction: string[];
+  neutral: string[];
 }
 
 export interface CreateCampaignOptions {
@@ -101,6 +107,24 @@ const CampaignSiegeSchema = z
     turns: z.number().int().min(1),
   })
   .strict();
+const CampaignHistoricalUnlocksSchema = z
+  .object({
+    faction: z.array(z.string().min(1)),
+    neutral: z.array(z.string().min(1)),
+  })
+  .strict();
+const CampaignPendingRewardSchema = z
+  .object({
+    provinceId: z.string().min(1),
+    cardIds: z.array(z.string().min(1)).min(1).max(3),
+  })
+  .strict();
+const historicalCards = CARD_DEFINITIONS.filter(
+  (card) => card.source === 'historical',
+);
+const historicalCardById = new Map(
+  historicalCards.map((card) => [card.id, card]),
+);
 
 export const CampaignStateSchema = z
   .object({
@@ -121,6 +145,15 @@ export const CampaignStateSchema = z
     armies: CampaignArmiesSchema,
     sieges: z.array(CampaignSiegeSchema).default([]),
     garrisonDeck: z.record(z.string(), z.number().int().min(10).max(20)).default({}),
+    historicalUnlocks: CampaignHistoricalUnlocksSchema.default({
+      faction: [],
+      neutral: [],
+    }),
+    historicalSwaps: CampaignHistoricalUnlocksSchema.default({
+      faction: [],
+      neutral: [],
+    }),
+    pendingReward: CampaignPendingRewardSchema.nullable().default(null),
     selectedArmyId: z.string().min(1).nullable(),
     isOver: z.boolean(),
   })
@@ -247,6 +280,90 @@ export const CampaignStateSchema = z
         message: 'Campaign season does not match the turn',
       });
     }
+    const unlockedCards = new Set<string>();
+    for (const [poolGroup, cardIds] of [
+      [state.playerFactionId, state.historicalUnlocks.faction],
+      ['neutral', state.historicalUnlocks.neutral],
+    ] as const) {
+      for (const [index, cardId] of cardIds.entries()) {
+        const card = historicalCardById.get(cardId);
+        if (unlockedCards.has(cardId)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['historicalUnlocks', poolGroup, index],
+            message: `Duplicate historical card unlock: ${cardId}`,
+          });
+        }
+        if (card?.poolGroup !== poolGroup) {
+          context.addIssue({
+            code: 'custom',
+            path: ['historicalUnlocks', poolGroup, index],
+            message: `Invalid historical card for pool ${poolGroup}: ${cardId}`,
+          });
+        }
+        unlockedCards.add(cardId);
+      }
+    }
+    for (const [poolGroup, cardIds, limit] of [
+      [state.playerFactionId, state.historicalSwaps.faction, 3],
+      ['neutral', state.historicalSwaps.neutral, 2],
+    ] as const) {
+      const selectedSwapIds = new Set<string>();
+      if (cardIds.length > limit) {
+        context.addIssue({
+          code: 'custom',
+          path: ['historicalSwaps', poolGroup],
+          message: `Too many historical swaps for pool ${poolGroup}`,
+        });
+      }
+      for (const [index, cardId] of cardIds.entries()) {
+        if (selectedSwapIds.has(cardId)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['historicalSwaps', poolGroup, index],
+            message: `Duplicate historical swap: ${cardId}`,
+          });
+        }
+        selectedSwapIds.add(cardId);
+        if (
+          !unlockedCards.has(cardId) ||
+          historicalCardById.get(cardId)?.poolGroup !== poolGroup
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['historicalSwaps', poolGroup, index],
+            message: `Historical card is not unlocked for pool ${poolGroup}: ${cardId}`,
+          });
+        }
+      }
+    }
+    if (state.pendingReward) {
+      if (!provinceIds.has(state.pendingReward.provinceId)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['pendingReward', 'provinceId'],
+          message: `Unknown reward province: ${state.pendingReward.provinceId}`,
+        });
+      }
+      const rewardIds = new Set<string>();
+      for (const [index, cardId] of state.pendingReward.cardIds.entries()) {
+        const card = historicalCardById.get(cardId);
+        if (
+          !card ||
+          (card.poolGroup !== state.playerFactionId &&
+            card.poolGroup !== 'neutral') ||
+          unlockedCards.has(cardId) ||
+          rewardIds.has(cardId)
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['pendingReward', 'cardIds', index],
+            message: `Invalid historical reward card: ${cardId}`,
+          });
+        }
+        rewardIds.add(cardId);
+      }
+    }
   });
 
 export type CampaignState = z.infer<typeof CampaignStateSchema>;
@@ -275,9 +392,32 @@ for (const [left, right] of CAMPAIGN_EDGES) {
   adjacency.set(right, rightNeighbors);
 }
 
+export function createStarterHistoricalUnlocks(
+  playerFactionId: CampaignPlayableFactionId,
+): { faction: string[]; neutral: string[] } {
+  const factionCards = historicalCards
+    .filter((card) => card.poolGroup === playerFactionId)
+    .slice(0, 2)
+    .map((card) => card.id);
+  const neutralCards = ['hist_nt_kozacy_zap', 'hist_nt_dzik'];
+  if (
+    factionCards.length !== 2 ||
+    neutralCards.some((cardId) => historicalCardById.get(cardId)?.poolGroup !== 'neutral')
+  ) {
+    throw new RangeError('Could not resolve starter historical card unlocks');
+  }
+  return { faction: factionCards, neutral: neutralCards };
+}
+
 function assertSeed(seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffff_ffff) {
     throw new RangeError('Campaign seed must be an unsigned 32-bit integer');
+  }
+}
+
+function assertNoPendingReward(state: CampaignState): void {
+  if (state.pendingReward) {
+    throw new RangeError('Choose a campaign reward before continuing');
   }
 }
 
@@ -437,6 +577,9 @@ export function createCampaignState(
     armies,
     sieges: [],
     garrisonDeck: {},
+    historicalUnlocks: createStarterHistoricalUnlocks(playerFactionId),
+    historicalSwaps: { faction: [], neutral: [] },
+    pendingReward: null,
     selectedArmyId: null,
     isOver: false,
   };
@@ -450,6 +593,7 @@ export function selectCampaignArmy(
   state: CampaignState,
   armyId: string,
 ): CampaignState {
+  assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
   if (!state.armies[state.playerFactionId].some((army) => army.id === armyId)) {
     throw new RangeError(`Unknown player campaign army: ${armyId}`);
@@ -460,6 +604,7 @@ export function selectCampaignArmy(
 export function getAvailableCampaignMoves(
   state: CampaignState,
 ): string[] {
+  if (state.pendingReward) return [];
   if (!state.selectedArmyId) return [];
   const army = state.armies[state.playerFactionId].find(
     (candidate) => candidate.id === state.selectedArmyId,
@@ -505,6 +650,7 @@ export function moveCampaignArmyForFaction(
   armyId: string,
   targetProvinceId: string,
 ): CampaignMoveResult {
+  assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
   const army = state.armies[factionId].find(
     (candidate) => candidate.id === armyId,
@@ -584,6 +730,7 @@ export function repositionCampaignArmyForFaction(
   armyId: string,
   targetProvinceId: string,
 ): CampaignState {
+  assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
   const army = state.armies[factionId].find(
     (candidate) => candidate.id === armyId,
@@ -629,6 +776,7 @@ export function beginCampaignSiege(
   armyId: string,
   targetProvinceId: string,
 ): CampaignState {
+  assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
   const factionId = state.playerFactionId;
   const army = state.armies[factionId].find(
@@ -689,11 +837,57 @@ export function moveCampaignArmy(
   );
 }
 
+function drawCampaignReward(
+  state: CampaignState,
+  provinceId: string,
+): { pendingReward: CampaignState['pendingReward']; rngState: number } {
+  const owned = new Set([
+    ...state.historicalUnlocks.faction,
+    ...state.historicalUnlocks.neutral,
+  ]);
+  const factionCards = historicalCards.filter(
+    (card) =>
+      card.poolGroup === state.playerFactionId && !owned.has(card.id),
+  );
+  const neutralCards = historicalCards.filter(
+    (card) => card.poolGroup === 'neutral' && !owned.has(card.id),
+  );
+  if (factionCards.length + neutralCards.length === 0) {
+    return { pendingReward: null, rngState: state.rngState };
+  }
+
+  let rngState = state.rngState;
+  const factionShuffle = shuffleWithSeed(factionCards, rngState);
+  rngState = factionShuffle.nextState;
+  const neutralShuffle = shuffleWithSeed(neutralCards, rngState);
+  rngState = neutralShuffle.nextState;
+  const cardIds: string[] = [];
+  if (factionShuffle.items[0]) cardIds.push(factionShuffle.items[0].id);
+  if (neutralShuffle.items[0]) cardIds.push(neutralShuffle.items[0].id);
+  const remaining = shuffleWithSeed(
+    [
+      ...factionShuffle.items.slice(1),
+      ...neutralShuffle.items.slice(1),
+    ],
+    rngState,
+  );
+  rngState = remaining.nextState;
+  while (cardIds.length < 3 && remaining.items.length > 0) {
+    const card = remaining.items.shift();
+    if (card) cardIds.push(card.id);
+  }
+  return {
+    pendingReward: { provinceId, cardIds },
+    rngState,
+  };
+}
+
 export function resolveCampaignBattle(
   state: CampaignState,
   battle: CampaignBattle,
   winner: 'attacker' | 'defender' | 'draw',
 ): CampaignState {
+  assertNoPendingReward(state);
   if (winner !== 'attacker') return state;
 
   const attackerArmy = state.armies[battle.attackerFactionId].find(
@@ -792,9 +986,17 @@ export function resolveCampaignBattle(
   const playerHasProvinces = CAMPAIGN_PROVINCES.some(
     (province) => ownership[province.id] === state.playerFactionId,
   );
+  const isOver =
+    state.isOver ||
+    ownsAllProvinces ||
+    (!playerHasProvinces && state.playerFactionId !== battle.attackerFactionId);
+  const reward =
+    battle.attackerFactionId === state.playerFactionId && !isOver
+      ? drawCampaignReward(state, battle.targetProvinceId)
+      : { pendingReward: null, rngState };
   return {
     ...state,
-    rngState,
+    rngState: reward.rngState,
     ownership,
     conquests,
     armies,
@@ -803,14 +1005,78 @@ export function resolveCampaignBattle(
         siege.targetProvinceId !== battle.targetProvinceId &&
         siege.armyId !== battle.attackerArmyId,
     ),
-    isOver:
-      state.isOver ||
-      ownsAllProvinces ||
-      (!playerHasProvinces && state.playerFactionId !== battle.attackerFactionId),
+    pendingReward: reward.pendingReward,
+    isOver,
+  };
+}
+
+export function chooseCampaignReward(
+  state: CampaignState,
+  cardId: string,
+): CampaignState {
+  const pendingReward = state.pendingReward;
+  if (!pendingReward || !pendingReward.cardIds.includes(cardId)) {
+    throw new RangeError(`Card is not an available campaign reward: ${cardId}`);
+  }
+  const card = historicalCardById.get(cardId);
+  if (!card) throw new RangeError(`Unknown historical card: ${cardId}`);
+
+  const historicalUnlocks =
+    card.poolGroup === 'neutral'
+      ? {
+          ...state.historicalUnlocks,
+          neutral: [...state.historicalUnlocks.neutral, cardId],
+        }
+      : card.poolGroup === state.playerFactionId
+        ? {
+            ...state.historicalUnlocks,
+            faction: [...state.historicalUnlocks.faction, cardId],
+          }
+        : null;
+  if (!historicalUnlocks) {
+    throw new RangeError(`Historical reward belongs to another faction: ${cardId}`);
+  }
+  return { ...state, historicalUnlocks, pendingReward: null };
+}
+
+export function setCampaignHistoricalSwaps(
+  state: CampaignState,
+  swaps: CampaignHistoricalSwaps,
+): CampaignState {
+  assertNoPendingReward(state);
+  if (state.isOver) throw new RangeError('Campaign is already over');
+  const unlocked = new Set([
+    ...state.historicalUnlocks.faction,
+    ...state.historicalUnlocks.neutral,
+  ]);
+  for (const [poolGroup, cardIds, limit] of [
+    [state.playerFactionId, swaps.faction, 3],
+    ['neutral', swaps.neutral, 2],
+  ] as const) {
+    if (cardIds.length > limit || new Set(cardIds).size !== cardIds.length) {
+      throw new RangeError(`Invalid historical swaps for pool ${poolGroup}`);
+    }
+    if (
+      cardIds.some(
+        (cardId) =>
+          !unlocked.has(cardId) ||
+          historicalCardById.get(cardId)?.poolGroup !== poolGroup,
+      )
+    ) {
+      throw new RangeError(`Historical swap is not unlocked for pool ${poolGroup}`);
+    }
+  }
+  return {
+    ...state,
+    historicalSwaps: {
+      faction: [...swaps.faction],
+      neutral: [...swaps.neutral],
+    },
   };
 }
 
 export function advanceCampaignTurn(state: CampaignState): CampaignState {
+  assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
   if (state.armies[state.playerFactionId].some((army) => !army.movedThisTurn)) {
     throw new RangeError('All player armies must move before ending the year');

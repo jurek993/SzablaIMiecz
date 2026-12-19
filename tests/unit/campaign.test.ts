@@ -3,9 +3,11 @@ import {
   CAMPAIGN_EDGES,
   CAMPAIGN_PROVINCES,
 } from '../../src/content/campaign';
+import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
   advanceCampaignTurn,
   beginCampaignSiege,
+  chooseCampaignReward,
   createCampaignState,
   getCampaignSiege,
   getAvailableCampaignMoves,
@@ -14,6 +16,7 @@ import {
   repositionCampaignArmyForFaction,
   resolveCampaignBattle,
   selectCampaignArmy,
+  setCampaignHistoricalSwaps,
 } from '../../src/game/campaign';
 
 describe('campaign setup', () => {
@@ -68,6 +71,46 @@ describe('campaign setup', () => {
         deckSize: 20,
       }),
     ]);
+    expect(state.historicalUnlocks).toEqual({
+      faction: CARD_DEFINITIONS.filter(
+        (card) => card.source === 'historical' && card.poolGroup === 'poland',
+      )
+        .slice(0, 2)
+        .map((card) => card.id),
+      neutral: ['hist_nt_kozacy_zap', 'hist_nt_dzik'],
+    });
+
+  });
+
+  it('validates pre-battle historical card swaps against unlocks and limits', () => {
+    const campaign = createCampaignState(43);
+    const factionCard = campaign.historicalUnlocks.faction[0];
+    const neutralCard = campaign.historicalUnlocks.neutral[0];
+    if (!factionCard || !neutralCard) {
+      throw new Error('Expected starter historical cards');
+    }
+
+    const updated = setCampaignHistoricalSwaps(campaign, {
+      faction: [factionCard],
+      neutral: [neutralCard],
+    });
+
+    expect(updated.historicalSwaps).toEqual({
+      faction: [factionCard],
+      neutral: [neutralCard],
+    });
+    expect(() =>
+      setCampaignHistoricalSwaps(campaign, {
+        faction: ['hist_pl_tabor'],
+        neutral: [],
+      }),
+    ).toThrow('Historical swap is not unlocked');
+    expect(() =>
+      setCampaignHistoricalSwaps(campaign, {
+        faction: [factionCard, factionCard],
+        neutral: [],
+      }),
+    ).toThrow('Invalid historical swaps');
   });
 
   it('uses the seed for randomized campaign ownership and deployment', () => {
@@ -174,6 +217,81 @@ describe('campaign setup', () => {
       fromProvinceId: 'wied',
       targetProvinceId: 'krak',
     });
+    expect(
+      resolveCampaignBattle(attack.state, attack.battle, 'attacker')
+        .pendingReward,
+    ).toBeNull();
+  });
+
+  it('creates a seeded three-card reward after the player conquers a province', () => {
+    const campaign = createCampaignState(919);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const march = moveCampaignArmy(campaign, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    const nextTurn = advanceCampaignTurn(march.state);
+    const attack = moveCampaignArmy(nextTurn, army.id, 'wied');
+    if (attack.type !== 'battle') throw new Error('Expected a campaign battle');
+
+    const rewardState = resolveCampaignBattle(
+      attack.state,
+      attack.battle,
+      'attacker',
+    );
+    const replay = resolveCampaignBattle(
+      attack.state,
+      attack.battle,
+      'attacker',
+    );
+    const reward = rewardState.pendingReward;
+    if (!reward) throw new Error('Expected a historical-card reward');
+
+    expect(replay.pendingReward).toEqual(reward);
+    expect(reward.cardIds).toHaveLength(3);
+    expect(
+      reward.cardIds.some(
+        (id) =>
+          CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup ===
+          'poland',
+      ),
+    ).toBe(true);
+    expect(
+      reward.cardIds.some(
+        (id) =>
+          CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup ===
+          'neutral',
+      ),
+    ).toBe(true);
+    expect(
+      reward.cardIds.every((id) =>
+        CARD_DEFINITIONS.some(
+          (card) => card.source === 'historical' && card.id === id,
+        ),
+      ),
+    ).toBe(true);
+
+    const chosen = reward.cardIds[0];
+    if (!chosen) throw new Error('Expected a reward card option');
+    const unlocked = chooseCampaignReward(rewardState, chosen);
+    const chosenCard = CARD_DEFINITIONS.find((card) => card.id === chosen);
+    expect(chosenCard).toBeDefined();
+    expect(unlocked.historicalUnlocks).toEqual({
+      faction:
+        chosenCard?.poolGroup === 'poland'
+          ? [...rewardState.historicalUnlocks.faction, chosen]
+          : rewardState.historicalUnlocks.faction,
+      neutral:
+        chosenCard?.poolGroup === 'neutral'
+          ? [...rewardState.historicalUnlocks.neutral, chosen]
+          : rewardState.historicalUnlocks.neutral,
+    });
+    expect(unlocked.pendingReward).toBeNull();
+    expect(() => advanceCampaignTurn(rewardState)).toThrow(
+      'Choose a campaign reward before continuing',
+    );
+    expect(() => chooseCampaignReward(unlocked, chosen)).toThrow(
+      'Card is not an available campaign reward',
+    );
   });
 
   it('lets an AI army regroup to a friendly province on the front', () => {

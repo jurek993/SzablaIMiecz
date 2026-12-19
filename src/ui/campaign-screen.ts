@@ -1,4 +1,5 @@
 import { CAMPAIGN_EDGES, CAMPAIGN_PROVINCES } from '../content/campaign';
+import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import {
   getAvailableCampaignMoves,
@@ -9,6 +10,7 @@ export interface CampaignScreenActions {
   onSelectArmy(armyId: string): void;
   onMove(targetProvinceId: string): void;
   onEndYear(): void;
+  onChooseReward(cardId: string): void;
   onMenu(): void;
 }
 
@@ -81,7 +83,7 @@ export function mountCampaignScreen(
         (candidate) => candidate.id === state.playerFactionId,
       );
       const leader = faction?.leaders[army.leaderIndex]?.name.split(' — ')[0];
-      return `<button type="button" class="campaign-army-choice${army.id === state.selectedArmyId ? ' selected' : ''}" data-army-id="${escapeHtml(army.id)}"${army.movedThisTurn || state.isOver ? ' disabled' : ''}>${escapeHtml(leader ?? 'Armia')} — ${escapeHtml(province?.name ?? army.provinceId)} · ${army.deckSize}/20 kart</button>`;
+      return `<button type="button" class="campaign-army-choice${army.id === state.selectedArmyId ? ' selected' : ''}" data-army-id="${escapeHtml(army.id)}"${army.movedThisTurn || state.isOver || state.pendingReward ? ' disabled' : ''}>${escapeHtml(leader ?? 'Armia')} — ${escapeHtml(province?.name ?? army.provinceId)} · ${army.deckSize}/20 kart</button>`;
     })
     .join('');
   const season = {
@@ -90,6 +92,19 @@ export function mountCampaignScreen(
     autumn: 'Jesień',
     winter: 'Zima',
   }[state.season];
+  const rewardMarkup = state.pendingReward
+    ? (() => {
+        const cards = state.pendingReward.cardIds.map((cardId) => {
+          const card = CARD_DEFINITIONS.find(
+            (candidate) =>
+              candidate.id === cardId && candidate.source === 'historical',
+          );
+          if (!card) throw new RangeError(`Unknown campaign reward: ${cardId}`);
+          return `<button type="button" class="campaign-reward-card" data-reward-card="${escapeHtml(card.id)}"><strong>${escapeHtml(card.name)}</strong><span>${escapeHtml(card.armTag ?? '')}</span><p>${escapeHtml(card.desc ?? '')}</p></button>`;
+        });
+        return `<div class="campaign-reward-backdrop"><section class="campaign-panel campaign-reward-dialog" role="dialog" aria-modal="true" aria-labelledby="campaignRewardTitle"><h2 id="campaignRewardTitle">🏆 Podbój ${escapeHtml(provinceById.get(state.pendingReward.provinceId)?.name ?? state.pendingReward.provinceId)} — wybierz kartę historyczną</h2><p>Ta karta zostanie na stałe odblokowana w tej kampanii.</p><div class="campaign-reward-list">${cards.join('')}</div></section></div>`;
+      })()
+    : '';
 
   root.innerHTML = `
     <section class="campaign-screen">
@@ -109,13 +124,20 @@ export function mountCampaignScreen(
           <div class="campaign-armies-list">${armyButtons || '<p>Brak armii.</p>'}</div>
           <p>${selectedArmy ? 'Wybierz połączoną prowincję na mapie.' : 'Wybierz armię, aby wyznaczyć jej ruch.'}</p>
           ${state.isOver ? '<p class="campaign-finished" role="status">Kampania zakończona.</p>' : ''}
-          <button type="button" class="menu-btn primary" data-action="campaign-end-year"${!state.isOver && (allPlayerArmiesMoved || state.armies[state.playerFactionId].length === 0) ? '' : ' disabled'}>Koniec roku</button>
+          <button type="button" class="menu-btn primary" data-action="campaign-end-year"${!state.isOver && !state.pendingReward && (allPlayerArmiesMoved || state.armies[state.playerFactionId].length === 0) ? '' : ' disabled'}>Koniec roku</button>
         </aside>
       </div>
+      ${rewardMarkup}
     </section>`;
 
   const handleClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
+    const rewardButton =
+      event.target.closest<HTMLButtonElement>('[data-reward-card]');
+    if (rewardButton?.dataset.rewardCard) {
+      actions.onChooseReward(rewardButton.dataset.rewardCard);
+      return;
+    }
     const armyButton = event.target.closest<HTMLButtonElement>('[data-army-id]');
     if (armyButton?.dataset.armyId) {
       actions.onSelectArmy(armyButton.dataset.armyId);
