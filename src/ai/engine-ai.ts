@@ -245,6 +245,16 @@ function playAction(
   ) {
     action.portChoice =
       side.powder < 3 || side.deck.length === 0 ? 'powder' : 'exchange';
+    if (action.portChoice === 'exchange') {
+      const exchange = side.hand
+        .filter((instance) => instance.uid !== card.uid)
+        .sort(
+          (left, right) =>
+            definitionFor(left.definitionId).str -
+            definitionFor(right.definitionId).str,
+        )[0];
+      if (exchange) action.discardCardUid = exchange.uid;
+    }
   }
   if (definition.ability === 'hist_herreruelos') {
     const ranged = side.board.ranged;

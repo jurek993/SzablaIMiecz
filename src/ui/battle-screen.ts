@@ -228,10 +228,371 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
   </div>`;
 }
 
+interface PlaySelection {
+  row: BattleRow;
+  targetCardUid?: string;
+  targetCardUids?: string[];
+  targetPosition?: number;
+  salwaTargetUid?: string;
+  discardCardUid?: string;
+  swapHandCardUid?: string;
+  marketChoice?: 'powder' | 'scout';
+  portChoice?: 'powder' | 'exchange' | 'skip';
+  spendFireBoost?: boolean;
+}
+
+const rowChoiceAbilities = new Set([
+  'horn',
+  'hist_tyfus',
+  'hist_cabinet_noir',
+  'hist_kontrmarsz',
+]);
+
+const targetAbilities = new Set([
+  'decoy',
+  'hist_conde',
+  'hist_deliler',
+  'hist_dziala_szw',
+  'hist_galeon',
+  'hist_herreruelos',
+  'hist_humbaraci',
+  'hist_lisowczycy',
+  'hist_potosi',
+  'hist_tatarzy_kr',
+  'sp_white_flag',
+  'sp_aztec_gold',
+]);
+
+function isBattleRow(value: string | undefined): value is BattleRow {
+  return value === 'close' || value === 'ranged' || value === 'siege';
+}
+
+function cardRows(definition: ReturnType<typeof cardDefinition>): BattleRow[] {
+  if (definition.row === 'agile') return ['close', 'ranged'];
+  if (rowChoiceAbilities.has(definition.ability)) {
+    return ['close', 'ranged', 'siege'];
+  }
+  if (
+    definition.row === 'close' ||
+    definition.row === 'ranged' ||
+    definition.row === 'siege'
+  ) {
+    return [definition.row];
+  }
+  return ['close'];
+}
+
+function selectionButton(
+  action: string,
+  label: string,
+  value?: string | number,
+  selected = false,
+  disabled = false,
+): string {
+  const valueAttribute =
+    value === undefined ? '' : ` data-value="${escapeHtml(value)}"`;
+  return `<button type="button" class="action-pill selection-option${selected ? ' selected-option' : ''}" data-action="${action}"${valueAttribute} aria-pressed="${selected}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
+}
+
+function targetCandidates(
+  state: BattleState,
+  ability: string,
+  salwa = false,
+): Array<{ uid: string; label: string }> {
+  if (!salwa && !targetAbilities.has(ability)) return [];
+  if (
+    !salwa &&
+    ability === 'hist_conde' &&
+    (state.sides.player.fireTokens <= 0 ||
+      state.sides.ai.board.close.every(
+        (instance) => cardDefinition(instance).hero,
+      ))
+  ) {
+    return [];
+  }
+  if (
+    !salwa &&
+    ability === 'hist_deliler' &&
+    (state.sides.ai.morale.close > 0 ||
+      state.sides.ai.board.close.every(
+        (instance) => cardDefinition(instance).hero,
+      ))
+  ) {
+    return [];
+  }
+  if (!salwa && ability === 'hist_dziala_szw' && state.sides.player.powder <= 0) {
+    return [];
+  }
+  const opposingSide = state.sides.ai;
+  const ownSide = state.sides.player;
+  const targetRows: BattleRow[] = salwa
+    ? ['close', 'ranged', 'siege']
+    : ability === 'hist_herreruelos'
+      ? ['ranged']
+      : ability === 'decoy' || ability === 'sp_white_flag'
+        ? ['close', 'ranged', 'siege']
+      : ability === 'hist_conde' || ability === 'hist_deliler'
+        ? ['close']
+        : ability === 'hist_lisowczycy' || ability === 'hist_tatarzy_kr'
+          ? ['ranged']
+          : ['close', 'ranged', 'siege'];
+  const owner =
+    !salwa &&
+    (ability === 'hist_herreruelos' ||
+      ability === 'decoy' ||
+      ability === 'sp_white_flag')
+      ? ownSide
+      : opposingSide;
+
+  return targetRows.flatMap((row) =>
+    owner.board[row]
+      .filter((instance) => {
+        const definition = cardDefinition(instance);
+        if (definition.hero) return false;
+        if (salwa) return !definition.special && !definition.traitor;
+        if (
+          ability === 'hist_herreruelos' ||
+          ability === 'decoy' ||
+          ability === 'sp_white_flag'
+        ) {
+          return !definition.immovable;
+        }
+        if (
+          ability === 'hist_potosi' ||
+          ability === 'sp_aztec_gold'
+        ) {
+          return (
+            row === 'ranged' &&
+            !definition.immovable &&
+            scoreBattleCard(state, 'ai', row, instance) <= 6
+          );
+        }
+        return true;
+      })
+      .map((instance) => ({
+        uid: instance.uid,
+        label: `${cardDefinition(instance).name} — ${rows.find((item) => item.id === row)?.name ?? row}`,
+      })),
+  );
+}
+
+function playSelectionMarkup(
+  state: BattleState,
+  selectedCardUid: string | null,
+  selection: PlaySelection | null,
+): string {
+  if (!selectedCardUid || !selection) return '';
+  const selectedCard = state.sides.player.hand.find(
+    (instance) => instance.uid === selectedCardUid,
+  );
+  if (!selectedCard) return '';
+  const definition = cardDefinition(selectedCard);
+  const ability = definition.ability;
+  const controls: string[] = [];
+
+  const availableRows = cardRows(definition);
+  if (availableRows.length > 1) {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz rząd">${availableRows
+        .map((row) =>
+          selectionButton(
+            'choose-row',
+            rows.find((item) => item.id === row)?.name ?? row,
+            row,
+            selection.row === row,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
+  if (ability === 'hist_markietanka') {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz wsparcie">${selectionButton('choose-market', '💥 +1 Proch', 'powder', selection.marketChoice === 'powder', state.sides.player.powder >= 3)}${selectionButton('choose-market', '🕶️ Podejrzyj odwód', 'scout', selection.marketChoice === 'scout')}</div>`,
+    );
+  }
+  if (ability === 'hist_galeon' && state.terrainId === 'port') {
+    const hasExchange =
+      state.sides.player.hand.length > 1 &&
+      state.sides.player.deck.length > 0;
+    const noPortOption =
+      state.sides.player.powder >= 3 && !hasExchange;
+    controls.push(
+      `<div class="selection-group" aria-label="Premia Portu">${selectionButton('choose-port', '💥 +1 Proch', 'powder', selection.portChoice === 'powder', state.sides.player.powder >= 3)}${selectionButton('choose-port', '🃏 Wymień kartę', 'exchange', selection.portChoice === 'exchange', !hasExchange)}${noPortOption ? selectionButton('choose-port', '✓ Pomiń', 'skip', selection.portChoice === 'skip') : ''}</div>`,
+    );
+  }
+
+  const effectTargets = targetCandidates(state, ability);
+  if (effectTargets.length > 0) {
+    controls.push(
+      `<div class="selection-group" aria-label="${ability === 'sp_white_flag' ? 'Wybierz do dwóch jednostek' : 'Wybierz cel'}">${effectTargets
+        .map(({ uid, label }) =>
+          selectionButton(
+            'choose-target',
+            label,
+            uid,
+            ability === 'sp_white_flag'
+              ? selection.targetCardUids?.includes(uid) ?? false
+              : selection.targetCardUid === uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
+  if (ability === 'hist_herreruelos' && selection.targetCardUid) {
+    const ranged = state.sides.player.board.ranged.filter(
+      (instance) => instance.uid !== selection.targetCardUid,
+    );
+    const positions = Array.from({ length: ranged.length + 1 }, (_, index) => {
+      const label =
+        ranged.length === 0
+          ? 'Jedyna karta'
+          : index === 0
+            ? `Początek — przed ${cardDefinition(ranged[0]).name}`
+            : index === ranged.length
+              ? `Koniec — za ${cardDefinition(ranged[index - 1]).name}`
+              : `Między ${cardDefinition(ranged[index - 1]).name} i ${cardDefinition(ranged[index]).name}`;
+      return selectionButton(
+        'choose-position',
+        label,
+        index,
+        selection.targetPosition === index,
+      );
+    });
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz pozycję">${positions.join('')}</div>`,
+    );
+  }
+
+  if (
+    ability === 'hist_galeon' &&
+    selection.portChoice === 'exchange' &&
+    state.sides.player.hand.length > 1 &&
+    state.sides.player.deck.length > 0
+  ) {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${state.sides.player.hand
+        .filter((instance) => instance.uid !== selectedCardUid)
+        .map((instance) =>
+          selectionButton(
+            'choose-discard',
+            cardDefinition(instance).name,
+            instance.uid,
+            selection.discardCardUid === instance.uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
+  if (
+    ability === 'hist_cabinet_noir' &&
+    state.sides.player.hand.length > 1 &&
+    state.sides.player.deck.length > 0
+  ) {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${state.sides.player.hand
+        .filter((instance) => instance.uid !== selectedCardUid)
+        .map((instance) =>
+          selectionButton(
+            'choose-swap',
+            cardDefinition(instance).name,
+            instance.uid,
+            selection.swapHandCardUid === instance.uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
+  const salwaIsActive =
+    state.sides.player.activeOrder === 'salwa' &&
+    !state.sides.player.orderTriggered &&
+    (selection.row === 'ranged' || selection.row === 'siege');
+  if (salwaIsActive) {
+    const targets = targetCandidates(state, ability, true);
+    if (targets.length > 1) {
+      controls.push(
+        `<div class="selection-group" aria-label="Wybierz cel Salwy">${targets
+          .map(({ uid, label }) =>
+            selectionButton(
+              'choose-salwa-target',
+              label,
+              uid,
+              selection.salwaTargetUid === uid,
+            ),
+          )
+          .join('')}</div>`,
+      );
+    }
+  }
+
+  if (
+    selection.row === 'close' &&
+    selection.targetCardUid !== 'RESERVE' &&
+    definition.row !== 'special' &&
+    !definition.hero &&
+    !definition.special &&
+    !definition.traitor &&
+    ability !== 'spy' &&
+    ability !== 'hist_conde' &&
+    state.sides.player.fireTokens > 0
+  ) {
+    controls.push(
+      `<div class="selection-group">${selectionButton('toggle-fire', selection.spendFireBoost ? '🔥 Ogień: WŁ. (+2)' : '🔥 Ogień: WYŁ.', undefined, selection.spendFireBoost === true)}</div>`,
+    );
+  }
+
+  if (definition.canReserve && !state.sides.player.reserve) {
+    controls.push(
+      `<div class="selection-group">${selectionButton('choose-reserve', '🕶️ Odwód → Walka Wręcz', 'close', selection.targetCardUid === 'RESERVE' && selection.row === 'close')}${selectionButton('choose-reserve', '🕶️ Odwód → Dystans', 'ranged', selection.targetCardUid === 'RESERVE' && selection.row === 'ranged')}</div>`,
+    );
+  }
+
+  const needsMarketChoice = ability === 'hist_markietanka';
+  const needsPortChoice = ability === 'hist_galeon' && state.terrainId === 'port';
+  const needsSwap =
+    ability === 'hist_cabinet_noir' &&
+    state.sides.player.hand.length > 1 &&
+    state.sides.player.deck.length > 0;
+  const needsDiscard =
+    ability === 'hist_galeon' &&
+    selection.portChoice === 'exchange' &&
+    state.sides.player.hand.length > 1 &&
+    state.sides.player.deck.length > 0;
+  const needsPosition =
+    ability === 'hist_herreruelos' &&
+    selection.targetCardUid !== undefined &&
+    selection.targetCardUid !== 'RESERVE';
+  const needsDecoyTarget =
+    ability === 'decoy' && effectTargets.length > 0
+      ? !selection.targetCardUid
+      : ability === 'decoy';
+  const needsWhiteFlagTarget =
+    ability === 'sp_white_flag' &&
+    effectTargets.length > 0 &&
+    (selection.targetCardUids?.length ?? 0) === 0;
+  const canPlay =
+    (!needsMarketChoice || selection.marketChoice !== undefined) &&
+    (!needsPortChoice || selection.portChoice !== undefined) &&
+    (!needsSwap || selection.swapHandCardUid !== undefined) &&
+    (!needsDiscard || selection.discardCardUid !== undefined) &&
+    !needsDecoyTarget &&
+    !needsWhiteFlagTarget &&
+    (!needsPosition || selection.targetPosition !== undefined);
+  controls.push(
+    `<div class="selection-group">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}</div>`,
+  );
+
+  return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${controls.join('')}</div>`;
+}
+
 export function renderBattleScreen(
   state: BattleState,
   selectedCardUid: string | null = null,
   errorMessage = '',
+  selection: PlaySelection | null = null,
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -280,6 +641,7 @@ export function renderBattleScreen(
         <span class="res-pill" id="hudPowderPill">💥 Proch: ${state.sides.player.powder}/3</span>
         ${playerReserve}${enemyReserve}
       </div>
+      ${playSelectionMarkup(state, selectedCardUid, selection)}
       <div class="hand-dock">
         <div class="hand-viewport"><div class="hand-strip" id="playerHand">${playerHand}</div></div>
       </div>
@@ -299,15 +661,22 @@ export function mountBattleScreen(
 ): BattleScreenController {
   let state = initialState;
   let selectedCardUid: string | null = null;
+  let selection: PlaySelection | null = null;
   let errorMessage = '';
 
   const render = () => {
-    root.innerHTML = renderBattleScreen(state, selectedCardUid, errorMessage);
+    root.innerHTML = renderBattleScreen(
+      state,
+      selectedCardUid,
+      errorMessage,
+      selection,
+    );
   };
   const dispatch = (action: BattleAction) => {
     try {
       state = onAction(action);
       selectedCardUid = null;
+      selection = null;
       errorMessage = '';
     } catch (error) {
       if (!(error instanceof BattleActionError || error instanceof RangeError)) {
@@ -324,25 +693,227 @@ export function mountBattleScreen(
 
     switch (control.dataset.action) {
       case 'select-card':
-        selectedCardUid = control.dataset.cardUid ?? null;
-        errorMessage = '';
-        render();
-        return;
-      case 'play-row': {
-        const row = control.dataset.row;
         if (
-          control.dataset.side !== 'player' ||
-          !selectedCardUid ||
-          (row !== 'close' && row !== 'ranged' && row !== 'siege')
+          state.phase !== 'PLAYER_TURN' ||
+          state.activePlayer !== 'player' ||
+          state.sides.player.passed
         ) {
           return;
         }
-        dispatch({
+        if (control.dataset.cardUid === selectedCardUid) {
+          selectedCardUid = null;
+          selection = null;
+          errorMessage = '';
+          render();
+          return;
+        }
+        selectedCardUid = control.dataset.cardUid ?? null;
+        if (selectedCardUid) {
+          const instance = state.sides.player.hand.find(
+            (card) => card.uid === selectedCardUid,
+          );
+          if (!instance) return;
+          const definition = cardDefinition(instance);
+          selection = {
+            row: cardRows(definition)[0],
+          };
+        } else {
+          selection = null;
+        }
+        errorMessage = '';
+        render();
+        return;
+      case 'choose-row':
+        if (selection && isBattleRow(control.dataset.value)) {
+          selection = {
+            ...selection,
+            row: control.dataset.value,
+            spendFireBoost:
+              control.dataset.value === 'close'
+                ? selection.spendFireBoost
+                : false,
+          };
+          render();
+        }
+        return;
+      case 'choose-target':
+        if (selection && control.dataset.value) {
+          const selectedInstance = state.sides.player.hand.find(
+            (instance) => instance.uid === selectedCardUid,
+          );
+          const ability = selectedInstance
+            ? cardDefinition(selectedInstance).ability
+            : '';
+          if (ability === 'sp_white_flag') {
+            const selectedTargets = selection.targetCardUids ?? [];
+            selection = {
+              ...selection,
+              targetCardUids: selectedTargets.includes(control.dataset.value)
+                ? selectedTargets.filter((uid) => uid !== control.dataset.value)
+                : selectedTargets.length < 2
+                  ? [...selectedTargets, control.dataset.value]
+                  : selectedTargets,
+            };
+          } else {
+            selection = {
+              ...selection,
+              targetCardUid: control.dataset.value,
+              targetPosition: undefined,
+            };
+          }
+          render();
+        }
+        return;
+      case 'choose-position':
+        if (selection && control.dataset.value !== undefined) {
+          selection = {
+            ...selection,
+            targetPosition: Number(control.dataset.value),
+          };
+          render();
+        }
+        return;
+      case 'choose-market':
+        if (
+          selection &&
+          (control.dataset.value === 'powder' ||
+            control.dataset.value === 'scout')
+        ) {
+          selection = {
+            ...selection,
+            marketChoice: control.dataset.value,
+          };
+          render();
+        }
+        return;
+      case 'choose-port':
+        if (
+          selection &&
+          (control.dataset.value === 'powder' ||
+            control.dataset.value === 'exchange' ||
+            control.dataset.value === 'skip')
+        ) {
+          selection = {
+            ...selection,
+            portChoice: control.dataset.value,
+            discardCardUid: undefined,
+          };
+          render();
+        }
+        return;
+      case 'choose-discard':
+        if (selection && control.dataset.value) {
+          selection = {
+            ...selection,
+            discardCardUid: control.dataset.value,
+          };
+          render();
+        }
+        return;
+      case 'choose-swap':
+        if (selection && control.dataset.value) {
+          selection = {
+            ...selection,
+            swapHandCardUid: control.dataset.value,
+          };
+          render();
+        }
+        return;
+      case 'choose-salwa-target':
+        if (selection && control.dataset.value) {
+          selection = {
+            ...selection,
+            salwaTargetUid: control.dataset.value,
+          };
+          render();
+        }
+        return;
+      case 'toggle-fire':
+        if (selection) {
+          selection = {
+            ...selection,
+            spendFireBoost: !selection.spendFireBoost,
+          };
+          render();
+        }
+        return;
+      case 'choose-reserve':
+        if (
+          selection &&
+          (control.dataset.value === 'close' ||
+            control.dataset.value === 'ranged')
+        ) {
+          selection = {
+            ...selection,
+            row: control.dataset.value,
+            targetCardUid: 'RESERVE',
+            spendFireBoost: false,
+          };
+          render();
+        }
+        return;
+      case 'play-selected': {
+        if (!selectedCardUid || !selection) return;
+        const action: BattleAction = {
           type: 'PLAY_CARD',
           actor: 'player',
           cardUid: selectedCardUid,
-          row,
-        });
+          row: selection.row,
+          ...(selection.targetCardUid
+            ? { targetCardUid: selection.targetCardUid }
+            : {}),
+          ...(selection.targetCardUids
+            ? { targetCardUids: selection.targetCardUids }
+            : {}),
+          ...(selection.targetPosition !== undefined
+            ? { targetPosition: selection.targetPosition }
+            : {}),
+          ...(selection.salwaTargetUid
+            ? { salwaTargetUid: selection.salwaTargetUid }
+            : {}),
+          ...(selection.discardCardUid
+            ? { discardCardUid: selection.discardCardUid }
+            : {}),
+          ...(selection.swapHandCardUid
+            ? { swapHandCardUid: selection.swapHandCardUid }
+            : {}),
+          ...(selection.marketChoice
+            ? { marketChoice: selection.marketChoice }
+            : {}),
+          ...(selection.portChoice
+            ? {
+                portChoice:
+                  selection.portChoice === 'skip'
+                    ? 'exchange'
+                    : selection.portChoice,
+              }
+            : {}),
+          ...(selection.spendFireBoost
+            ? { spendFireBoost: true }
+            : {}),
+        };
+        dispatch(action);
+        return;
+      }
+      case 'play-row': {
+        const row = control.dataset.row;
+        const selectedCard = state.sides.player.hand.find(
+          (instance) => instance.uid === selectedCardUid,
+        );
+        if (
+          control.dataset.side === 'player' &&
+          selection &&
+          selectedCard &&
+          isBattleRow(row) &&
+          cardRows(cardDefinition(selectedCard)).includes(row)
+        ) {
+          selection = {
+            ...selection,
+            row,
+            spendFireBoost: row === 'close' ? selection.spendFireBoost : false,
+          };
+          render();
+        }
         return;
       }
       case 'pass':
@@ -367,6 +938,7 @@ export function mountBattleScreen(
     update(nextState) {
       state = nextState;
       selectedCardUid = null;
+      selection = null;
       errorMessage = '';
       render();
     },

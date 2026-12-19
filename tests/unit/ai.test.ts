@@ -46,6 +46,60 @@ describe('engine-based AI', () => {
       .toHaveLength(1);
   });
 
+  it('chooses a valid hand card for Galeon exchange at Port', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const lowUnit = CARD_DEFINITIONS.filter(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    ).sort((left, right) => left.str - right.str)[0];
+    const deckCard = CARD_DEFINITIONS.find(
+      (card) => card.id !== galeon?.id && card.id !== lowUnit?.id,
+    );
+    if (!galeon || !lowUnit || !deckCard) {
+      throw new Error('Expected Galeon, a low-strength unit, and a deck card');
+    }
+
+    const created = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      starter: 'ai',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        hand: [
+          { uid: 'ai-galeon', definitionId: galeon.id, damage: 0, bonus: 0 },
+          { uid: 'ai-low-unit', definitionId: lowUnit.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'ai-deck-card', definitionId: deckCard.id, damage: 0, bonus: 0 }],
+      },
+    });
+    const state = {
+      ...created,
+      sides: {
+        ...created.sides,
+        ai: { ...created.sides.ai, powder: 3 },
+      },
+    };
+    const order = chooseAiAction(state, 'ai');
+    const afterOrder = applyBattleAction(state, order).state;
+    const play = chooseAiAction(afterOrder, 'ai');
+
+    expect(play).toMatchObject({
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-galeon',
+      portChoice: 'exchange',
+      discardCardUid: 'ai-low-unit',
+    });
+    expect(() => applyBattleAction(afterOrder, play)).not.toThrow();
+  });
+
   it('simulates a seeded AI battle deterministically without mutating its input', () => {
     const unit = CARD_DEFINITIONS.find(
       (card) =>

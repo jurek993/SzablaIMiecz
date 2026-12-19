@@ -51,7 +51,7 @@ test('battle screen sends player actions through the engine', async ({ page }) =
   });
 
   await page.getByRole('button', { name: `Wybierz kartę ${cardName}` }).click();
-  await page.getByRole('button', { name: 'Gracz — Walka Wręcz' }).click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
 
   await expect(page.locator('#cards-player-close')).toContainText(cardName);
   await expect(page.locator('#playerTotalScore')).not.toHaveText('0');
@@ -83,6 +83,286 @@ test('battle screen displays engine action errors', async ({ page }) => {
 
   await page.getByRole('button', { name: '🏳️ Pasuj' }).click();
   await expect(page.getByRole('alert')).toHaveText('Rejected by battle engine');
+});
+
+test('battle screen sends Markietanka support choice to the engine', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const card = CARD_DEFINITIONS.find(
+      (definition) => definition.ability === 'hist_markietanka',
+    );
+    if (!card) throw new Error('Expected Markietanka definition');
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'market-card', definitionId: card.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      document.body.dataset.lastAction = JSON.stringify(action);
+      return state;
+    });
+  });
+
+  await page.getByRole('button', { name: 'Wybierz kartę Markietanka' }).click();
+  await page.getByRole('button', { name: /Podejrzyj odwód/ }).click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-last-action',
+    /"marketChoice":"scout"/,
+  );
+});
+
+test('battle screen sends the selected Galeon exchange card to the engine', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ applyBattleAction, createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const galeon = CARD_DEFINITIONS.find(
+      (definition) => definition.ability === 'hist_galeon',
+    );
+    const handCard = CARD_DEFINITIONS.find(
+      (definition) => definition.id !== galeon?.id,
+    );
+    const deckCard = CARD_DEFINITIONS.find(
+      (definition) =>
+        definition.id !== galeon?.id && definition.id !== handCard?.id,
+    );
+    if (!galeon || !handCard || !deckCard) {
+      throw new Error('Expected Galeon, hand, and deck card definitions');
+    }
+    let state = createBattleState({
+      seed: 1,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'galeon-card', definitionId: galeon.id, damage: 0, bonus: 0 },
+          { uid: 'hand-card', definitionId: handCard.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'deck-card', definitionId: deckCard.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      document.body.dataset.lastAction = JSON.stringify(action);
+      state = applyBattleAction(state, action).state;
+      return state;
+    });
+  });
+
+  await page.getByRole('button', { name: 'Wybierz kartę Galeon ze srebrem' }).click();
+  await page.getByRole('button', { name: '🃏 Wymień kartę' }).click();
+  await page.locator('button[data-action="choose-discard"][data-value="hand-card"]').click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-last-action',
+    /"discardCardUid":"hand-card".*"portChoice":"exchange"/,
+  );
+});
+
+test('battle screen sends Herreruelos target and position to the engine', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const herreruelos = CARD_DEFINITIONS.find(
+      (definition) => definition.ability === 'hist_herreruelos',
+    );
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (definition) =>
+        definition.row === 'ranged' &&
+        !definition.hero &&
+        !definition.special &&
+        !definition.traitor,
+    );
+    if (!herreruelos || !rangedUnit) {
+      throw new Error('Expected Herreruelos and a Ranged unit');
+    }
+    const initial = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'herreruelos-card',
+            definitionId: herreruelos.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        player: {
+          ...initial.sides.player,
+          board: {
+            ...initial.sides.player.board,
+            ranged: [
+              {
+                uid: 'ranged-target',
+                definitionId: rangedUnit.id,
+                damage: 0,
+                bonus: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      document.body.dataset.lastAction = JSON.stringify(action);
+      return state;
+    });
+  });
+
+  await page.getByRole('button', { name: 'Wybierz kartę Herreruelos' }).click();
+  await page
+    .locator('button[data-action="choose-target"][data-value="ranged-target"]')
+    .click();
+  await page.getByRole('button', { name: /Jedyna karta/ }).click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-last-action',
+    /"targetCardUid":"ranged-target".*"targetPosition":0/,
+  );
+});
+
+test('battle screen limits White Flag target selection to two allies', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const whiteFlag = CARD_DEFINITIONS.find(
+      (definition) => definition.ability === 'sp_white_flag',
+    );
+    const unit = CARD_DEFINITIONS.find(
+      (definition) =>
+        definition.row === 'close' &&
+        !definition.hero &&
+        !definition.special &&
+        !definition.traitor,
+    );
+    if (!whiteFlag || !unit) throw new Error('Expected White Flag and a unit');
+    const initial = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          {
+            uid: 'white-flag',
+            definitionId: whiteFlag.id,
+            damage: 0,
+            bonus: 0,
+          },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        player: {
+          ...initial.sides.player,
+          board: {
+            ...initial.sides.player.board,
+            close: ['ally-one', 'ally-two', 'ally-three'].map((uid) => ({
+              uid,
+              definitionId: unit.id,
+              damage: 0,
+              bonus: 0,
+            })),
+          },
+        },
+      },
+    };
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      document.body.dataset.lastAction = JSON.stringify(action);
+      return state;
+    });
+  });
+
+  await page.locator('button[data-card-uid="white-flag"]').click();
+  await page.locator('button[data-action="choose-target"][data-value="ally-one"]').click();
+  await page.locator('button[data-action="choose-target"][data-value="ally-two"]').click();
+  await page.locator('button[data-action="choose-target"][data-value="ally-three"]').click();
+  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-last-action',
+    /"targetCardUids":\["ally-one","ally-two"\]/,
+  );
 });
 
 test('battle screen resolves a round and starts the next one through the engine', async ({

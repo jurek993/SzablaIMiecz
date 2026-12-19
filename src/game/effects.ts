@@ -333,8 +333,65 @@ const swedishCannonEffect: CardEffectHandler = ({
   return usePowder(state, opponent, targetRow, targetCardUid);
 };
 
+function exchangeHandCardWithDeck(
+  state: BattleState,
+  actor: PlayerId,
+  handCardUid: string,
+): BattleActionResult {
+  const side = state.sides[actor];
+  const returnedCard = side.hand.find(
+    (instance) => instance.uid === handCardUid,
+  );
+  if (!returnedCard || side.deck.length === 0) {
+    throw new RangeError(`Card ${handCardUid} cannot be exchanged`);
+  }
+
+  const shuffledDeck = shuffleWithSeed(
+    [...side.deck, returnedCard],
+    state.rngState,
+  );
+  const deck = [...shuffledDeck.items];
+  const drawnCard = deck.pop();
+  if (!drawnCard) {
+    throw new RangeError('Could not draw a replacement card');
+  }
+
+  return {
+    state: {
+      ...state,
+      rngState: shuffledDeck.nextState,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          deck,
+          hand: [
+            ...side.hand.filter((instance) => instance.uid !== returnedCard.uid),
+            drawnCard,
+          ],
+        },
+      },
+    },
+    events: [
+      {
+        type: 'card-swapped-with-deck',
+        actor,
+        returnedCardUid: returnedCard.uid,
+        drawnCardUid: drawnCard.uid,
+      },
+    ],
+  };
+}
+
 const galeonEffect: CardEffectHandler = (context) => {
-  const { state, actor, definition, targetCardUid, portChoice } = context;
+  const {
+    state,
+    actor,
+    definition,
+    targetCardUid,
+    discardCardUid,
+    portChoice,
+  } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
   let nextState = state;
   const events: BattleActionResult['events'] = [];
@@ -384,9 +441,19 @@ const galeonEffect: CardEffectHandler = (context) => {
         });
       }
     } else {
-      const exchangeResult = drawAndDiscardCard(context, nextState);
-      nextState = exchangeResult.state;
-      events.push(...exchangeResult.events);
+      const side = nextState.sides[actor];
+      if (side.hand.length > 0 && side.deck.length > 0) {
+        if (!discardCardUid) {
+          throw new RangeError('Galeon exchange requires a hand card choice');
+        }
+        const exchangeResult = exchangeHandCardWithDeck(
+          nextState,
+          actor,
+          discardCardUid,
+        );
+        nextState = exchangeResult.state;
+        events.push(...exchangeResult.events);
+      }
     }
   } else if (portChoice) {
     throw new RangeError('Galeon Port bonuses are only available at Port');
@@ -654,45 +721,13 @@ const cabinetNoirEffect: CardEffectHandler = (context) => {
     throw new RangeError('Cabinet noir requires a hand card to exchange');
   }
   if (swapHandCardUid) {
-    const returnedCard = sideAfterMorale.hand.find(
-      (instance) => instance.uid === swapHandCardUid,
-    );
-    if (!returnedCard || sideAfterMorale.deck.length === 0) {
-      throw new RangeError(`Card ${swapHandCardUid} cannot be exchanged`);
-    }
-
-    const shuffledDeck = shuffleWithSeed(
-      [...sideAfterMorale.deck, returnedCard],
-      nextState.rngState,
-    );
-    const deck = [...shuffledDeck.items];
-    const drawnCard = deck.pop();
-    if (!drawnCard) {
-      throw new RangeError('Cabinet noir could not draw a replacement card');
-    }
-    nextState = {
-      ...nextState,
-      rngState: shuffledDeck.nextState,
-      sides: {
-        ...nextState.sides,
-        [actor]: {
-          ...sideAfterMorale,
-          deck,
-          hand: [
-            ...sideAfterMorale.hand.filter(
-              (instance) => instance.uid !== returnedCard.uid,
-            ),
-            drawnCard,
-          ],
-        },
-      },
-    };
-    events.push({
-      type: 'card-swapped-with-deck',
+    const exchangeResult = exchangeHandCardWithDeck(
+      nextState,
       actor,
-      returnedCardUid: returnedCard.uid,
-      drawnCardUid: drawnCard.uid,
-    });
+      swapHandCardUid,
+    );
+    nextState = exchangeResult.state;
+    events.push(...exchangeResult.events);
   }
 
   return { state: nextState, events };

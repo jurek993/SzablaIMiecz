@@ -2971,11 +2971,95 @@ describe('registered weather card effects', () => {
       discardCardUid: 'discard',
     });
 
-    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+    expect(result.state.sides.player.hand).toHaveLength(1);
+    expect(['discard', 'draw']).toContain(
+      result.state.sides.player.hand[0]?.uid,
+    );
+    expect(result.state.sides.player.deck).toHaveLength(1);
+    expect(['discard', 'draw']).toContain(
+      result.state.sides.player.deck[0]?.uid,
+    );
+    expect(result.state.sides.player.grave).toEqual([]);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'card-swapped-with-deck',
+        actor: 'player',
+        returnedCardUid: 'discard',
+      }),
+    );
+  });
+
+  it('requires selecting a hand card for an available Galeon exchange', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const handCard = CARD_DEFINITIONS.find((card) => card.id !== galeon?.id);
+    const draw = CARD_DEFINITIONS.find(
+      (card) => card.id !== galeon?.id && card.id !== handCard?.id,
+    );
+    if (!galeon || !handCard || !draw) {
+      throw new Error('Expected Galeon, hand, and deck definitions');
+    }
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 },
+          { uid: 'hand-card', definitionId: handCard.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    expect(() =>
+      applyBattleAction(initial, {
+        type: 'PLAY_CARD',
+        actor: 'player',
+        cardUid: 'galeon',
+        row: 'siege',
+        portChoice: 'exchange',
+      }),
+    ).toThrow('Galeon exchange requires a hand card choice');
+  });
+
+  it('skips the Galeon exchange when no hand or deck card is available', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const draw = CARD_DEFINITIONS.find((card) => card.id !== galeon?.id);
+    if (!galeon || !draw) {
+      throw new Error('Expected Galeon and a deck card definition');
+    }
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 }],
+        deck: [{ uid: 'draw', definitionId: draw.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'galeon',
+      row: 'siege',
+      portChoice: 'exchange',
+    });
+
+    expect(result.state.sides.player.deck.map((card) => card.uid)).toEqual([
       'draw',
     ]);
-    expect(result.state.sides.player.grave.map((card) => card.uid)).toContain(
-      'discard',
+    expect(result.events).not.toContainEqual(
+      expect.objectContaining({ type: 'card-swapped-with-deck' }),
     );
   });
 
