@@ -60,6 +60,26 @@ describe('engine-backed battle screen', () => {
     expect(renderBattleScreen(state)).not.toMatch(/\bon(?:click|input|change)\s*=/i);
   });
 
+  it('shows the legacy descriptions for all orders before selection', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const html = renderBattleScreen(state);
+
+    expect(html).toContain(
+      'Pierwsza nie-bohaterska jednostka zagrana do Walki Wręcz w tej rundzie otrzymuje +3 siły.',
+    );
+    expect(html).toContain(
+      'Pierwsza jednostka zagrana do Dystansu albo Oblężenia w tej rundzie zadaje 2 obrażenia wybranej nie-bohaterskiej wrogiej jednostce',
+    );
+    expect(html).toContain(
+      'Raz w tej rundzie (nie zużywa zagrania karty): przenieś własną przesuwalną nie-bohaterską jednostkę',
+    );
+  });
+
   it('shows match round results separately from the last round points', () => {
     const state = createBattleState({
       seed: 1,

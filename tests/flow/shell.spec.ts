@@ -383,6 +383,13 @@ test('exposes and resolves available orders through the engine', async ({
   await startDefaultBattle(page);
   await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
 
+  await expect(page.locator('.confirmation-panel')).toBeVisible();
+  await expect(page.locator('.maneuver-panel')).toHaveCount(0);
+  await page.locator('[data-action="cancel-selection"]').click();
+  await expect(page.locator('.confirmation-panel')).toHaveCount(0);
+
+  await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
+  await page.locator('[data-action="confirm-selection"]').click();
   await expect(page.locator('.maneuver-panel')).toBeVisible();
   await page.locator('[data-action="maneuver-exchange"]').first().click();
 
@@ -398,6 +405,9 @@ test('uses the commander ability from the live battle screen', async ({
   await startDefaultBattle(page);
   await page.locator('[data-action="use-leader"]').click();
 
+  await expect(page.locator('.confirmation-panel')).toBeVisible();
+  await expect(page.locator('.lane-horn')).toHaveCount(0);
+  await page.locator('[data-action="confirm-selection"]').click();
   await expect(page.locator('.lane-horn')).toBeVisible();
   await expect(page.locator('[data-action="use-leader"]')).toHaveCount(0);
 });

@@ -2357,26 +2357,55 @@ body {
 }
 
 #gameScreen .order-panel {
-  min-height: 34px;
-  max-height: 36px;
-  flex-wrap: nowrap;
-  padding: 3px 8px;
-  overflow: hidden;
+  min-height: 72px;
+  max-height: 126px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  overflow: auto;
 }
 
 #gameScreen .order-panel > strong {
-  display: none;
+  display: block;
 }
 
 #gameScreen .order-panel .selection-group {
   width: 100%;
-  flex-wrap: nowrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
 }
 
 #gameScreen .order-panel .selection-option {
-  padding: 4px 7px;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 4px 6px;
   font-size: 9px;
+  text-align: left;
+  white-space: normal;
+}
+
+#gameScreen .order-option-title {
+  font-weight: 700;
+}
+
+#gameScreen .order-description {
+  font-size: 8px;
+  line-height: 1.15;
+  font-weight: 400;
+}
+
+#gameScreen .confirmation-panel {
+  min-height: 34px;
+  max-height: 56px;
+  justify-content: space-between;
+  border-bottom-color: rgba(245, 196, 81, .45);
+}
+
+#gameScreen .confirmation-panel .selection-group {
+  margin-left: auto;
 }
 
 #gameScreen .selection-panel:not(.order-panel) {

@@ -250,6 +250,10 @@ interface PlaySelection {
   spendFireBoost?: boolean;
 }
 
+type BattleConfirmation =
+  | { type: 'leader' }
+  | { type: 'order'; order: BattleOrder };
+
 function playCardAction(
   cardUid: string,
   selection: PlaySelection,
@@ -351,6 +355,30 @@ function selectionButton(
   return `<button type="button" class="action-pill selection-option${selected ? ' selected-option' : ''}" data-action="${action}"${valueAttribute}${indexAttribute} aria-pressed="${selected}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
 }
 
+const orderDescriptions: Record<
+  BattleOrder,
+  { icon: string; label: string; description: string }
+> = {
+  natarcie: {
+    icon: '📯',
+    label: 'Natarcie',
+    description:
+      'Pierwsza nie-bohaterska jednostka zagrana do Walki Wręcz w tej rundzie otrzymuje +3 siły.',
+  },
+  salwa: {
+    icon: '🏹',
+    label: 'Salwa',
+    description:
+      'Pierwsza jednostka zagrana do Dystansu albo Oblężenia w tej rundzie zadaje 2 obrażenia wybranej nie-bohaterskiej wrogiej jednostce (działają Osłona strzelców, Las i Bastion Vaubana).',
+  },
+  manewr: {
+    icon: '⇄',
+    label: 'Manewr',
+    description:
+      'Raz w tej rundzie (nie zużywa zagrania karty): przenieś własną przesuwalną nie-bohaterską jednostkę do innego dozwolonego rzędu (Zręczna: Walka Wręcz↔Dystans; inne: sąsiedni rząd) albo wymień 1 kartę z ręki z własną talią.',
+  },
+};
+
 function orderSelectionMarkup(state: BattleState): string {
   const side = state.sides.player;
   if (
@@ -371,9 +399,21 @@ function orderSelectionMarkup(state: BattleState): string {
   const available = orders.filter((order) => !side.ordersUsed[order.id]);
   if (available.length === 0) return '';
 
-  return `<div class="selection-panel order-panel" aria-label="Wybór rozkazu"><strong>Wybierz rozkaz na tę rundę</strong><div class="selection-group">${available
-    .map((order) => selectionButton('choose-order', order.label, order.id))
+  return `<div class="selection-panel order-panel" aria-label="Wybór rozkazu"><strong>Wybierz rozkaz na tę rundę (każdy dostępny raz na bitwę)</strong><div class="selection-group">${available
+    .map(({ id }) => {
+      const { icon, label, description } = orderDescriptions[id];
+      return `<button type="button" class="action-pill selection-option order-option" data-action="choose-order" data-value="${id}"><span class="order-option-title">${icon} ${label}</span><span class="order-description">${escapeHtml(description)}</span></button>`;
+    })
     .join('')}</div></div>`;
+}
+
+function confirmationMarkup(confirmation: BattleConfirmation | null): string {
+  if (!confirmation) return '';
+  const message =
+    confirmation.type === 'leader'
+      ? 'Użyć zdolności Dowódcy?'
+      : `Potwierdź rozkaz: ${orderDescriptions[confirmation.order].label}?`;
+  return `<div class="selection-panel confirmation-panel" role="group" aria-label="Potwierdzenie wyboru"><strong>${escapeHtml(message)}</strong><div class="selection-group"><button type="button" class="action-pill selection-option" data-action="confirm-selection">Potwierdź</button><button type="button" class="action-pill selection-option" data-action="cancel-selection">Anuluj</button></div></div>`;
 }
 
 function maneuverPanelMarkup(state: BattleState): string {
@@ -836,6 +876,7 @@ export function renderBattleScreen(
   exitLabel = 'Powrót do Menu Głównego',
   boardId = state.sides.player.factionId,
   battleContext = '',
+  confirmation: BattleConfirmation | null = null,
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -948,6 +989,7 @@ export function renderBattleScreen(
         <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
       ${orderSelectionMarkup(state)}
+      ${confirmationMarkup(confirmation)}
       ${maneuverPanelMarkup(state)}
       ${roundResultMarkup}
       <div class="tactical-res-bar">
@@ -984,6 +1026,7 @@ export function mountBattleScreen(
   let state = initialState;
   let selectedCardUid: string | null = null;
   let selection: PlaySelection | null = null;
+  let confirmation: BattleConfirmation | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
   let renderedBoardCardUids: Set<string> | null = null;
@@ -998,6 +1041,7 @@ export function mountBattleScreen(
       exitLabel,
       boardId,
       battleContext,
+      confirmation,
     );
     const boardCards =
       root.querySelectorAll<HTMLElement>('.board-card[data-card-uid]');
@@ -1026,6 +1070,7 @@ export function mountBattleScreen(
       }
       selectedCardUid = null;
       selection = null;
+      confirmation = null;
       errorMessage = '';
     } catch (error) {
       if (!(error instanceof BattleActionError || error instanceof RangeError)) {
@@ -1042,7 +1087,10 @@ export function mountBattleScreen(
 
     switch (control.dataset.action) {
       case 'use-leader':
-        dispatch({ type: 'USE_LEADER', actor: 'player' });
+        if (canUseLeader(state, 'player')) {
+          confirmation = { type: 'leader' };
+          render();
+        }
         return;
       case 'choose-order':
         if (
@@ -1050,12 +1098,31 @@ export function mountBattleScreen(
           control.dataset.value === 'salwa' ||
           control.dataset.value === 'manewr'
         ) {
-          dispatch({
-            type: 'CHOOSE_ORDER',
-            actor: 'player',
+          confirmation = {
+            type: 'order',
             order: control.dataset.value,
-          });
+          };
+          render();
         }
+        return;
+      case 'confirm-selection': {
+        const confirmed = confirmation;
+        if (!confirmed) return;
+        confirmation = null;
+        dispatch(
+          confirmed.type === 'leader'
+            ? { type: 'USE_LEADER', actor: 'player' }
+            : {
+                type: 'CHOOSE_ORDER',
+                actor: 'player',
+                order: confirmed.order,
+              },
+        );
+        return;
+      }
+      case 'cancel-selection':
+        confirmation = null;
+        render();
         return;
       case 'maneuver-move':
         if (
