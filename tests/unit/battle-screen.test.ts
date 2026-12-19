@@ -39,7 +39,9 @@ describe('engine-backed battle screen', () => {
     }).state;
     const html = renderBattleScreen(played);
 
-    expect(html).toContain('<section id="gameScreen" class="screen active">');
+    expect(html).toContain(
+      '<section id="gameScreen" class="screen active board-theme-poland" data-board-theme="poland"',
+    );
     expect(html).toContain('id="cards-player-close"');
     expect(html).toContain(unit.name);
     expect(html).toContain(`id="playerTotalScore" data-score="${scoreBattleSide(played, 'player')}">${scoreBattleSide(played, 'player')}</div>`);
@@ -55,5 +57,51 @@ describe('engine-backed battle screen', () => {
     });
 
     expect(renderBattleScreen(state)).not.toMatch(/\bon(?:click|input|change)\s*=/i);
+  });
+
+  it('labels the battle phase and campaign target for the player', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const context = 'Bitwa kampanijna o Kraków · 1650';
+    const html = renderBattleScreen(
+      state,
+      null,
+      '',
+      null,
+      [],
+      'Powrót do Kampanii',
+      'poland',
+      context,
+    );
+
+    expect(html).toContain('data-battle-context="Bitwa kampanijna o Kraków · 1650"');
+    expect(html).toContain('class="phase-label" data-phase="PLAYER_TURN">Twoja tura');
+    expect(html).toContain(`⚔️ ${context}`);
+  });
+
+  it('renders distinct layers for every active weather effect', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const weatherState = {
+      ...state,
+      weather: { frost: true, fog: true, rain: true },
+    };
+    const html = renderBattleScreen(weatherState);
+
+    expect(html).toContain('class="weather-effects"');
+    expect(html).toContain('class="weather-effect snow-effect"');
+    expect(html).toContain('class="weather-effect fog-effect"');
+    expect(html).toContain('class="weather-effect rain-effect"');
+    expect(html).toContain('lane player-lane weather-frost');
+    expect(html).toContain('lane player-lane weather-fog');
+    expect(html).toContain('lane player-lane weather-rain');
   });
 });

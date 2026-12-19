@@ -1080,9 +1080,6 @@ export function setCampaignHistoricalSwaps(
 export function advanceCampaignTurn(state: CampaignState): CampaignState {
   assertNoPendingReward(state);
   if (state.isOver) throw new RangeError('Campaign is already over');
-  if (state.armies[state.playerFactionId].some((army) => !army.movedThisTurn)) {
-    throw new RangeError('All player armies must move before ending the year');
-  }
   const armiesAfterSieges: CampaignState['armies'] = {
     poland: [...state.armies.poland],
     france: [...state.armies.france],

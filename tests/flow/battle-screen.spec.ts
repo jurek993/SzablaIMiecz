@@ -1,5 +1,45 @@
 import { expect, test } from '@playwright/test';
 
+test('main menu opens the battle setup and starts with its selected options', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.locator('.menu-logo-main')).toBeVisible();
+  await page.getByRole('button', { name: /Rozpocznij rozgrywkę/ }).click();
+
+  await expect(
+    page.getByRole('heading', { name: 'I. Wybierz Mocarstwo' }),
+  ).toBeVisible();
+  await page.locator('[data-setup-faction="france"]').click();
+  await page.getByRole('button', { name: 'Dalej: Stół ▶' }).click();
+  await page.locator('[data-setup-board="ottoman"]').click();
+  await page.getByRole('button', { name: 'Dalej: Bohater ▶' }).click();
+  await page.locator('[data-setup-leader="fr_l2"]').click();
+  await page.getByRole('button', { name: 'Dalej: Wróg ▶' }).click();
+  await page.locator('[data-setup-opponent="spain"]').click();
+  await page.locator('[data-setup-terrain]').selectOption('forest');
+  await page.locator('[data-setup-season]').selectOption('winter');
+  await page.getByRole('button', { name: /Rozpocznij bitwę/ }).click();
+
+  await expect(page.locator('#gameScreen')).toHaveAttribute(
+    'data-board-theme',
+    'ottoman',
+  );
+  await expect(page.locator('.player-stats')).toContainText('Francja');
+  await expect(page.locator('.hud-enemy')).toContainText('Hiszpania');
+  await expect(page.locator('#hudTerrainPill')).toContainText('Las');
+  await expect(page.locator('#weatherPills')).toContainText('Zima');
+  await expect(page.getByRole('button', { name: 'Wycisz muzykę' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Wycisz muzykę' }).click();
+  await expect(page.getByRole('button', { name: 'Włącz muzykę' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});
+
 test('battle screen sends player actions through the engine', async ({ page }) => {
   await page.goto('/');
   const cardName = await page.evaluate(async () => {
@@ -50,11 +90,21 @@ test('battle screen sends player actions through the engine', async ({ page }) =
     return unit.name;
   });
 
-  await page.getByRole('button', { name: `Wybierz kartę ${cardName}` }).click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page
+    .getByRole('button', { name: `Wybierz kartę ${cardName}` })
+    .dragTo(page.locator('#cards-player-close'));
 
   await expect(page.locator('#cards-player-close')).toContainText(cardName);
   await expect(page.locator('#playerTotalScore')).not.toHaveText('0');
+  await expect(page.locator('.phase-label')).toHaveText('Tura przeciwnika');
+  await expect(page.locator('#gameScreen')).toHaveAttribute(
+    'data-board-theme',
+    'poland',
+  );
+  await expect(page.locator('.board-card.just-landed')).toHaveCSS(
+    'animation-name',
+    'card-slam',
+  );
 });
 
 test('battle screen previews plays without mutation and logs engine events', async ({
@@ -115,6 +165,52 @@ test('battle screen previews plays without mutation and logs engine events', asy
   await expect(page.locator('#cards-player-close')).toContainText(cardName);
   await expect(page.locator('.battle-log')).toContainText(
     `Gracz zagrywa ${cardName}`,
+  );
+});
+
+test('battle weather animates frost, fog, and rain above the board', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createBattleState }, { mountBattleScreen }] = await Promise.all([
+      loadModule<typeof import('../../src/game/battle')>(
+        `${window.location.origin}/src/game/battle.ts`,
+      ),
+      loadModule<typeof import('../../src/ui/battle-screen')>(
+        `${window.location.origin}/src/ui/battle-screen.ts`,
+      ),
+    ]);
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    mountBattleScreen(
+      document.querySelector<HTMLElement>('#app')!,
+      { ...state, weather: { frost: true, fog: true, rain: true } },
+      () => state,
+    );
+  });
+
+  await expect(page.locator('.snow-effect')).toHaveCSS(
+    'animation-name',
+    'weather-snowfall',
+  );
+  await expect(page.locator('.fog-effect')).toHaveCSS(
+    'animation-name',
+    'weather-fog-drift',
+  );
+  await expect(page.locator('.rain-effect')).toHaveCSS(
+    'animation-name',
+    'weather-rain-fall',
+  );
+  await expect(page.locator('#playerHalf .lane.weather-frost')).toHaveCSS(
+    'border-top-color',
+    /rgba\(179, 232, 255, 0\.95\)/,
   );
 });
 
@@ -185,7 +281,10 @@ test('battle screen sends Markietanka support choice to the engine', async ({
     });
   });
 
-  await page.getByRole('button', { name: 'Wybierz kartę Markietanka' }).click();
+  await page
+    .getByRole('button', { name: 'Wybierz kartę Markietanka' })
+    .dragTo(page.locator('#cards-player-ranged'));
+  await expect(page.getByRole('button', { name: /Podejrzyj odwód/ })).toBeVisible();
   await page.getByRole('button', { name: /Podejrzyj odwód/ }).click();
   await page.getByRole('button', { name: 'Zagraj' }).click();
   await expect(page.locator('body')).toHaveAttribute(

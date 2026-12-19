@@ -1,5 +1,6 @@
 import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
+import { getGraphicUrl } from './artwork';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import type {
   CampaignBattle,
@@ -93,7 +94,7 @@ export function mountCampaignDeckDraft(
 
   const render = (notice = ''): void => {
     root.innerHTML = `
-      <section class="campaign-screen campaign-deck-draft">
+      <section class="campaign-screen campaign-deck-draft" style="--campaign-map-art: url('${escapeHtml(getGraphicUrl('bg_camp_europe'))}')">
         <section class="campaign-panel campaign-draft-panel" aria-labelledby="campaignDraftTitle">
           <h1 id="campaignDraftTitle">Narada przed bitwą</h1>
           <p>${escapeHtml(playerName)} vs ${escapeHtml(opponentName)} · Teren: ${escapeHtml(terrainName)}</p>

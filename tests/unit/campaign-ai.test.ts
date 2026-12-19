@@ -1,16 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_EDGES } from '../../src/content/campaign';
 import {
+  advanceCampaignTurn,
   createCampaignState,
   resolveCampaignBattle,
 } from '../../src/game/campaign';
 import {
+  advanceCampaignAiTurnStep,
   advanceCampaignAiTurn,
   createCampaignAiTurn,
   runCampaignAiArmyTurn,
 } from '../../src/ai/campaign-ai';
 
 describe('campaign AI turn', () => {
+  it('lets the player end the year without moving every army', () => {
+    const state = createCampaignState(916);
+    const session = createCampaignAiTurn(state);
+
+    expect(session.state.armies.poland[0]?.movedThisTurn).toBe(false);
+    expect(session.queue.length).toBeGreaterThan(0);
+
+    const nextYear = advanceCampaignTurn(state);
+    expect(nextYear.year).toBe(state.year + 1);
+    expect(nextYear.armies.poland[0]?.movedThisTurn).toBe(false);
+  });
+
   it('uses the campaign seed and pauses when an army attacks the player', () => {
     const initialState = createCampaignState(917);
     const neighbors = CAMPAIGN_EDGES.flatMap(([left, right]) =>
@@ -31,6 +45,7 @@ describe('campaign AI turn', () => {
 
     expect(first).toEqual(replay);
     expect(first.battle).not.toBeNull();
+    expect(first.movement?.outcome).toBe('attack');
     expect(first.battle?.defenderFactionId).toBe('poland');
   });
 
@@ -70,6 +85,14 @@ describe('campaign AI turn', () => {
         ),
       },
     };
+
+    const firstStep = advanceCampaignAiTurnStep(createCampaignAiTurn(state));
+    expect(firstStep.type).toBe('movement');
+    if (firstStep.type !== 'movement') {
+      throw new Error('Expected the enemy movement step');
+    }
+    expect(firstStep.movement.outcome).toBe('attack');
+    expect(firstStep.battle).not.toBeNull();
 
     const paused = advanceCampaignAiTurn(createCampaignAiTurn(state));
     expect(paused.type).toBe('battle');

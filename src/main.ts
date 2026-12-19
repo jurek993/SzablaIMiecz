@@ -1,8 +1,9 @@
 import './ui/styles.css';
 import { chooseAiAction } from './ai/engine-ai';
 import {
-  advanceCampaignAiTurn,
+  advanceCampaignAiTurnStep,
   createCampaignAiTurn,
+  type CampaignAiMovement,
   type CampaignAiTurnSession,
 } from './ai/campaign-ai';
 import { CAMPAIGN_PROVINCES } from './content/campaign';
@@ -51,6 +52,17 @@ import {
   mountCampaignScreen,
   type CampaignScreenController,
 } from './ui/campaign-screen';
+import { getGraphicUrl } from './ui/artwork';
+import {
+  isMusicEnabled,
+  setMusicEnabled,
+  startFactionMusic,
+  stopFactionMusic,
+} from './audio/music';
+import {
+  mountBattleSetupScreen,
+  type BattleSetupScreenController,
+} from './ui/battle-setup-screen';
 
 const appRoot = document.querySelector<HTMLElement>('#app');
 if (!appRoot) throw new Error('Missing application root element.');
@@ -75,14 +87,20 @@ const campaignSeasons: CampaignSeason[] = [
 ];
 const campaignStartModes: CampaignStartMode[] = ['historical', 'random'];
 let battleController: BattleScreenController | null = null;
+let battleSetupController: BattleSetupScreenController | null = null;
 let campaignController: CampaignScreenController | null = null;
 let campaignDeckDraftController: CampaignDeckDraftController | null = null;
 let campaignState: CampaignState | null = null;
+let campaignAiStepTimer: number | null = null;
+let campaignMovementHistory: CampaignAiMovement[] = [];
 let pendingCampaignBattle: {
   baseState: CampaignState;
   battleState: CampaignState;
   battle: CampaignBattle;
 } | null = null;
+const menuArtworkIds = FACTION_DEFINITIONS
+  .filter((faction) => isOption(playableFactions, faction.id))
+  .map((faction) => faction.heroArt);
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -109,8 +127,16 @@ function isOption<T extends string>(
 }
 
 function renderMainMenu(): void {
+  if (campaignAiStepTimer !== null) {
+    window.clearTimeout(campaignAiStepTimer);
+    campaignAiStepTimer = null;
+  }
+  campaignMovementHistory = [];
+  stopFactionMusic();
   battleController?.destroy();
   battleController = null;
+  battleSetupController?.destroy();
+  battleSetupController = null;
   campaignController?.destroy();
   campaignController = null;
   let savedCampaignExists = false;
@@ -121,19 +147,44 @@ function renderMainMenu(): void {
     saveError = displayError(error);
   }
   root.innerHTML = `
-    <section id="mainMenu" class="main-menu">
-      <div class="main-menu-panel">
-        <h1>Szablą i muszkietem</h1>
-        <button type="button" class="menu-btn primary" data-action="start-game">
-          ⚔️ Rozpocznij rozgrywkę
-        </button>
-        <button type="button" class="menu-btn" data-action="start-campaign">
-          🗺️ Nowa kampania
-        </button>
-        ${savedCampaignExists ? '<button type="button" class="menu-btn" data-action="resume-campaign">Wznów kampanię</button>' : ''}
+    <section id="mainMenu" class="main-menu" style="--menu-art: url('${escapeHtml(getGraphicUrl('bg_menu_europe'))}')">
+      <div class="main-menu-wrap">
+        <div class="hero-crest">
+          <div class="studio-pill">QFL Studio • Europa XVII wieku</div>
+          <img class="menu-logo-main" src="${escapeHtml(getGraphicUrl('logo_sim'))}" alt="Szablą i muszkietem">
+          <p>Taktyczna karcianka czterech mocarstw z kampanią podboju Europy i Azji Mniejszej.</p>
+        </div>
+        <div class="banner-showcase" aria-label="Cztery mocarstwa">
+          ${menuArtworkIds.map((artworkId) => `<div class="showcase-mini"><img src="${escapeHtml(getGraphicUrl(artworkId))}" alt=""></div>`).join('')}
+        </div>
+        <div class="main-menu-buttons">
+          <button type="button" class="menu-btn primary" data-action="start-game">⚔️ Rozpocznij rozgrywkę</button>
+          <button type="button" class="menu-btn secondary" data-action="start-campaign">🗺️ Nowa kampania</button>
+          ${savedCampaignExists ? '<button type="button" class="menu-btn secondary" data-action="resume-campaign">💾 Wznów kampanię</button>' : ''}
+        </div>
+        <p class="menu-footer-note">Polska • Francja • Hiszpania • Osmanowie</p>
         ${saveError ? `<p class="ui-error" role="alert">${escapeHtml(saveError)}</p>` : ''}
       </div>
     </section>`;
+}
+
+function renderBattleSetup(): void {
+  battleController?.destroy();
+  battleController = null;
+  battleSetupController?.destroy();
+  battleSetupController = mountBattleSetupScreen(root, {
+    onStart: (selection) => {
+      const options: StandardBattleOptions = {
+        playerFactionId: selection.playerFactionId,
+        playerLeaderId: selection.playerLeaderId,
+        terrainId: selection.terrainId,
+        season: selection.season,
+        ...(selection.aiFactionId ? { aiFactionId: selection.aiFactionId } : {}),
+      };
+      startBattle(options, undefined, undefined, selection.boardId);
+    },
+    onMenu: renderMainMenu,
+  });
 }
 
 function renderCampaignSetup(): void {
@@ -165,7 +216,7 @@ function renderCampaignSetup(): void {
     )
     .join('');
   root.innerHTML = `
-    <section class="campaign-screen campaign-setup">
+    <section class="campaign-screen campaign-setup" style="--campaign-map-art: url('${escapeHtml(getGraphicUrl('bg_camp_europe'))}')">
       <form class="campaign-panel campaign-setup-form" id="campaignSetupForm">
         <h1>Nowa kampania</h1>
         <label>Nacja <select name="factionId" id="campaignFaction">${factionOptions}</select></label>
@@ -214,6 +265,17 @@ function showSaveError(error: unknown): void {
   root.prepend(message);
 }
 
+function selectNextCampaignArmy(state: CampaignState): CampaignState {
+  if (state.isOver || state.pendingReward) return state;
+  const playerArmies = state.armies[state.playerFactionId];
+  const selectedArmy = playerArmies.find(
+    (army) => army.id === state.selectedArmyId,
+  );
+  if (selectedArmy && !selectedArmy.movedThisTurn) return state;
+  const nextArmy = playerArmies.find((army) => !army.movedThisTurn);
+  return { ...state, selectedArmyId: nextArmy?.id ?? null };
+}
+
 function persistCampaign(state: CampaignState): string | null {
   try {
     saveCampaign(localStorage, state);
@@ -223,7 +285,13 @@ function persistCampaign(state: CampaignState): string | null {
   }
 }
 
-function showCampaign(state: CampaignState, persist = true): void {
+function showCampaign(
+  state: CampaignState,
+  persist = true,
+  activeMovement?: CampaignAiMovement,
+  aiTurnActive = false,
+): void {
+  state = selectNextCampaignArmy(state);
   campaignState = state;
   const saveError = persist ? persistCampaign(state) : null;
   battleController?.destroy();
@@ -256,6 +324,7 @@ function showCampaign(state: CampaignState, persist = true): void {
     },
     onEndYear: () => {
       if (!campaignState) return;
+      campaignMovementHistory = [];
       const session = createCampaignAiTurn(campaignState);
       advanceAiCampaign(session);
     },
@@ -264,6 +333,10 @@ function showCampaign(state: CampaignState, persist = true): void {
       showCampaign(chooseCampaignReward(campaignState, cardId));
     },
     onMenu: renderMainMenu,
+  }, {
+    aiTurnActive,
+    activeMovement,
+    movementHistory: campaignMovementHistory,
   });
   if (saveError) showSaveError(saveError);
 }
@@ -288,7 +361,7 @@ function renderCampaignBattleChoice(): void {
       ? '⏳ Kontynuuj oblężenie (Głód)'
       : '🏰 Oblegaj miasto (Głód)';
   root.innerHTML = `
-    <section class="campaign-screen">
+    <section class="campaign-screen" style="--campaign-map-art: url('${escapeHtml(getGraphicUrl('bg_camp_europe'))}')">
       <div class="campaign-panel campaign-battle-choice" role="dialog" aria-modal="true" aria-labelledby="campaignBattleTitle">
         <h1 id="campaignBattleTitle">Cel: ${escapeHtml(targetName)}</h1>
         <p>Wybierz szturm albo oblężenie.</p>
@@ -319,6 +392,25 @@ function finishCampaignBattle(
     attackerWon,
   );
   if (session) {
+    const lastMovement = campaignMovementHistory.at(-1);
+    if (
+      lastMovement?.outcome === 'attack' &&
+      lastMovement.armyId === battle.attackerArmyId &&
+      lastMovement.toProvinceId === battle.targetProvinceId
+    ) {
+      campaignMovementHistory = [
+        ...campaignMovementHistory.slice(0, -1),
+        {
+          ...lastMovement,
+          outcome:
+            attackerWon === 'attacker'
+              ? 'conquest'
+              : attackerWon === 'draw'
+                ? 'draw'
+                : 'repelled',
+        },
+      ];
+    }
     advanceAiCampaign({ ...session, state: updated });
   } else {
     showCampaign(updated);
@@ -355,6 +447,10 @@ function startCampaignBattle(
   if (!campaignState) throw new Error('Campaign state is missing');
   const playerIsAttacker =
     battle.attackerFactionId === campaignState.playerFactionId;
+  const targetName =
+    CAMPAIGN_PROVINCES.find(
+      (province) => province.id === battle.targetProvinceId,
+    )?.name ?? battle.targetProvinceId;
   const options: StandardBattleOptions = playerIsAttacker
     ? {
         playerFactionId: battle.attackerFactionId,
@@ -384,14 +480,25 @@ function startCampaignBattle(
     options,
     (state) => finishCampaignBattle(battle, state, playerIsAttacker, session),
     'Powrót do Kampanii',
+    undefined,
+    `Bitwa kampanijna o ${targetName} · ${campaignState.year}`,
   );
 }
 
 function advanceAiCampaign(session: CampaignAiTurnSession): void {
-  const result = advanceCampaignAiTurn(session);
-  if (result.type === 'battle') {
+  const result = advanceCampaignAiTurnStep(session);
+  if (result.type === 'movement') {
     campaignState = result.session.state;
-    startCampaignBattle(result.battle, result.session);
+    campaignMovementHistory.push(result.movement);
+    showCampaign(result.session.state, false, result.movement, true);
+    campaignAiStepTimer = window.setTimeout(() => {
+      campaignAiStepTimer = null;
+      if (result.battle) {
+        startCampaignBattle(result.battle, result.session);
+      } else {
+        advanceAiCampaign(result.session);
+      }
+    }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1050);
     return;
   }
   showCampaign(result.state);
@@ -401,9 +508,13 @@ function startBattle(
   options: StandardBattleOptions = {},
   onComplete?: (state: BattleState) => void,
   exitLabel = 'Powrót do Menu Głównego',
+  boardId?: string,
+  battleContext = '',
 ): void {
   campaignController?.destroy();
   campaignController = null;
+  battleSetupController?.destroy();
+  battleSetupController = null;
   battleController?.destroy();
   let state = createStandardBattleState(createSeed(), options);
   battleController = mountBattleScreen(
@@ -436,12 +547,61 @@ function startBattle(
       else renderMainMenu();
     },
     exitLabel,
+    boardId,
+    battleContext,
   );
+  startMusicForFaction(state.sides.player.factionId);
+}
+
+function showMusicError(error: unknown): void {
+  const message = `Nie można odtworzyć muzyki: ${displayError(error)}`;
+  root.querySelectorAll<HTMLElement>('.music-status').forEach((status) => {
+    status.textContent = message;
+  });
+  console.error('Faction music playback failed', error);
+}
+
+function startMusicForFaction(factionId: string): void {
+  try {
+    void startFactionMusic(factionId)
+      .then(() => {
+        root.querySelectorAll<HTMLElement>('.music-status').forEach((status) => {
+          status.textContent = '';
+        });
+      })
+      .catch(showMusicError);
+  } catch (error) {
+    showMusicError(error);
+  }
+}
+
+function updateMusicButtons(): void {
+  const enabled = isMusicEnabled();
+  root.querySelectorAll<HTMLButtonElement>('[data-action="music-toggle"]').forEach((button) => {
+    const label = enabled ? 'Wycisz muzykę' : 'Włącz muzykę';
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', String(enabled));
+    button.title = label;
+    button.textContent = enabled ? '♫' : '🔇';
+  });
+}
+
+function toggleMusic(): void {
+  void setMusicEnabled(!isMusicEnabled())
+    .then(() => {
+      root.querySelectorAll<HTMLElement>('.music-status').forEach((status) => {
+        status.textContent = '';
+      });
+    })
+    .catch(showMusicError);
+  updateMusicButtons();
 }
 
 function handleClick(event: MouseEvent): void {
   if (!(event.target instanceof Element)) return;
-  if (event.target.closest('[data-action="campaign-storm"]')) {
+  if (event.target.closest('[data-action="music-toggle"]')) {
+    toggleMusic();
+  } else if (event.target.closest('[data-action="campaign-storm"]')) {
     const pending = pendingCampaignBattle;
     if (!pending) return;
     showCampaign(pending.battleState);
@@ -462,7 +622,7 @@ function handleClick(event: MouseEvent): void {
     pendingCampaignBattle = null;
     if (pending) showCampaign(pending.baseState);
   } else if (event.target.closest('[data-action="start-game"]')) {
-    startBattle();
+    renderBattleSetup();
   } else if (event.target.closest('[data-action="start-campaign"]')) {
     renderCampaignSetup();
   } else if (event.target.closest('[data-action="resume-campaign"]')) {
@@ -472,6 +632,7 @@ function handleClick(event: MouseEvent): void {
         throw new RangeError(`No campaign save found at ${CAMPAIGN_SAVE_KEY}`);
       }
       showCampaign(loaded, false);
+      startMusicForFaction(loaded.playerFactionId);
     } catch (error) {
       showSaveError(error);
     }
@@ -512,15 +673,16 @@ root.addEventListener('submit', (event) => {
   ) {
     throw new RangeError('Invalid campaign setup selection');
   }
-  showCampaign(
-    createCampaignState(createSeed(), {
-      playerFactionId: factionId,
-      leaderIndex,
-      startMode,
-      startingSeason,
-      difficulty,
-    }),
-  );
+  const state = createCampaignState(createSeed(), {
+    playerFactionId: factionId,
+    leaderIndex,
+    startMode,
+    startingSeason,
+    difficulty,
+  });
+  campaignMovementHistory = [];
+  showCampaign(state);
+  startMusicForFaction(state.playerFactionId);
 });
 root.addEventListener('click', handleClick);
 renderMainMenu();

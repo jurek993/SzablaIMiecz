@@ -13,9 +13,31 @@ import {
 } from '../game/campaign';
 import { nextRandom } from '../game/rng';
 
-export type CampaignAiArmyTurn =
-  | { state: CampaignState; battle: null }
-  | { state: CampaignState; battle: CampaignBattle };
+export type CampaignAiMovementOutcome =
+  | 'rest'
+  | 'reposition'
+  | 'patrol'
+  | 'march'
+  | 'attack'
+  | 'conquest'
+  | 'repelled'
+  | 'draw';
+
+export interface CampaignAiMovement {
+  year: number;
+  factionId: CampaignFactionId;
+  armyId: string;
+  fromProvinceId: string;
+  toProvinceId: string;
+  outcome: CampaignAiMovementOutcome;
+  defenderFactionId?: CampaignFactionId;
+}
+
+export interface CampaignAiArmyTurn {
+  state: CampaignState;
+  battle: CampaignBattle | null;
+  movement: CampaignAiMovement | null;
+}
 
 export interface CampaignAiTurnSession {
   state: CampaignState;
@@ -24,6 +46,15 @@ export interface CampaignAiTurnSession {
 
 export type CampaignAiTurnAdvance =
   | { type: 'battle'; session: CampaignAiTurnSession; battle: CampaignBattle }
+  | { type: 'complete'; state: CampaignState };
+
+export type CampaignAiTurnStep =
+  | {
+      type: 'movement';
+      session: CampaignAiTurnSession;
+      movement: CampaignAiMovement;
+      battle: CampaignBattle | null;
+    }
   | { type: 'complete'; state: CampaignState };
 
 const factionOrder: CampaignFactionId[] = [
@@ -81,6 +112,26 @@ function movedArmy(
   return result.state;
 }
 
+function movement(
+  state: CampaignState,
+  factionId: CampaignFactionId,
+  armyId: string,
+  fromProvinceId: string,
+  toProvinceId: string,
+  outcome: CampaignAiMovementOutcome,
+  defenderFactionId?: CampaignFactionId,
+): CampaignAiMovement {
+  return {
+    year: state.year,
+    factionId,
+    armyId,
+    fromProvinceId,
+    toProvinceId,
+    outcome,
+    ...(defenderFactionId ? { defenderFactionId } : {}),
+  };
+}
+
 export function runCampaignAiArmyTurn(
   initialState: CampaignState,
   factionId: CampaignFactionId,
@@ -102,7 +153,20 @@ export function runCampaignAiArmyTurn(
   if (army.deckSize <= 14) {
     const rest = randomValue(state);
     state = rest.state;
-    if (rest.value < 0.42) return { state, battle: null };
+    if (rest.value < 0.42) {
+      return {
+        state,
+        battle: null,
+        movement: movement(
+          initialState,
+          factionId,
+          armyId,
+          army.provinceId,
+          army.provinceId,
+          'rest',
+        ),
+      };
+    }
   }
 
   const adjacent = adjacency.get(army.provinceId) ?? [];
@@ -130,10 +194,18 @@ export function runCampaignAiArmyTurn(
             target,
           ),
           battle: null,
+          movement: movement(
+            initialState,
+            factionId,
+            armyId,
+            army.provinceId,
+            target,
+            'reposition',
+          ),
         };
       }
     }
-    return { state, battle: null };
+    return { state, battle: null, movement: null };
   }
 
   if (factionId === 'barbarian') {
@@ -151,6 +223,14 @@ export function runCampaignAiArmyTurn(
           return {
             state: movedArmy(state, factionId, armyId, target),
             battle: null,
+            movement: movement(
+              initialState,
+              factionId,
+              armyId,
+              army.provinceId,
+              target,
+              'patrol',
+            ),
           };
         }
       }
@@ -178,7 +258,7 @@ export function runCampaignAiArmyTurn(
     (left, right) => (scores.get(right) ?? 0) - (scores.get(left) ?? 0),
   );
   const targetProvinceId = candidates[0];
-  if (!targetProvinceId) return { state, battle: null };
+  if (!targetProvinceId) return { state, battle: null, movement: null };
 
   const result = moveCampaignArmyForFaction(
     state,
@@ -187,9 +267,31 @@ export function runCampaignAiArmyTurn(
     targetProvinceId,
   );
   state = result.state;
-  if (result.type !== 'battle') return { state, battle: null };
+  if (result.type !== 'battle') {
+    return {
+      state,
+      battle: null,
+      movement: movement(
+        initialState,
+        factionId,
+        armyId,
+        army.provinceId,
+        targetProvinceId,
+        'march',
+      ),
+    };
+  }
+  const attackMovement = movement(
+    initialState,
+    factionId,
+    armyId,
+    army.provinceId,
+    targetProvinceId,
+    'attack',
+    result.battle.defenderFactionId,
+  );
   if (result.battle.defenderFactionId === state.playerFactionId) {
-    return { state, battle: result.battle };
+    return { state, battle: result.battle, movement: attackMovement };
   }
 
   const attackerStrength =
@@ -213,16 +315,23 @@ export function runCampaignAiArmyTurn(
   ) {
     state = resolveCampaignBattle(state, result.battle, 'attacker');
   }
-  return { state, battle: null };
+  return {
+    state,
+    battle: null,
+    movement: {
+      ...attackMovement,
+      outcome:
+        state.ownership[targetProvinceId] === factionId
+          ? 'conquest'
+          : 'repelled',
+    },
+  };
 }
 
 export function createCampaignAiTurn(
   state: CampaignState,
 ): CampaignAiTurnSession {
   if (state.isOver) throw new RangeError('Campaign is already over');
-  if (state.armies[state.playerFactionId].some((army) => !army.movedThisTurn)) {
-    throw new RangeError('All player armies must move before the AI turn');
-  }
   const queue = factionOrder
     .filter((factionId) => factionId !== state.playerFactionId)
     .flatMap((factionId) =>
@@ -238,11 +347,13 @@ export function createCampaignAiTurn(
   return { state, queue };
 }
 
-export function advanceCampaignAiTurn(
+export function advanceCampaignAiTurnStep(
   session: CampaignAiTurnSession,
-): CampaignAiTurnAdvance {
+): CampaignAiTurnStep {
   let state = session.state;
   const queue = [...session.queue];
+  if (state.isOver) return { type: 'complete', state };
+
   while (queue.length > 0) {
     const current = queue.shift();
     if (!current) break;
@@ -259,17 +370,42 @@ export function advanceCampaignAiTurn(
       current.armyId,
     );
     state = turn.state;
-    if (turn.battle) {
+    if (turn.movement) {
       return {
-        type: 'battle',
+        type: 'movement',
         session: { state, queue },
+        movement: turn.movement,
         battle: turn.battle,
       };
     }
+    if (turn.battle) {
+      throw new RangeError('Campaign AI battle has no movement record');
+    }
     if (state.isOver) return { type: 'complete', state };
   }
+
   return {
     type: 'complete',
     state: state.isOver ? state : advanceCampaignTurn(state),
   };
+}
+
+export function advanceCampaignAiTurn(
+  session: CampaignAiTurnSession,
+): CampaignAiTurnAdvance {
+  let currentSession = session;
+  while (true) {
+    const result = advanceCampaignAiTurnStep(currentSession);
+    if (result.type === 'complete') {
+      return { type: 'complete', state: result.state };
+    }
+    if (result.battle) {
+      return {
+        type: 'battle',
+        session: result.session,
+        battle: result.battle,
+      };
+    }
+    currentSession = result.session;
+  }
 }

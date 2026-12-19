@@ -19,6 +19,8 @@ import {
   scoreBattleRow,
   scoreBattleSide,
 } from '../game/scoring';
+import { isMusicEnabled } from '../audio/music';
+import { getGraphicUrl } from './artwork';
 
 const rows: readonly {
   id: BattleRow;
@@ -38,18 +40,13 @@ const factionDefinitions = new Map(
 const terrainDefinitions = new Map(
   TERRAIN_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
-const graphics = import.meta.glob<string>('../../assets/graphics/*.webp', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-});
-const graphicsById = new Map(
-  Object.entries(graphics).map(([path, url]) => [
-    path.split('/').at(-1)?.replace(/\.webp$/, '') ?? '',
-    url,
-  ]),
-);
-
+const boardArtworkByFaction: Readonly<Record<string, string>> = {
+  poland: 'bg_board_poland',
+  france: 'bg_board_france',
+  spain: 'bg_board_spain',
+  ottoman: 'bg_board_ottoman',
+  barbarian: 'bg_table',
+};
 function escapeHtml(value: string | number): string {
   return String(value).replace(/[&<>"']/g, (character) => {
     switch (character) {
@@ -78,10 +75,12 @@ function cardDefinition(instance: CardInstance) {
 }
 
 function cardArtwork(definitionId: string): string {
-  const artwork =
-    graphicsById.get(definitionId) ?? graphicsById.get('sp_clear');
-  if (!artwork) throw new RangeError('Missing fallback card artwork');
-  return artwork;
+  try {
+    return getGraphicUrl(definitionId);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return getGraphicUrl('sp_clear');
+  }
 }
 
 function factionDetails(state: BattleState, player: PlayerId) {
@@ -153,7 +152,12 @@ function cardMarkup(
     </div>`;
 
   if (row === null) {
-    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}">${contents}</button>`;
+    const canDrag =
+      player === 'player' &&
+      state.phase === 'PLAYER_TURN' &&
+      state.activePlayer === 'player' &&
+      !state.sides.player.passed;
+    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}">${contents}</button>`;
   }
   return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(definition.desc ?? definition.name)}">${contents}</div>`;
 }
@@ -830,6 +834,8 @@ export function renderBattleScreen(
   selection: PlaySelection | null = null,
   logEntries: readonly BattleLogEntry[] = [],
   exitLabel = 'Powrót do Menu Głównego',
+  boardId = state.sides.player.factionId,
+  battleContext = '',
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -852,6 +858,10 @@ export function renderBattleScreen(
     state.weather.fog ? '<span class="w-pill">🌫️</span>' : '',
     state.weather.rain ? '<span class="w-pill">🌧️</span>' : '',
   ].join('');
+  const weatherEffectMarkup =
+    state.weather.frost || state.weather.fog || state.weather.rain
+      ? `<div class="weather-effects" aria-hidden="true">${state.weather.frost ? '<span class="weather-effect snow-effect"></span>' : ''}${state.weather.fog ? '<span class="weather-effect fog-effect"></span>' : ''}${state.weather.rain ? '<span class="weather-effect rain-effect"></span>' : ''}</div>`
+      : '';
   const playerReserve = state.sides.player.reserve
     ? `<span class="res-pill reserve-pill">🕶️ Odwód (${state.sides.player.reserve.row})</span>`
     : '';
@@ -891,17 +901,28 @@ export function renderBattleScreen(
     .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
     .join('');
   const battleLogMarkup = `<details class="battle-log"><summary>📜 Dziennik bitwy (${logEntries.length})</summary><ol aria-live="polite">${battleLog || '<li>Brak zdarzeń.</li>'}</ol></details>`;
+  const boardArtwork = getGraphicUrl(boardArtworkByFaction[boardId] ?? 'bg_table');
+  const musicEnabled = isMusicEnabled();
+  const phaseLabel: Record<BattleState['phase'], string> = {
+    PLAYER_TURN: 'Twoja tura',
+    AI_TURN: 'Tura przeciwnika',
+    ROUND_PENDING: 'Rozstrzygnięcie rundy',
+    ROUND_END: 'Wynik rundy',
+    MATCH_END: 'Koniec bitwy',
+  };
 
-  return `<section id="gameScreen" class="screen active">
+  return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
     <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
+    <div class="music-status" role="status" aria-live="polite"></div>
     <header class="top-hud">
       ${sideHeaderMarkup(state, 'ai')}
-      <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><span class="phase-label">${escapeHtml(state.phase)}</span></div>
+      <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button><span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span></div>
     </header>
     <main class="battlefield">
       <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege')}${laneMarkup(state, 'ai', 'ranged')}${laneMarkup(state, 'ai', 'close')}</div>
-      <div class="center-strip"><span class="ticker-text">📜 Runda ${state.round}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
+      <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
       <div class="board-half" id="playerHalf">${laneMarkup(state, 'player', 'close')}${laneMarkup(state, 'player', 'ranged')}${laneMarkup(state, 'player', 'siege')}</div>
+      ${weatherEffectMarkup}
     </main>
     <footer class="player-console">
       <div class="player-bar">
@@ -939,12 +960,15 @@ export function mountBattleScreen(
   onAction: (action: BattleAction) => BattleScreenActionOutcome,
   onExit?: (state: BattleState) => void,
   exitLabel = 'Powrót do Menu Głównego',
+  boardId = initialState.sides.player.factionId,
+  battleContext = '',
 ): BattleScreenController {
   let state = initialState;
   let selectedCardUid: string | null = null;
   let selection: PlaySelection | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
+  let renderedBoardCardUids: Set<string> | null = null;
 
   const render = () => {
     root.innerHTML = renderBattleScreen(
@@ -954,7 +978,21 @@ export function mountBattleScreen(
       selection,
       logEntries,
       exitLabel,
+      boardId,
+      battleContext,
     );
+    const boardCards =
+      root.querySelectorAll<HTMLElement>('.board-card[data-card-uid]');
+    const nextBoardCardUids = new Set<string>();
+    boardCards.forEach((card) => {
+      const cardUid = card.dataset.cardUid;
+      if (!cardUid) return;
+      nextBoardCardUids.add(cardUid);
+      if (renderedBoardCardUids && !renderedBoardCardUids.has(cardUid)) {
+        card.classList.add('just-landed');
+      }
+    });
+    renderedBoardCardUids = nextBoardCardUids;
   };
   const dispatch = (action: BattleAction) => {
     try {
@@ -1255,7 +1293,87 @@ export function mountBattleScreen(
     }
   };
 
+  const handleDragStart = (event: DragEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const card = event.target.closest<HTMLElement>(
+      '.hand-card[draggable="true"][data-card-uid]',
+    );
+    if (!card || !root.contains(card)) return;
+    const cardUid = card.dataset.cardUid;
+    if (!cardUid || !event.dataTransfer) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', cardUid);
+    card.classList.add('is-dragging');
+  };
+  const handleDragEnd = (event: DragEvent) => {
+    if (event.target instanceof Element) {
+      event.target
+        .closest('.hand-card')
+        ?.classList.remove('is-dragging');
+    }
+    root
+      .querySelectorAll('.player-lane.drop-target')
+      .forEach((lane) => lane.classList.remove('drop-target'));
+  };
+  const handleDragOver = (event: DragEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const lane = event.target.closest<HTMLElement>('.player-lane[data-row]');
+    if (!lane || !root.contains(lane)) return;
+    event.preventDefault();
+    lane.classList.add('drop-target');
+  };
+  const handleDragLeave = (event: DragEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const lane = event.target.closest<HTMLElement>('.player-lane');
+    if (!lane || !(event.relatedTarget instanceof Node)) return;
+    if (!lane.contains(event.relatedTarget)) lane.classList.remove('drop-target');
+  };
+  const handleDrop = (event: DragEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const lane = event.target.closest<HTMLElement>('.player-lane[data-row]');
+    if (!lane || !root.contains(lane)) return;
+    event.preventDefault();
+    lane.classList.remove('drop-target');
+    const cardUid = event.dataTransfer?.getData('text/plain');
+    const row = lane.dataset.row;
+    if (!cardUid || !isBattleRow(row)) return;
+
+    const card = state.sides.player.hand.find(
+      (instance) => instance.uid === cardUid,
+    );
+    if (
+      !card ||
+      state.phase !== 'PLAYER_TURN' ||
+      state.activePlayer !== 'player' ||
+      state.sides.player.passed
+    ) {
+      return;
+    }
+    const definition = cardDefinition(card);
+    if (!cardRows(definition).includes(row)) {
+      errorMessage = 'Ta karta nie może być zagrana w wybranym rzędzie.';
+      render();
+      return;
+    }
+
+    const dropSelection = { row };
+    selectedCardUid = cardUid;
+    selection = dropSelection;
+    errorMessage = '';
+    render();
+    const playButton =
+      root.querySelector<HTMLButtonElement>('[data-action="play-selected"]');
+    if (playButton && !playButton.disabled) {
+      dispatch(playCardAction(cardUid, dropSelection));
+    }
+  };
+
   root.addEventListener('click', handleClick);
+  root.addEventListener('dragstart', handleDragStart);
+  root.addEventListener('dragend', handleDragEnd);
+  root.addEventListener('dragover', handleDragOver);
+  root.addEventListener('dragleave', handleDragLeave);
+  root.addEventListener('drop', handleDrop);
   render();
 
   return {
@@ -1268,6 +1386,11 @@ export function mountBattleScreen(
     },
     destroy() {
       root.removeEventListener('click', handleClick);
+      root.removeEventListener('dragstart', handleDragStart);
+      root.removeEventListener('dragend', handleDragEnd);
+      root.removeEventListener('dragover', handleDragOver);
+      root.removeEventListener('dragleave', handleDragLeave);
+      root.removeEventListener('drop', handleDrop);
       root.replaceChildren();
     },
   };

@@ -1,4 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function startDefaultBattle(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '⚔️ Rozpocznij rozgrywkę' }).click();
+  await page.getByRole('button', { name: 'Dalej: Stół ▶' }).click();
+  await page.getByRole('button', { name: 'Dalej: Bohater ▶' }).click();
+  await page.getByRole('button', { name: 'Dalej: Wróg ▶' }).click();
+  await page.getByRole('button', { name: /Rozpocznij bitwę/ }).click();
+}
 
 test('loads the application shell', async ({ page }) => {
   await page.goto('/');
@@ -14,7 +22,7 @@ test('starts a seeded engine battle from the application menu', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '⚔️ Rozpocznij rozgrywkę' }).click();
+  await startDefaultBattle(page);
 
   await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
   await expect(page.locator('#roundBadge')).toHaveText('R1');
@@ -34,15 +42,144 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
 
   await expect(page.locator('.campaign-map')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeDisabled();
+  const map = page.locator('.campaign-map');
+  await expect(map).toHaveCSS('background-image', /bg_camp_europe/);
+  await expect(map.locator('.campaign-territory-fill')).toHaveCount(5);
+  await expect(
+    map.locator('.campaign-territory-fill[data-faction="poland"]'),
+  ).toHaveAttribute('fill', '#c8372d');
+  await expect(
+    map.locator('.campaign-territory-fill[data-faction="poland"]'),
+  ).toHaveAttribute('d', /M/);
+  expect(await map.locator('.campaign-territory-border').count()).toBeGreaterThan(
+    0,
+  );
+  await expect(
+    map.locator('.campaign-territory-highlight[data-highlight="selected"]'),
+  ).toHaveCount(1);
+  await expect(page.locator('.campaign-territory-legend')).toContainText(
+    'Wpływy',
+  );
+  const mapBounds = await page.locator('.campaign-map-wrap').boundingBox();
+  const panelBounds = await page.locator('.campaign-panel').boundingBox();
+  expect(mapBounds).not.toBeNull();
+  expect(panelBounds).not.toBeNull();
+  expect(mapBounds!.y).toBeLessThan(panelBounds!.y);
+  expect(mapBounds!.width).toBeLessThanOrEqual(540);
+  await expect(page.getByRole('button', { name: 'Wycisz muzykę' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeEnabled();
+  await expect(page.locator('.campaign-movement-hint')).toContainText(
+    'podświetloną prowincję',
+  );
+  await expect(page.locator('.campaign-army-choice.selected')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Wycisz muzykę' }).click();
+  await expect(page.getByRole('button', { name: 'Włącz muzykę' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await page.locator('[data-army-id]').first().click();
-  await page.locator('[data-province-id="krak"]').click();
-  await expect(page.locator('[data-province-id="krak"] .campaign-army-marker')).toHaveCount(1);
+  await page.locator('button[data-province-id="krak"]').click();
+  await expect(
+    page.locator('button[data-province-id="krak"] .campaign-army-marker'),
+  ).toHaveCount(1);
+  await expect(page.locator('.campaign-movement-hint')).toContainText(
+    'Wszystkie armie wykonały ruch',
+  );
   await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeEnabled();
 
   await page.reload();
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
-  await expect(page.locator('[data-province-id="krak"] .campaign-army-marker')).toHaveCount(1);
+  await expect(
+    page.locator('button[data-province-id="krak"] .campaign-army-marker'),
+  ).toHaveCount(1);
+});
+
+test('ends a campaign year with the player army still unmoved', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+  await page.evaluate(() => {
+    const key = 'szabla-i-muszkiet.campaign';
+    const save = JSON.parse(localStorage.getItem(key) ?? 'null');
+    for (const factionId of ['france', 'spain', 'ottoman', 'barbarian']) {
+      save.campaign.armies[factionId] = [];
+    }
+    localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+
+  await expect(page.locator('.campaign-movement-hint')).toContainText(
+    'pomijając 1 niewykorzystany ruch',
+  );
+  await page.getByRole('button', { name: 'Koniec roku' }).click();
+  await expect(page.locator('.campaign-header')).toContainText('1651');
+});
+
+test('shows enemy campaign marches, targets, and outcomes on the map', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createCampaignState }, { CAMPAIGN_EDGES }, { saveCampaign }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/campaign')>(
+          `${window.location.origin}/src/game/campaign.ts`,
+        ),
+        loadModule<typeof import('../../src/content/campaign')>(
+          `${window.location.origin}/src/content/campaign.ts`,
+        ),
+        loadModule<typeof import('../../src/save/campaign-save')>(
+          `${window.location.origin}/src/save/campaign-save.ts`,
+        ),
+      ]);
+    const initialState = createCampaignState(917);
+    const neighbors = CAMPAIGN_EDGES.flatMap(([left, right]) =>
+      left === 'wied' ? [right] : right === 'wied' ? [left] : [],
+    );
+    const ownership = { ...initialState.ownership };
+    for (const provinceId of neighbors) {
+      if (provinceId !== 'krak') ownership[provinceId] = 'poland';
+    }
+    const barbarianArmy = initialState.armies.barbarian.find(
+      (army) => army.provinceId === 'wied',
+    );
+    if (!barbarianArmy) throw new Error('Expected the Barbarian army in Vienna');
+    const state = {
+      ...initialState,
+      ownership,
+      armies: {
+        ...initialState.armies,
+        poland: initialState.armies.poland.map((army) => ({
+          ...army,
+          movedThisTurn: true,
+        })),
+        france: [],
+        spain: [],
+        ottoman: [],
+        barbarian: [barbarianArmy],
+      },
+    };
+    saveCampaign(localStorage, state);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '💾 Wznów kampanię' }).click();
+  await page.getByRole('button', { name: 'Koniec roku' }).click();
+
+  await expect(page.locator('.campaign-turn-status')).toContainText('atakuje');
+  await expect(page.locator('.campaign-movement-route')).toBeVisible();
+  await expect(page.locator('.campaign-marching-token')).toBeVisible();
+  await expect(page.locator('.campaign-movement-log summary')).toContainText(
+    'Dziennik ruchów (1)',
+  );
 });
 
 test('persists and completes a historical campaign reward', async ({ page }) => {
@@ -131,13 +268,17 @@ test('starts and resumes a saved siege', async ({ page }) => {
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
 
   await page.locator('[data-army-id]').first().click();
-  await page.locator('[data-province-id="buda"]').click();
+  await page.locator('button[data-province-id="buda"]').click();
   await page.getByRole('button', { name: '🏰 Oblegaj miasto (Głód)' }).click();
-  await expect(page.locator('[data-province-id="buda"]')).toHaveClass(/is-besieged/);
+  await expect(page.locator('button[data-province-id="buda"]')).toHaveClass(
+    /is-besieged/,
+  );
 
   await page.reload();
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
-  await expect(page.locator('[data-province-id="buda"]')).toHaveClass(/is-besieged/);
+  await expect(page.locator('button[data-province-id="buda"]')).toHaveClass(
+    /is-besieged/,
+  );
 });
 
 test('cancelling a campaign storm restores the saved army action', async ({
@@ -156,7 +297,7 @@ test('cancelling a campaign storm restores the saved army action', async ({
   await page.reload();
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
   await page.locator('[data-army-id]').first().click();
-  await page.locator('[data-province-id="buda"]').click();
+  await page.locator('button[data-province-id="buda"]').click();
   await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
   await page.getByRole('button', { name: 'Cofnij' }).click();
   await page.getByRole('button', { name: 'Cofnij' }).click();
@@ -192,7 +333,7 @@ test('resolves a campaign storm through the battle engine', async ({ page }) => 
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
 
   await page.locator('[data-army-id]').first().click();
-  await page.locator('[data-province-id="buda"]').click();
+  await page.locator('button[data-province-id="buda"]').click();
   await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
   await expect(
     page.getByRole('heading', { name: 'Narada przed bitwą' }),
@@ -219,7 +360,7 @@ test('exposes and resolves available orders through the engine', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '⚔️ Rozpocznij rozgrywkę' }).click();
+  await startDefaultBattle(page);
   await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
 
   await expect(page.locator('.maneuver-panel')).toBeVisible();
@@ -234,7 +375,7 @@ test('uses the commander ability from the live battle screen', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '⚔️ Rozpocznij rozgrywkę' }).click();
+  await startDefaultBattle(page);
   await page.locator('[data-action="use-leader"]').click();
 
   await expect(page.locator('.lane-horn')).toBeVisible();
