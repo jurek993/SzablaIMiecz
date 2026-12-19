@@ -507,6 +507,46 @@ const condeEffect: CardEffectHandler = ({
   };
 };
 
+const cossackReserveEffect: CardEffectHandler = ({
+  state,
+  actor,
+  card,
+  definition,
+  row,
+  targetCardUid,
+}) => {
+  if (targetCardUid !== 'RESERVE') return { state, events: [] };
+  if (!definition.canReserve || (row !== 'close' && row !== 'ranged')) {
+    throw new RangeError('This card cannot enter the selected reserve row');
+  }
+  const side = state.sides[actor];
+  if (side.reserve) {
+    throw new RangeError('A card is already held in the Hidden Reserve');
+  }
+  const boardRow = side.board[row];
+  if (!boardRow.some((instance) => instance.uid === card.uid)) {
+    throw new RangeError(`Reserved card ${card.uid} is missing from ${row}`);
+  }
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...side,
+          board: {
+            ...side.board,
+            [row]: boardRow.filter((instance) => instance.uid !== card.uid),
+          },
+          reserve: { card, row },
+        },
+      },
+    },
+    events: [{ type: 'reserve-set', actor, row }],
+  };
+};
+
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -1908,6 +1948,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_galeon', galeonEffect],
   ['hist_herreruelos', herreruelosEffect],
   ['hist_conde', condeEffect],
+  ['hist_kozacy_zap', cossackReserveEffect],
   ['sp_white_flag', whiteFlagEffect],
   ['sp_aztec_gold', aztecGoldEffect],
   ['hist_potosi', aztecGoldEffect],

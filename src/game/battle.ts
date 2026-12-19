@@ -43,6 +43,7 @@ export interface BattleSideState {
   hand: CardInstance[];
   grave: CardInstance[];
   board: Record<BattleRow, CardInstance[]>;
+  reserve: { card: CardInstance; row: 'close' | 'ranged' } | null;
 }
 
 export interface BattleState {
@@ -205,6 +206,17 @@ export type BattleEvent =
       actor: PlayerId;
       handCardUid: string;
       deckCardUid: string;
+    }
+  | {
+      type: 'reserve-set';
+      actor: PlayerId;
+      row: 'close' | 'ranged';
+    }
+  | {
+      type: 'reserve-revealed';
+      actor: PlayerId;
+      row: 'close' | 'ranged';
+      cardUid: string;
     }
   | {
       type: 'weather-changed';
@@ -401,6 +413,7 @@ function createSideState(
     hand: copyInstances(hand),
     grave: [],
     board: { close: [], ranged: [], siege: [] },
+    reserve: null,
   };
 }
 
@@ -476,6 +489,7 @@ function prepareSideForNextRound(
       hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
       grave: [...side.grave, ...discarded],
       board: { close: [], ranged: [], siege: [] },
+      reserve: null,
     },
     drawnCardUid: nextCard?.uid ?? null,
   };
@@ -493,9 +507,31 @@ export function applyBattleAction(
       );
     }
 
+    const sides = { ...state.sides };
+    const events: BattleEvent[] = [];
+    for (const actor of ['player', 'ai'] as const) {
+      const side = sides[actor];
+      if (!side.reserve) continue;
+      const { card, row } = side.reserve;
+      sides[actor] = {
+        ...side,
+        reserve: null,
+        board: {
+          ...side.board,
+          [row]: [...side.board[row], card],
+        },
+      };
+      events.push({
+        type: 'reserve-revealed',
+        actor,
+        row,
+        cardUid: card.uid,
+      });
+    }
+
     return {
-      state: { ...state, phase: 'ROUND_END', activePlayer: null },
-      events: [{ type: 'round-ended', round: state.round }],
+      state: { ...state, phase: 'ROUND_END', activePlayer: null, sides },
+      events: [...events, { type: 'round-ended', round: state.round }],
     };
   }
 

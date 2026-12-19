@@ -41,6 +41,7 @@ function sideWithCloseCards(cards: CardInstance[]): BattleSideState {
     hand: [],
     grave: [],
     board: { close: cards, ranged: [], siege: [] },
+    reserve: null,
   };
 }
 

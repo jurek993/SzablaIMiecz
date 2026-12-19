@@ -51,6 +51,58 @@ function createPendingRoundState() {
 }
 
 describe('battle round lifecycle', () => {
+  it('keeps a reserved Kozak off the board until the round ends', () => {
+    const kozaks = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_kozacy_zap',
+    );
+    if (!kozaks) throw new Error('Expected Kozaks zaporoscy definition');
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'river',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [cardInstance(kozaks.id, 'p-kozaks')],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const played = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'p-kozaks',
+      row: 'ranged',
+      targetCardUid: 'RESERVE',
+    });
+
+    expect(played.state.sides.player.board.ranged).toEqual([]);
+    expect(played.state.sides.player.reserve).toEqual({
+      card: cardInstance(kozaks.id, 'p-kozaks'),
+      row: 'ranged',
+    });
+
+    const aiPass = applyBattleAction(played.state, {
+      type: 'PASS',
+      actor: 'ai',
+    });
+    const playerPass = applyBattleAction(aiPass.state, {
+      type: 'PASS',
+      actor: 'player',
+    });
+    const ended = applyBattleAction(playerPass.state, { type: 'END_ROUND' });
+
+    expect(ended.state.sides.player.reserve).toBeNull();
+    expect(ended.state.sides.player.board.ranged).toEqual([
+      cardInstance(kozaks.id, 'p-kozaks'),
+    ]);
+    expect(ended.events).toContainEqual({
+      type: 'reserve-revealed',
+      actor: 'player',
+      row: 'ranged',
+      cardUid: 'p-kozaks',
+    });
+  });
+
   it('ends a pending round and starts the next with one draw per side', () => {
     const pending = createPendingRoundState();
     const ended = applyBattleAction(pending, { type: 'END_ROUND' });
