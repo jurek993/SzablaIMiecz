@@ -740,6 +740,64 @@ body {
   gap: 10px;
 }
 
+.campaign-deck-draft {
+  align-items: flex-start;
+  overflow: auto;
+  padding: 18px;
+}
+
+.campaign-draft-panel {
+  width: min(960px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  margin: 0 auto;
+}
+
+.campaign-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.campaign-draft-card {
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.8);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.campaign-draft-card.selected {
+  border-color: #fbbf24;
+  background: rgba(120, 53, 15, 0.55);
+}
+
+.campaign-draft-card span {
+  display: block;
+  margin-top: 4px;
+  color: #cbd5e1;
+  font-size: 0.85em;
+}
+
+.campaign-draft-card p {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+}
+
+.campaign-draft-notice {
+  min-height: 1.4em;
+  color: #fde68a;
+}
+
+.campaign-draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .campaign-reward-card {
   display: grid;
   gap: 5px;

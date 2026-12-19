@@ -122,10 +122,25 @@ test('resolves a campaign storm through the battle engine', async ({ page }) => 
   await page.locator('[data-army-id]').first().click();
   await page.locator('[data-province-id="buda"]').click();
   await page.getByRole('button', { name: '⚔️ Szturm!' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Narada przed bitwą' }),
+  ).toBeVisible();
+  const historicalCard = page.locator('[data-pool="faction"][data-card-id]').first();
+  const historicalCardId = await historicalCard.getAttribute('data-card-id');
+  await historicalCard.click();
+  await page.getByRole('button', { name: 'Zatwierdź talię' }).click();
   await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
   await expect(page.locator('#gameScreen .season-chip-hud')).toHaveText(
     '🌸 Wiosna',
   );
+  expect(
+    await page.evaluate(() => {
+      const save = JSON.parse(
+        localStorage.getItem('szabla-i-muszkiet.campaign') ?? 'null',
+      );
+      return save?.campaign?.historicalSwaps?.faction;
+    }),
+  ).toContain(historicalCardId);
 });
 
 test('exposes and resolves available orders through the engine', async ({

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CARD_DEFINITIONS } from '../../src/content/cards';
 import { createStandardBattleState } from '../../src/game/battle-setup';
 
 const playableFactions = ['poland', 'france', 'spain', 'ottoman'] as const;
@@ -47,6 +48,49 @@ describe('standard battle setup', () => {
     expect(state.sides.player.hand.length + state.sides.player.deck.length).toBe(14);
     expect(state.sides.ai.hand).toHaveLength(6);
     expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(10);
+  });
+
+  it('replaces up to three faction and two neutral cards without resizing a deck', () => {
+    const state = createStandardBattleState(703, {
+      playerFactionId: 'poland',
+      aiFactionId: 'france',
+      terrainId: 'plain',
+      playerHistoricalSwaps: {
+        faction: ['hist_pl_lisowczycy'],
+        neutral: ['hist_nt_dzik'],
+      },
+    });
+    const playerDeck = [...state.sides.player.hand, ...state.sides.player.deck];
+
+    expect(playerDeck).toHaveLength(20);
+    expect(playerDeck.map((card) => card.definitionId)).toContain(
+      'hist_pl_lisowczycy',
+    );
+    expect(playerDeck.map((card) => card.definitionId)).toContain('hist_nt_dzik');
+    expect(
+      [...state.sides.ai.hand, ...state.sides.ai.deck].some((card) =>
+        card.definitionId.startsWith('hist_'),
+      ),
+    ).toBe(true);
+  });
+
+  it('omits heroes from garrison defenders without changing deck size', () => {
+    const state = createStandardBattleState(704, {
+      playerFactionId: 'poland',
+      aiFactionId: 'france',
+      terrainId: 'plain',
+      playerDeckSize: 14,
+      playerNoHeroes: true,
+    });
+    const playerCards = [...state.sides.player.hand, ...state.sides.player.deck];
+
+    expect(playerCards).toHaveLength(14);
+    expect(
+      playerCards.some(
+        (card) =>
+          CARD_DEFINITIONS.find((item) => item.id === card.definitionId)?.hero,
+      ),
+    ).toBe(false);
   });
 
   it.each([

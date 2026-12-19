@@ -1,0 +1,154 @@
+import { CARD_DEFINITIONS } from '../content/cards';
+import { FACTION_DEFINITIONS } from '../content/factions';
+import { TERRAIN_DEFINITIONS } from '../content/terrains';
+import type {
+  CampaignBattle,
+  CampaignHistoricalSwaps,
+  CampaignState,
+} from '../game/campaign';
+
+export interface CampaignDeckDraftActions {
+  onConfirm(swaps: CampaignHistoricalSwaps): void;
+  onCancel(): void;
+}
+
+export interface CampaignDeckDraftController {
+  destroy(): void;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return entities[character] ?? character;
+  });
+}
+
+export function mountCampaignDeckDraft(
+  root: HTMLElement,
+  state: CampaignState,
+  battle: CampaignBattle,
+  actions: CampaignDeckDraftActions,
+): CampaignDeckDraftController {
+  const factionSelections = [...state.historicalSwaps.faction];
+  const neutralSelections = [...state.historicalSwaps.neutral];
+  const factionCards = CARD_DEFINITIONS.filter(
+    (card) =>
+      card.source === 'historical' &&
+      card.poolGroup === state.playerFactionId &&
+      state.historicalUnlocks.faction.includes(card.id),
+  );
+  const neutralCards = CARD_DEFINITIONS.filter(
+    (card) =>
+      card.source === 'historical' &&
+      card.poolGroup === 'neutral' &&
+      state.historicalUnlocks.neutral.includes(card.id),
+  );
+  const opponentId =
+    battle.attackerFactionId === state.playerFactionId
+      ? battle.defenderFactionId
+      : battle.attackerFactionId;
+  const playerName =
+    FACTION_DEFINITIONS.find((faction) => faction.id === state.playerFactionId)
+      ?.name ?? state.playerFactionId;
+  const opponentName =
+    FACTION_DEFINITIONS.find((faction) => faction.id === opponentId)?.name ??
+    opponentId;
+  const terrainName =
+    TERRAIN_DEFINITIONS.find((terrain) => terrain.id === battle.terrainId)
+      ?.name ?? battle.terrainId;
+  const seasonLabels = {
+    spring: 'Wiosna',
+    summer: 'Lato',
+    autumn: 'Jesień',
+    winter: 'Zima',
+  };
+  const seasonCards = {
+    spring: 'sp_fog',
+    summer: 'sp_scorch',
+    autumn: 'sp_rain',
+    winter: 'sp_frost',
+  };
+  const seasonCardName =
+    CARD_DEFINITIONS.find((card) => card.id === seasonCards[state.season])
+      ?.name ?? seasonCards[state.season];
+
+  const renderCards = (
+    cards: typeof factionCards,
+    pool: 'faction' | 'neutral',
+    selections: readonly string[],
+  ): string =>
+    cards
+      .map((card) => {
+        const selected = selections.includes(card.id);
+        const value = card.special ? 'Taktyka' : `Siła ${card.str}`;
+        return `<button type="button" class="campaign-draft-card${selected ? ' selected' : ''}" data-pool="${pool}" data-card-id="${escapeHtml(card.id)}" aria-pressed="${selected}"><strong>${escapeHtml(card.name)}</strong><span>${escapeHtml(value)} · ${escapeHtml(card.armTag ?? '')}</span><p>${escapeHtml(card.desc ?? '')}</p></button>`;
+      })
+      .join('') || '<p>Brak odblokowanych kart.</p>';
+
+  const render = (notice = ''): void => {
+    root.innerHTML = `
+      <section class="campaign-screen campaign-deck-draft">
+        <section class="campaign-panel campaign-draft-panel" aria-labelledby="campaignDraftTitle">
+          <h1 id="campaignDraftTitle">Narada przed bitwą</h1>
+          <p>${escapeHtml(playerName)} vs ${escapeHtml(opponentName)} · Teren: ${escapeHtml(terrainName)}</p>
+          <p>Talia zachowuje ${battle.attackerFactionId === state.playerFactionId ? battle.attackerDeckSize : battle.defenderDeckSize} kart. Podmień maksymalnie 3 karty frakcyjne i 2 neutralne.</p>
+          <p>Pora roku: ${seasonLabels[state.season]} · Karta sezonowa: ${escapeHtml(seasonCardName)}. Karty frakcyjne zastępują najsłabsze jednostki, a neutralne — karty specjalne poza kartą sezonu.</p>
+          <h2>Pula historyczna nacji (${factionSelections.length}/3)</h2>
+          <div class="campaign-draft-grid">${renderCards(factionCards, 'faction', factionSelections)}</div>
+          <h2>Pula neutralna (${neutralSelections.length}/2)</h2>
+          <div class="campaign-draft-grid">${renderCards(neutralCards, 'neutral', neutralSelections)}</div>
+          <p class="campaign-draft-notice" role="status">${escapeHtml(notice)}</p>
+          <div class="campaign-draft-actions">
+            <button type="button" class="menu-btn" data-action="campaign-draft-cancel">Cofnij</button>
+            <button type="button" class="menu-btn primary" data-action="campaign-draft-confirm">Zatwierdź talię</button>
+          </div>
+        </section>
+      </section>`;
+  };
+
+  const handleClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) return;
+    const cardButton = event.target.closest<HTMLButtonElement>(
+      '[data-pool][data-card-id]',
+    );
+    if (cardButton?.dataset.cardId) {
+      const pool = cardButton.dataset.pool;
+      const selections =
+        pool === 'faction' ? factionSelections : neutralSelections;
+      const limit = pool === 'faction' ? 3 : 2;
+      const existing = selections.indexOf(cardButton.dataset.cardId);
+      if (existing >= 0) {
+        selections.splice(existing, 1);
+        render();
+      } else if (selections.length < limit) {
+        selections.push(cardButton.dataset.cardId);
+        render();
+      } else {
+        render(`Możesz wybrać maksymalnie ${limit} kart.`);
+      }
+      return;
+    }
+    if (event.target.closest('[data-action="campaign-draft-confirm"]')) {
+      actions.onConfirm({
+        faction: [...factionSelections],
+        neutral: [...neutralSelections],
+      });
+      return;
+    }
+    if (event.target.closest('[data-action="campaign-draft-cancel"]')) {
+      actions.onCancel();
+    }
+  };
+
+  render();
+  root.addEventListener('click', handleClick);
+  return {
+    destroy: () => root.removeEventListener('click', handleClick),
+  };
+}

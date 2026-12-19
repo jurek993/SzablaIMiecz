@@ -59,6 +59,7 @@ export interface CampaignBattle {
   defenderLeaderId: string;
   attackerDeckSize: number;
   defenderDeckSize: number;
+  defenderHasArmy: boolean;
 }
 
 export type CampaignMoveResult =
@@ -720,6 +721,7 @@ export function moveCampaignArmyForFaction(
       attackerDeckSize: army.deckSize,
       defenderDeckSize:
         defenderArmy?.deckSize ?? state.garrisonDeck[targetProvinceId] ?? 14,
+      defenderHasArmy: defenderArmy !== undefined,
     },
   };
 }

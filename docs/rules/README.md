@@ -11,7 +11,9 @@
 - Na koniec roku aktywne oblężenia odbierają atakującej armii 1 kartę, a obrońcy 2. Armie nie mniejsze niż 10 kart; garnizon bez armii zaczyna z 14 kartami i również nie spada poniżej 10.
 - Nieruszające się armie odzyskują 1 kartę do limitu 20 i zerują serię marszów. Armia oblegająca nie odzyskuje karty w tym roku.
 - Ruchy AI korzystają z RNG kampanii. Bitwy AI przeciwko AI rozstrzyga kampanijna próba sił; atak AI na prowincję gracza przechodzi do tego samego silnika bitwy co starcie gracza.
-- Zapis kampanii v2 obejmuje stan oblężeń i zapasy garnizonów. Odczyt zapisów v1 uzupełnia te pola wartościami domyślnymi.
+- Po podboju gracz wybiera jedną kartę historyczną spośród dostępnych nagród. Karty pozostają odblokowane w kampanii.
+- Przed bitwą kampanii gracz może podmienić maksymalnie 3 karty frakcyjne i 2 neutralne z odblokowanej puli; talia zachowuje rozmiar. Garnizon bez armii nie używa kart bohaterów.
+- Zapis kampanii v3 obejmuje oblężenia, zapasy garnizonów, odblokowania, oczekującą nagrodę i wybory podmian. Odczyt zapisów v1/v2 uzupełnia nowe pola wartościami domyślnymi.
 
 Pozostałe zasady dokumentuj wyłącznie po potwierdzeniu ich w niezmienionym `legacy/game-reference.html` i testach. Nie dopowiadaj brakujących reguł.
 

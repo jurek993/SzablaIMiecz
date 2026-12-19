@@ -21,8 +21,10 @@ import {
   moveCampaignArmy,
   resolveCampaignBattle,
   selectCampaignArmy,
+  setCampaignHistoricalSwaps,
   type CampaignBattle,
   type CampaignDifficulty,
+  type CampaignHistoricalSwaps,
   type CampaignPlayableFactionId,
   type CampaignSeason,
   type CampaignStartMode,
@@ -41,6 +43,10 @@ import {
   mountBattleScreen,
   type BattleScreenController,
 } from './ui/battle-screen';
+import {
+  mountCampaignDeckDraft,
+  type CampaignDeckDraftController,
+} from './ui/campaign-deck-draft';
 import {
   mountCampaignScreen,
   type CampaignScreenController,
@@ -70,6 +76,7 @@ const campaignSeasons: CampaignSeason[] = [
 const campaignStartModes: CampaignStartMode[] = ['historical', 'random'];
 let battleController: BattleScreenController | null = null;
 let campaignController: CampaignScreenController | null = null;
+let campaignDeckDraftController: CampaignDeckDraftController | null = null;
 let campaignState: CampaignState | null = null;
 let pendingCampaignBattle: {
   baseState: CampaignState;
@@ -221,6 +228,8 @@ function showCampaign(state: CampaignState, persist = true): void {
   const saveError = persist ? persistCampaign(state) : null;
   battleController?.destroy();
   battleController = null;
+  campaignDeckDraftController?.destroy();
+  campaignDeckDraftController = null;
   campaignController?.destroy();
   campaignController = mountCampaignScreen(root, state, {
     onSelectArmy: (armyId) => {
@@ -261,6 +270,8 @@ function showCampaign(state: CampaignState, persist = true): void {
 
 function renderCampaignBattleChoice(): void {
   if (!pendingCampaignBattle) return;
+  campaignDeckDraftController?.destroy();
+  campaignDeckDraftController = null;
   campaignController?.destroy();
   campaignController = null;
   const { battle } = pendingCampaignBattle;
@@ -314,6 +325,29 @@ function finishCampaignBattle(
   }
 }
 
+function renderCampaignDeckDraft(): void {
+  if (!pendingCampaignBattle || !campaignState) return;
+  campaignController?.destroy();
+  campaignController = null;
+  campaignDeckDraftController?.destroy();
+  campaignDeckDraftController = mountCampaignDeckDraft(
+    root,
+    campaignState,
+    pendingCampaignBattle.battle,
+    {
+      onConfirm: (swaps: CampaignHistoricalSwaps) => {
+        const pending = pendingCampaignBattle;
+        if (!pending || !campaignState) return;
+        const updated = setCampaignHistoricalSwaps(campaignState, swaps);
+        pendingCampaignBattle = null;
+        showCampaign(updated);
+        startCampaignBattle(pending.battle);
+      },
+      onCancel: renderCampaignBattleChoice,
+    },
+  );
+}
+
 function startCampaignBattle(
   battle: CampaignBattle,
   session?: CampaignAiTurnSession,
@@ -329,6 +363,8 @@ function startCampaignBattle(
         aiLeaderId: battle.defenderLeaderId,
         playerDeckSize: battle.attackerDeckSize,
         aiDeckSize: battle.defenderDeckSize,
+        playerHistoricalSwaps: campaignState.historicalSwaps,
+        aiNoHeroes: !battle.defenderHasArmy,
         terrainId: battle.terrainId,
         season: campaignState.season,
       }
@@ -339,6 +375,8 @@ function startCampaignBattle(
         aiLeaderId: battle.attackerLeaderId,
         playerDeckSize: battle.defenderDeckSize,
         aiDeckSize: battle.attackerDeckSize,
+        playerHistoricalSwaps: campaignState.historicalSwaps,
+        playerNoHeroes: !battle.defenderHasArmy,
         terrainId: battle.terrainId,
         season: campaignState.season,
       };
@@ -406,9 +444,8 @@ function handleClick(event: MouseEvent): void {
   if (event.target.closest('[data-action="campaign-storm"]')) {
     const pending = pendingCampaignBattle;
     if (!pending) return;
-    pendingCampaignBattle = null;
     showCampaign(pending.battleState);
-    startCampaignBattle(pending.battle);
+    renderCampaignDeckDraft();
   } else if (event.target.closest('[data-action="campaign-siege"]')) {
     const pending = pendingCampaignBattle;
     if (!pending) return;

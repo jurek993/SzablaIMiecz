@@ -150,6 +150,7 @@ describe('campaign setup', () => {
       terrainId: 'fortress',
       attackerDeckSize: 20,
       defenderDeckSize: 20,
+      defenderHasArmy: true,
     });
 
     const conquered = resolveCampaignBattle(attack.state, attack.battle, 'attacker');
@@ -157,6 +158,25 @@ describe('campaign setup', () => {
     expect(conquered.ownership.wied).toBe('poland');
     expect(conquered.armies.poland[0]?.provinceId).toBe('wied');
     expect(conquered.conquests.poland).toBe(1);
+  });
+
+  it('marks empty enemy provinces as garrisons without commander heroes', () => {
+    const campaign = createCampaignState(916);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const moved = moveCampaignArmy(campaign, army.id, 'krak');
+    if (moved.type !== 'moved') throw new Error('Expected a friendly march');
+    const withoutDefenderArmy = {
+      ...moved.state,
+      armies: { ...moved.state.armies, barbarian: [] },
+    };
+    const newYear = advanceCampaignTurn(withoutDefenderArmy);
+
+    const attack = moveCampaignArmy(newYear, army.id, 'wied');
+
+    expect(attack.type).toBe('battle');
+    if (attack.type !== 'battle') throw new Error('Expected a garrison battle');
+    expect(attack.battle.defenderHasArmy).toBe(false);
   });
 
   it('exposes legal routes from the selected army and advances the season', () => {

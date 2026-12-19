@@ -31,6 +31,14 @@ export interface StandardBattleOptions {
   season?: BattleSeason;
   playerDeckSize?: number;
   aiDeckSize?: number;
+  playerHistoricalSwaps?: HistoricalCardSwaps;
+  playerNoHeroes?: boolean;
+  aiNoHeroes?: boolean;
+}
+
+export interface HistoricalCardSwaps {
+  faction: readonly string[];
+  neutral: readonly string[];
 }
 
 function factionFor(
@@ -81,11 +89,81 @@ function selectSeeded<T>(
   return { selection, nextState: random.nextState };
 }
 
+function aiHistoricalSwaps(
+  factionId: string,
+  opponentFactionId: string,
+  terrainId: string,
+): HistoricalCardSwaps {
+  const score = (card: CardDefinition): number => {
+    let value = card.str;
+    switch (card.ability) {
+      case 'hist_kordecki':
+        value += 2 + (terrainId === 'fortress' ? 2.6 : 0);
+        break;
+      case 'hist_vauban':
+        value += 1.8 + (terrainId === 'fortress' ? 2.6 : 0.3);
+        break;
+      case 'hist_galeon':
+        value += 2 + (terrainId === 'port' ? 2.8 : 0.2);
+        break;
+      case 'hist_kozacy_zap':
+        value +=
+          2.1 +
+          (terrainId === 'river' || terrainId === 'forest' ? 2.6 : 0);
+        break;
+      case 'hist_dzik':
+        value += 3.2 + (terrainId === 'forest' ? 1 : 0.3);
+        break;
+      case 'hist_cabinet_noir':
+        value += 7.5;
+        break;
+      case 'hist_potosi':
+        value +=
+          opponentFactionId === 'spain' || opponentFactionId === 'france'
+            ? 8.2
+            : 5.5;
+        break;
+      case 'hist_kontrmarsz':
+      case 'hist_tyfus':
+        value += card.ability === 'hist_kontrmarsz' ? 6.8 : 6.9;
+        break;
+      case 'hist_dziala_szw':
+        value +=
+          (terrainId === 'forest' ? 1 : 2.6) +
+          (terrainId === 'port' ? 1.8 : 0);
+        break;
+      case 'hist_markietanka':
+        value += 3 + (terrainId === 'port' ? 1 : 0.2);
+        break;
+      case 'hist_chirurg':
+        value += 2.8;
+        break;
+      default:
+        value += 2;
+    }
+    return value;
+  };
+  const rank = (poolGroup: string): string[] =>
+    CARD_DEFINITIONS.filter(
+      (card) => card.source === 'historical' && card.poolGroup === poolGroup,
+    )
+      .sort((left, right) => score(right) - score(left) || left.id.localeCompare(right.id))
+      .slice(0, poolGroup === 'neutral' ? 2 : 3)
+      .map((card) => card.id);
+
+  return {
+    faction: rank(factionId),
+    neutral: rank('neutral'),
+  };
+}
+
 function buildDeck(
   factionId: string,
   seed: number,
   targetSize: number,
   season: BattleSeason | undefined,
+  noHeroes: boolean,
+  historicalSwaps: HistoricalCardSwaps,
 ): { cards: CardDefinition[]; nextState: number } {
   const baseCards = CARD_DEFINITIONS.filter(
     (card) => card.source === 'faction' && card.faction === factionId,
@@ -95,7 +173,11 @@ function buildDeck(
   }
 
   const cards = baseCards.flatMap((card) =>
-    card.ability === 'bond' ? [card, card] : [card],
+    noHeroes && card.hero
+      ? []
+      : card.ability === 'bond'
+        ? [card, card]
+        : [card],
   );
   const seasonCardId = season
     ? {
@@ -178,6 +260,71 @@ function buildDeck(
   }
 
   while (pool.length > targetSize) pool.pop();
+  if (factionId !== 'barbarian') {
+    const replaceHistorical = (
+      cardIds: readonly string[],
+      poolGroup: string,
+      limit: number,
+    ): void => {
+      if (cardIds.length > limit || new Set(cardIds).size !== cardIds.length) {
+        throw new RangeError(`Invalid historical swaps for pool ${poolGroup}`);
+      }
+      const definitions = cardIds.map((id) => {
+        const definition = CARD_DEFINITIONS.find(
+          (card) =>
+            card.id === id &&
+            card.source === 'historical' &&
+            card.poolGroup === poolGroup,
+        );
+        if (!definition) {
+          throw new RangeError(`Unknown historical card for pool ${poolGroup}: ${id}`);
+        }
+        return definition;
+      });
+      if (poolGroup === factionId) {
+        const candidates = pool
+          .filter(
+            (card) =>
+              !card.hero &&
+              !card.special &&
+              !card.traitor &&
+              card.ability !== 'bond' &&
+              card.ability !== 'spy' &&
+              card.ability !== 'medic',
+          )
+          .sort((left, right) => left.str - right.str);
+        for (const definition of definitions) {
+          if (definition.unique && pool.some((card) => card.id === definition.id)) {
+            continue;
+          }
+          const droppedCard = candidates.shift();
+          const index = droppedCard ? pool.indexOf(droppedCard) : -1;
+          if (index >= 0) pool.splice(index, 1, definition);
+        }
+        return;
+      }
+
+      const candidates = pool.filter(
+        (card) =>
+          card.special === true &&
+          !card.factionSpecial &&
+          card.id !== seasonCardId &&
+          ['sp_rain', 'sp_fog', 'sp_frost', 'sp_clear', 'sp_decoy'].includes(
+            card.id,
+          ),
+      );
+      for (const definition of definitions) {
+        if (definition.unique && pool.some((card) => card.id === definition.id)) {
+          continue;
+        }
+        const droppedCard = candidates.shift();
+        const index = droppedCard ? pool.indexOf(droppedCard) : -1;
+        if (index >= 0) pool.splice(index, 1, definition);
+      }
+    };
+    replaceHistorical(historicalSwaps.faction, factionId, 3);
+    replaceHistorical(historicalSwaps.neutral, 'neutral', 2);
+  }
   state = shuffleWithSeed(pool, state.nextState);
   return { cards: state.items, nextState: state.nextState };
 }
@@ -189,8 +336,17 @@ function makeSide(
   prefix: string,
   deckSize: number,
   season: BattleSeason | undefined,
+  noHeroes: boolean,
+  historicalSwaps: HistoricalCardSwaps,
 ): { setup: BattleSideSetup; nextState: number } {
-  const shuffled = buildDeck(factionId, seed, deckSize, season);
+  const shuffled = buildDeck(
+    factionId,
+    seed,
+    deckSize,
+    season,
+    noHeroes,
+    historicalSwaps,
+  );
   const instances = shuffled.cards.slice(0, deckSize).map((card, index) => ({
     uid: `${prefix}-${index + 1}`,
     definitionId: card.id,
@@ -275,6 +431,8 @@ export function createStandardBattleState(
     'player',
     playerDeckSize,
     options.season,
+    options.playerNoHeroes ?? false,
+    options.playerHistoricalSwaps ?? { faction: [], neutral: [] },
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -284,6 +442,8 @@ export function createStandardBattleState(
     'ai',
     aiDeckSize,
     options.season,
+    options.aiNoHeroes ?? false,
+    aiHistoricalSwaps(aiFaction.id, playerFaction.id, terrainId),
   );
   rngState = ai.nextState;
 
