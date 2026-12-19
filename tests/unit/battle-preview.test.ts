@@ -4,6 +4,7 @@ import {
   applyBattleAction,
   createBattleState,
 } from '../../src/game/battle';
+import { battleEventsToLog } from '../../src/game/log';
 import { previewBattleAction } from '../../src/game/preview';
 import { scoreBattleSide } from '../../src/game/scoring';
 
@@ -46,6 +47,9 @@ describe('battle action preview', () => {
     expect(preview.state.sides.ai).not.toBe(state.sides.ai);
     expect(preview.state).toEqual(expected.state);
     expect(preview.events).toEqual(expected.events);
+    expect(preview.log).toEqual(
+      battleEventsToLog(expected.events, expected.state),
+    );
     expect(preview.scores.before).toEqual({ player: 0, ai: 0 });
     expect(preview.scores.after).toEqual({
       player: scoreBattleSide(expected.state, 'player'),

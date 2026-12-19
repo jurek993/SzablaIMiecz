@@ -1,0 +1,207 @@
+import { CARD_DEFINITIONS } from '../content/cards';
+import type {
+  BattleEvent,
+  BattleState,
+  BattleRow,
+  PlayerId,
+} from './battle';
+
+export interface BattleLogEntry {
+  event: BattleEvent;
+  text: string;
+}
+
+const cardDefinitions = new Map(
+  CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
+);
+
+function playerName(player: PlayerId): string {
+  return player === 'player' ? 'Gracz' : 'AI';
+}
+
+function rowName(row: BattleRow): string {
+  switch (row) {
+    case 'close':
+      return 'Walka Wręcz';
+    case 'ranged':
+      return 'Dystans';
+    case 'siege':
+      return 'Oblężenie';
+  }
+}
+
+function rowLocative(row: BattleRow): string {
+  switch (row) {
+    case 'close':
+      return 'Walce Wręcz';
+    case 'ranged':
+      return 'Dystansie';
+    case 'siege':
+      return 'Oblężeniu';
+  }
+}
+
+function rowGenitive(row: BattleRow): string {
+  switch (row) {
+    case 'close':
+      return 'Walki Wręcz';
+    case 'ranged':
+      return 'Dystansu';
+    case 'siege':
+      return 'Oblężenia';
+  }
+}
+
+function orderName(order: 'natarcie' | 'salwa' | 'manewr'): string {
+  switch (order) {
+    case 'natarcie':
+      return 'Natarcie';
+    case 'salwa':
+      return 'Salwa';
+    case 'manewr':
+      return 'Manewr';
+  }
+}
+
+function deltaText(delta: number): string {
+  return delta > 0 ? `+${delta}` : `${delta}`;
+}
+
+function cardNamesByUid(state: BattleState): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const player of ['player', 'ai'] as const) {
+    const side = state.sides[player];
+    const cards = [
+      ...side.deck,
+      ...side.hand,
+      ...side.grave,
+      ...Object.values(side.board).flat(),
+      ...(side.reserve ? [side.reserve.card] : []),
+    ];
+    for (const card of cards) {
+      const definition = cardDefinitions.get(card.definitionId);
+      if (!definition) {
+        throw new RangeError(`Unknown card definition: ${card.definitionId}`);
+      }
+      names.set(card.uid, definition.name);
+    }
+  }
+  return names;
+}
+
+function cardName(names: Map<string, string>, uid: string): string {
+  const name = names.get(uid);
+  if (!name) throw new RangeError(`Unable to resolve card name for ${uid}`);
+  return name;
+}
+
+function definitionName(definitionId: string): string {
+  const definition = cardDefinitions.get(definitionId);
+  if (!definition) {
+    throw new RangeError(`Unknown card definition: ${definitionId}`);
+  }
+  return definition.name;
+}
+
+function describeEvent(
+  event: BattleEvent,
+  names: Map<string, string>,
+): string {
+  switch (event.type) {
+    case 'side-passed':
+      return `${playerName(event.actor)} pasuje.`;
+    case 'card-played':
+      return `${playerName(event.actor)} zagrywa ${definitionName(event.definitionId)} — ${rowName(event.row)}.`;
+    case 'morale-changed':
+      return `Morale: ${playerName(event.target)}, ${rowName(event.row)} ${deltaText(event.delta)} (${event.morale}).`;
+    case 'damage-applied':
+      return `${playerName(event.actor)} zadaje ${event.amount} obr. karcie ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
+    case 'unit-died':
+      return `${cardName(names, event.cardUid)} (${playerName(event.target)}, ${rowName(event.row)}) ginie.`;
+    case 'fire-changed':
+      return `${playerName(event.actor)} zmienia Ogień o ${deltaText(event.delta)} (${event.fireTokens}/3).`;
+    case 'powder-changed':
+      return `${playerName(event.actor)} zmienia Proch o ${deltaText(event.delta)} (${event.powder}/3).`;
+    case 'card-swapped-with-deck':
+      return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
+    case 'order-selected':
+      return `${playerName(event.actor)} wybiera rozkaz: ${orderName(event.order)}.`;
+    case 'order-triggered':
+      return `Rozkaz ${orderName(event.order)} gracza ${playerName(event.actor)} zostaje wykonany.`;
+    case 'card-moved':
+      return `${playerName(event.actor)} przesuwa ${cardName(names, event.cardUid)}: ${rowName(event.fromRow)} → ${rowName(event.toRow)}.`;
+    case 'cards-exchanged':
+      return `${playerName(event.actor)} wymienia ${cardName(names, event.handCardUid)} z ręki na ${cardName(names, event.deckCardUid)} z talii.`;
+    case 'reserve-set':
+      return `${playerName(event.actor)} ukrywa kartę w odwodzie (${rowName(event.row)}).`;
+    case 'reserve-revealed':
+      return `Odwód ${playerName(event.actor)} ujawnia ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
+    case 'weather-changed': {
+      const weather = [
+        event.weather.frost ? 'mróz' : '',
+        event.weather.fog ? 'mgła' : '',
+        event.weather.rain ? 'deszcz' : '',
+      ].filter(Boolean);
+      return `Pogoda: ${weather.join(', ') || 'brak aktywnych zjawisk'}.`;
+    }
+    case 'horn-activated':
+      return `${playerName(event.actor)} aktywuje Róg w ${rowLocative(event.row)}.`;
+    case 'horn-broken':
+      return `${playerName(event.actor)} łamie Róg ${playerName(event.target)} w ${rowLocative(event.row)}.`;
+    case 'row-debuff-changed':
+      return `Osłabienie ${playerName(event.target)} w ${rowLocative(event.row)}: ${deltaText(event.delta)} (${event.rowDebuff}).`;
+    case 'card-returned':
+      return `${cardName(names, event.cardUid)} wraca na rękę ${playerName(event.actor)}.`;
+    case 'card-discarded':
+      return `${playerName(event.actor)} odrzuca ${cardName(names, event.cardUid)}.`;
+    case 'card-boosted':
+      return `${playerName(event.actor)} wzmacnia ${cardName(names, event.cardUid)} w ${rowName(event.row)} o ${deltaText(event.delta)}.`;
+    case 'cards-drawn':
+      return `${playerName(event.actor)} dobiera: ${event.cardUids.map((uid) => cardName(names, uid)).join(', ') || 'brak kart'}.`;
+    case 'hand-card-revealed':
+      return `${playerName(event.actor)} poznaje kartę ${cardName(names, event.cardUid)} z ręki ${playerName(event.target)}.`;
+    case 'scout-revealed': {
+      const hand = event.handCardUids
+        .map((uid) => cardName(names, uid))
+        .join(', ');
+      const reserve = event.reserve
+        ? `${cardName(names, event.reserve.cardUid)} w ${rowLocative(event.reserve.row)}`
+        : 'brak';
+      return `Wywiad (${playerName(event.actor)}): ${hand || 'brak kart'}; Ukryty odwód: ${reserve}.`;
+    }
+    case 'spy-placed':
+      return `${playerName(event.actor)} wysyła Szpiega ${cardName(names, event.cardUid)} do ${rowGenitive(event.row)} gracza ${playerName(event.target)}.`;
+    case 'unit-captured':
+      return `${playerName(event.actor)} przejmuje ${cardName(names, event.cardUid)} od ${playerName(event.from)} w ${rowLocative(event.row)}.`;
+    case 'unit-revived':
+      return `${playerName(event.actor)} przywraca ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
+    case 'round-pending':
+      return `Runda ${event.round} oczekuje na rozstrzygnięcie.`;
+    case 'round-ended':
+      return `Runda ${event.round} zakończona.`;
+    case 'round-started': {
+      const draws = (['player', 'ai'] as const)
+        .map((player) => {
+          const uid = event.drawnCardUids[player];
+          return uid ? `${playerName(player)}: ${cardName(names, uid)}` : '';
+        })
+        .filter(Boolean);
+      return `Rozpoczyna się runda ${event.round}; pierwszy: ${playerName(event.starter)}${draws.length ? `; dobrano ${draws.join(', ')}` : ''}.`;
+    }
+    default: {
+      const exhaustive: never = event;
+      throw new RangeError(`Unsupported battle event: ${exhaustive}`);
+    }
+  }
+}
+
+export function battleEventsToLog(
+  events: readonly BattleEvent[],
+  state: BattleState,
+): BattleLogEntry[] {
+  const names = cardNamesByUid(state);
+  return events.map((event) => ({
+    event: structuredClone(event),
+    text: describeEvent(event, names),
+  }));
+}

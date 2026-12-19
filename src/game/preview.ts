@@ -5,11 +5,13 @@ import {
   type BattleState,
   type PlayerId,
 } from './battle';
+import { battleEventsToLog, type BattleLogEntry } from './log';
 import { scoreBattleSide } from './scoring';
 
 type BattleScores = Record<PlayerId, number>;
 
 export interface BattleActionPreview extends BattleActionResult {
+  log: BattleLogEntry[];
   scores: {
     before: BattleScores;
     after: BattleScores;
@@ -34,6 +36,7 @@ export function previewBattleAction(
 
   return {
     ...result,
+    log: battleEventsToLog(result.events, result.state),
     scores: {
       before,
       after,
