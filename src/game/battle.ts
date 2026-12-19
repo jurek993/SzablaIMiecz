@@ -639,7 +639,6 @@ function prepareSideForNextRound(
   return {
     side: {
       ...side,
-      leaderUsed: false,
       passed: false,
       firstCloseDone: false,
       firstSiegeDmgReduced: false,

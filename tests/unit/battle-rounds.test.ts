@@ -3,6 +3,7 @@ import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
   applyBattleAction,
   BattleActionError,
+  canUseLeader,
   createBattleState,
   getMatchWinner,
 } from '../../src/game/battle';
@@ -508,6 +509,7 @@ describe('battle round lifecycle', () => {
           ...ended.state.sides,
           player: {
             ...ended.state.sides.player,
+            leaderUsed: true,
             morale: { close: 2, ranged: -2, siege: 1 },
             rowDebuff: { close: 2, ranged: 1, siege: 3 },
             firstSiegeDmgReduced: true,
@@ -522,6 +524,7 @@ describe('battle round lifecycle', () => {
           },
           ai: {
             ...ended.state.sides.ai,
+            leaderUsed: true,
             vaubanShieldUsed: true,
             fireTokens: 1,
             powder: 2,
@@ -553,7 +556,10 @@ describe('battle round lifecycle', () => {
     });
     expect(nextRound.state.sides.player.board.close).toEqual([]);
     expect(nextRound.state.sides.player.passed).toBe(false);
-    expect(nextRound.state.sides.player.leaderUsed).toBe(false);
+    expect(nextRound.state.sides.player.leaderUsed).toBe(true);
+    expect(nextRound.state.sides.ai.leaderUsed).toBe(true);
+    expect(canUseLeader(nextRound.state, 'player')).toBe(false);
+    expect(canUseLeader(nextRound.state, 'ai')).toBe(false);
     expect(nextRound.state.sides.player.playedSiegeThisRound).toBe(false);
     expect(nextRound.state.sides.player.unitDiedThisRound).toBe(false);
     expect(nextRound.state.sides.player.morale).toEqual({
