@@ -152,6 +152,57 @@ describe('engine-backed battle screen', () => {
     );
   });
 
+  it('shows named morale tiers for all rows, including stable morale', () => {
+    const state = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const card = (row: 'close' | 'ranged' | 'siege', uid: string) => {
+      const definition = CARD_DEFINITIONS.find(
+        (candidate) =>
+          candidate.row === row &&
+          !candidate.hero &&
+          !candidate.special &&
+          !candidate.traitor,
+      );
+      if (!definition) throw new Error(`Expected a playable ${row} unit`);
+      return { uid, definitionId: definition.id, damage: 0, bonus: 0 };
+    };
+    const withMorale = {
+      ...state,
+      sides: {
+        ...state.sides,
+        player: {
+          ...state.sides.player,
+          board: {
+            close: [card('close', 'player-close')],
+            ranged: [card('ranged', 'player-ranged')],
+            siege: [card('siege', 'player-siege')],
+          },
+          morale: { close: -2, ranged: -1, siege: 0 },
+        },
+        ai: {
+          ...state.sides.ai,
+          board: {
+            close: [card('close', 'ai-close')],
+            ranged: [card('ranged', 'ai-ranged')],
+            siege: [card('siege', 'ai-siege')],
+          },
+          morale: { close: 1, ranged: 2, siege: 0 },
+        },
+      },
+    };
+    const html = renderBattleScreen(withMorale);
+
+    expect(html).toContain('>Panika -3</span>');
+    expect(html).toContain('>Chwiejne -1</span>');
+    expect(html).toContain('>Stabilne</span>');
+    expect(html).toContain('>Pewne +1</span>');
+    expect(html).toContain('>Zapał +3</span>');
+  });
+
   it('labels the battle phase and campaign target for the player', () => {
     const state = createBattleState({
       seed: 1,

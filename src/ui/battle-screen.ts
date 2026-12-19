@@ -15,6 +15,7 @@ import { BattleActionError } from '../game/battle';
 import { battleEventsToLog, type BattleLogEntry } from '../game/log';
 import { previewBattleAction } from '../game/preview';
 import {
+  getMoraleInfo,
   scoreBattleCard,
   scoreBattleRow,
   scoreBattleSide,
@@ -171,6 +172,18 @@ function laneMarkup(
   const rowInfo = rows.find((item) => item.id === row);
   if (!rowInfo) throw new RangeError(`Unknown battle row: ${row}`);
   const score = scoreBattleRow(state, player, row);
+  const morale = getMoraleInfo(side.morale[row]);
+  const moraleDelta =
+    morale.delta > 0 ? `+${morale.delta}` : String(morale.delta);
+  const moraleLabel =
+    morale.delta === 0 ? morale.name : `${morale.name} ${moraleDelta}`;
+  const moraleClass =
+    morale.level > 0 ? 'pos' : morale.level < 0 ? 'neg' : 'neutral';
+  const moraleTitle = `Morale rzędu (${morale.level}): ${morale.name} — ${moraleDelta}`;
+  const moraleBadge =
+    morale.level !== 0 || score.hasUnits
+      ? `<span class="lane-pill lane-morale ${moraleClass}" title="${escapeHtml(moraleTitle)}">${escapeHtml(moraleLabel)}</span>`
+      : '';
   const weather =
     row === 'close'
       ? state.weather.frost
@@ -185,9 +198,7 @@ function laneMarkup(
           : '';
   const badges = [
     side.horn[row] ? '<span class="lane-pill lane-horn">📯 +2</span>' : '',
-    side.morale[row]
-      ? `<span class="lane-pill lane-morale">${escapeHtml(side.morale[row])}</span>`
-      : '',
+    moraleBadge,
     side.rowDebuff[row] > 0
       ? `<span class="lane-pill lane-debuff">☣️-${escapeHtml(side.rowDebuff[row])}</span>`
       : '',

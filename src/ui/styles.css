@@ -707,6 +707,26 @@ body {
   font-size: 9px;
 }
 
+.lane-morale {
+  border-radius: 999px;
+  padding: 1px 3px;
+}
+
+.lane-morale.neg {
+  background: rgba(127, 29, 29, .72);
+  color: #fecaca;
+}
+
+.lane-morale.neutral {
+  background: rgba(68, 64, 60, .75);
+  color: var(--parchment);
+}
+
+.lane-morale.pos {
+  background: rgba(20, 83, 45, .72);
+  color: #bbf7d0;
+}
+
 .season-chip-hud {
   border: 1px solid var(--gold-bright);
   border-radius: 999px;

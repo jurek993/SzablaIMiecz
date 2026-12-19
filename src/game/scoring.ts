@@ -20,7 +20,22 @@ export interface RowScore {
   hasUnits: boolean;
 }
 
-const moraleDeltas = [-3, -1, 0, 1, 3] as const;
+const moraleInfoByLevel = [
+  { level: -2, name: 'Panika', delta: -3 },
+  { level: -1, name: 'Chwiejne', delta: -1 },
+  { level: 0, name: 'Stabilne', delta: 0 },
+  { level: 1, name: 'Pewne', delta: 1 },
+  { level: 2, name: 'Zapał', delta: 3 },
+] as const;
+export type MoraleInfo = (typeof moraleInfoByLevel)[number];
+
+export function getMoraleInfo(level: number): MoraleInfo {
+  const normalizedLevel = Math.max(-2, Math.min(2, Math.round(level || 0)));
+  const info = moraleInfoByLevel[normalizedLevel + 2];
+  if (!info) throw new RangeError(`Unknown morale level: ${level}`);
+  return info;
+}
+
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
@@ -349,11 +364,7 @@ export function scoreRow(
     },
     0,
   );
-  const moraleLevel = Math.max(
-    -2,
-    Math.min(2, Math.round(side.morale[row] || 0)),
-  );
-  const moraleDelta = hasUnits ? moraleDeltas[moraleLevel + 2] : 0;
+  const moraleDelta = hasUnits ? getMoraleInfo(side.morale[row]).delta : 0;
 
   return {
     cardsSum,
@@ -433,11 +444,7 @@ export function scoreBattleRow(
       sum + scoreBattleCard(state, playerId, row, instance, options),
     0,
   );
-  const moraleLevel = Math.max(
-    -2,
-    Math.min(2, Math.round(side.morale[row] || 0)),
-  );
-  const moraleDelta = hasUnits ? moraleDeltas[moraleLevel + 2] : 0;
+  const moraleDelta = hasUnits ? getMoraleInfo(side.morale[row]).delta : 0;
   let terrainDelta = 0;
 
   if (state.terrainId === 'plain' && row === 'close' && cards.length >= 2) {
