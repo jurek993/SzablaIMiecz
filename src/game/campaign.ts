@@ -1,16 +1,13 @@
+import { z } from 'zod';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import {
+  CampaignFactionIdSchema,
   CAMPAIGN_PROVINCES,
   type CampaignProvince,
 } from '../content/campaign';
 import { shuffleWithSeed } from './rng';
 
-export type CampaignFactionId =
-  | 'poland'
-  | 'france'
-  | 'spain'
-  | 'ottoman'
-  | 'barbarian';
+export type CampaignFactionId = z.infer<typeof CampaignFactionIdSchema>;
 export type CampaignPlayableFactionId = Exclude<
   CampaignFactionId,
   'barbarian'
@@ -29,23 +26,6 @@ export interface CampaignArmy {
   moveStreak: number;
 }
 
-export interface CampaignState {
-  seed: number;
-  rngState: number;
-  playerFactionId: CampaignPlayableFactionId;
-  difficulty: CampaignDifficulty;
-  startMode: CampaignStartMode;
-  startingSeason: CampaignSeason;
-  season: CampaignSeason;
-  year: number;
-  turn: number;
-  ownership: Record<string, CampaignFactionId>;
-  conquests: Partial<Record<CampaignFactionId, number>>;
-  armies: Record<CampaignFactionId, CampaignArmy[]>;
-  selectedArmyId: string | null;
-  isOver: boolean;
-}
-
 export interface CreateCampaignOptions {
   playerFactionId?: CampaignPlayableFactionId;
   difficulty?: CampaignDifficulty;
@@ -53,6 +33,139 @@ export interface CreateCampaignOptions {
   startingSeason?: CampaignSeason;
   leaderIndex?: number;
 }
+
+const CampaignArmySchema = z
+  .object({
+    id: z.string().min(1),
+    provinceId: z.string().min(1),
+    leaderIndex: z.number().int().nonnegative(),
+    fresh: z.boolean(),
+    deckSize: z.number().int().min(12).max(20),
+    movedThisTurn: z.boolean(),
+    moveStreak: z.number().int().nonnegative(),
+  })
+  .strict();
+const CampaignPlayableFactionIdSchema = z.enum([
+  'poland',
+  'france',
+  'spain',
+  'ottoman',
+]);
+const CampaignSeasonSchema = z.enum([
+  'spring',
+  'summer',
+  'autumn',
+  'winter',
+]);
+const CampaignDifficultySchema = z.enum(['easy', 'normal', 'hard', 'legend']);
+const CampaignStartModeSchema = z.enum(['historical', 'random']);
+const CampaignArmiesSchema = z
+  .object({
+    poland: z.array(CampaignArmySchema),
+    france: z.array(CampaignArmySchema),
+    spain: z.array(CampaignArmySchema),
+    ottoman: z.array(CampaignArmySchema),
+    barbarian: z.array(CampaignArmySchema),
+  })
+  .strict();
+
+export const CampaignStateSchema = z
+  .object({
+    seed: z.number().int().min(0).max(0xffff_ffff),
+    rngState: z.number().int().min(0).max(0xffff_ffff),
+    playerFactionId: CampaignPlayableFactionIdSchema,
+    difficulty: CampaignDifficultySchema,
+    startMode: CampaignStartModeSchema,
+    startingSeason: CampaignSeasonSchema,
+    season: CampaignSeasonSchema,
+    year: z.number().int().min(1650),
+    turn: z.number().int().min(1),
+    ownership: z.record(z.string(), CampaignFactionIdSchema),
+    conquests: z.partialRecord(
+      CampaignFactionIdSchema,
+      z.number().int().nonnegative(),
+    ),
+    armies: CampaignArmiesSchema,
+    selectedArmyId: z.string().min(1).nullable(),
+    isOver: z.boolean(),
+  })
+  .strict()
+  .superRefine((state, context) => {
+    const provinceIds = new Set(CAMPAIGN_PROVINCES.map(({ id }) => id));
+    const ownershipIds = Object.keys(state.ownership);
+    if (
+      ownershipIds.length !== provinceIds.size ||
+      ownershipIds.some((id) => !provinceIds.has(id))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ownership'],
+        message: 'Campaign ownership must include every known province once',
+      });
+    }
+
+    const armyIds = new Set<string>();
+    for (const [factionId, armies] of Object.entries(state.armies)) {
+      const faction = FACTION_DEFINITIONS.find(
+        (candidate) => candidate.id === factionId,
+      );
+      for (const [index, army] of armies.entries()) {
+        if (!provinceIds.has(army.provinceId)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['armies', factionId, index, 'provinceId'],
+            message: `Unknown campaign province: ${army.provinceId}`,
+          });
+        }
+        if (armyIds.has(army.id)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['armies', factionId, index, 'id'],
+            message: `Duplicate campaign army id: ${army.id}`,
+          });
+        }
+        armyIds.add(army.id);
+        if (!faction?.leaders[army.leaderIndex]) {
+          context.addIssue({
+            code: 'custom',
+            path: ['armies', factionId, index, 'leaderIndex'],
+            message: `Unknown commander index for ${factionId}`,
+          });
+        }
+      }
+    }
+
+    if (
+      state.selectedArmyId !== null &&
+      !armyIds.has(state.selectedArmyId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['selectedArmyId'],
+        message: 'Selected campaign army does not exist',
+      });
+    }
+    if (state.year !== 1649 + state.turn) {
+      context.addIssue({
+        code: 'custom',
+        path: ['year'],
+        message: 'Campaign year does not match the turn',
+      });
+    }
+    const seasonOffset = (state.turn - 1) % seasons.length;
+    const startSeasonIndex = seasons.indexOf(state.startingSeason);
+    const expectedSeason =
+      seasons[(startSeasonIndex + seasonOffset) % seasons.length];
+    if (state.season !== expectedSeason) {
+      context.addIssue({
+        code: 'custom',
+        path: ['season'],
+        message: 'Campaign season does not match the turn',
+      });
+    }
+  });
+
+export type CampaignState = z.infer<typeof CampaignStateSchema>;
 
 const playableFactionIds: CampaignPlayableFactionId[] = [
   'poland',

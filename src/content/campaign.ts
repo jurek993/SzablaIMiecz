@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const CampaignFactionIdSchema = z.enum([
+export const CampaignFactionIdSchema = z.enum([
   'poland',
   'france',
   'spain',
@@ -36,6 +36,9 @@ export const CampaignProvincesSchema = z
   });
 
 export type CampaignProvince = z.infer<typeof CampaignProvinceSchema>;
+export type CampaignProvinceFactionId = z.infer<
+  typeof CampaignFactionIdSchema
+>;
 
 export const CAMPAIGN_PROVINCES: CampaignProvince[] =
   CampaignProvincesSchema.parse([
