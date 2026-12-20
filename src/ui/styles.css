@@ -35,7 +35,7 @@ body {
 
 #app {
   position: relative;
-  width: 100%;
+  width: min(100vw, 540px);
   max-width: 540px;
   height: 100dvh;
   margin: 0 auto;
@@ -50,6 +50,7 @@ body {
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
   background:
@@ -105,6 +106,8 @@ body {
 
 .battle-setup-stepper {
   display: grid;
+  width: 100%;
+  min-width: 0;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 8px;
@@ -124,6 +127,11 @@ body {
   color: rgba(239, 225, 196, .68);
   font-size: 9px;
   text-align: left;
+}
+
+.battle-setup-stepper button span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .battle-setup-stepper button span:first-child {
@@ -371,6 +379,8 @@ body {
 }
 
 .battle-setup-footer > span {
+  min-width: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   color: rgba(239, 225, 196, .72);
   font-size: 9px;
@@ -1570,7 +1580,7 @@ body {
 
 #app {
   position: relative;
-  width: 100%;
+  width: min(100vw, 540px);
   max-width: 540px;
   height: 100dvh;
   margin: 0 auto;

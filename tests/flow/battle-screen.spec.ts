@@ -1,5 +1,67 @@
 import { expect, test } from '@playwright/test';
 
+test('mobile setup and battle actions stay visible without horizontal overflow', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Rozpocznij rozgrywkę/ }).click();
+
+  const setup = page.locator('.battle-setup-screen');
+  await expect(setup).toBeVisible();
+  const expectSetupFits = async () => {
+    const setupWidths = await setup.evaluate((element) => ({
+    width: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+    }));
+    expect(setupWidths.scrollWidth).toBeLessThanOrEqual(setupWidths.width);
+  };
+  await expectSetupFits();
+  const next = page.locator('.battle-setup-footer [data-setup-action="next"]');
+  await expect(next).toBeVisible();
+  const nextBox = await next.boundingBox();
+  expect(nextBox?.y).toBeGreaterThanOrEqual(0);
+  expect((nextBox?.y ?? Infinity) + (nextBox?.height ?? 0)).toBeLessThanOrEqual(640);
+
+  await next.click();
+  await expectSetupFits();
+  const secondNext = page.locator('.battle-setup-footer [data-setup-action="next"]');
+  await expect(secondNext).toBeVisible();
+  await secondNext.click();
+  await expectSetupFits();
+  const thirdNext = page.locator('.battle-setup-footer [data-setup-action="next"]');
+  await expect(thirdNext).toBeVisible();
+  await thirdNext.click();
+  await expectSetupFits();
+  const start = page.locator('.battle-setup-footer [data-setup-action="start"]');
+  await expect(start).toBeVisible();
+  const startBox = await start.boundingBox();
+  expect((startBox?.y ?? Infinity) + (startBox?.height ?? 0)).toBeLessThanOrEqual(640);
+  await start.click();
+
+  await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
+  await page.locator('[data-action="confirm-selection"]').click();
+  const maneuver = page.locator('[aria-label="Manewr"]');
+  await expect(maneuver).toBeVisible();
+  const maneuverBox = await maneuver.boundingBox();
+  const logBox = await page.locator('.battle-log').boundingBox();
+  expect(maneuverBox).not.toBeNull();
+  expect(logBox).not.toBeNull();
+  expect(maneuverBox!.y + maneuverBox!.height).toBeLessThanOrEqual(logBox!.y);
+
+  const card = page.locator('#playerHand [data-card-uid]').first();
+  await card.click();
+  const preview = page.getByLabel('Podgląd wyniku');
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('strong')).toContainText('Podgląd wyniku');
+  const previewName = await page
+    .locator('.selection-panel[aria-label="Opcje zagrania"] > strong')
+    .textContent();
+  const cardLabel = await card.getAttribute('aria-label');
+  expect(previewName?.trim()).toBe(cardLabel?.replace(/^Wybierz kartę /, ''));
+  await expect(page.getByRole('button', { name: 'Zagraj' })).toBeVisible();
+});
+
 test('main menu opens the battle setup and starts with its selected options', async ({
   page,
 }) => {
