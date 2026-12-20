@@ -16,3 +16,12 @@ export function getGraphicUrl(id: string): string {
   if (!url) throw new RangeError(`Unknown graphic: ${id}`);
   return url;
 }
+
+export function getOptionalGraphicUrl(id: string): string | undefined {
+  try {
+    return getGraphicUrl(id);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return undefined;
+  }
+}

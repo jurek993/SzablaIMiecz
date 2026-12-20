@@ -317,6 +317,24 @@ body {
   object-fit: cover;
 }
 
+.setup-dossier-art-placeholder {
+  display: grid;
+  flex: 0 0 42px;
+  height: 54px;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  border: 1px solid rgba(217, 177, 95, .4);
+  border-radius: 4px;
+  background: linear-gradient(145deg, #342419, #120d0a);
+  text-align: center;
+}
+
+.setup-dossier-art-placeholder strong {
+  padding: 0 2px;
+  font-size: 7px;
+}
+
 .setup-dossier div {
   display: grid;
   gap: 3px;
@@ -952,6 +970,27 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.card-art-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 4px;
+  background: linear-gradient(145deg, #342419, #120d0a);
+  color: var(--gold-bright);
+  text-align: center;
+}
+
+.card-art-placeholder span {
+  font-size: 7px;
+}
+
+.card-art-placeholder strong {
+  font: 700 8px var(--font-serif);
 }
 
 .card-vignette {

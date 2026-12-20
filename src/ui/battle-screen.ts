@@ -21,7 +21,7 @@ import {
   scoreBattleSide,
 } from '../game/scoring';
 import { isMusicEnabled } from '../audio/music';
-import { getGraphicUrl } from './artwork';
+import { getGraphicUrl, getOptionalGraphicUrl } from './artwork';
 
 const rows: readonly {
   id: BattleRow;
@@ -75,15 +75,6 @@ function cardDefinition(instance: CardInstance) {
   return definition;
 }
 
-function cardArtwork(definitionId: string): string {
-  try {
-    return getGraphicUrl(definitionId);
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return getGraphicUrl('sp_clear');
-  }
-}
-
 function factionDetails(state: BattleState, player: PlayerId) {
   const side = state.sides[player];
   const faction = factionDefinitions.get(side.factionId);
@@ -101,6 +92,8 @@ function cardMarkup(
   selectedCardUid: string | null,
 ): string {
   const definition = cardDefinition(instance);
+  const faction = factionDefinitions.get(definition.faction);
+  const artwork = getOptionalGraphicUrl(definition.id);
   const classes = [
     'card',
     row ? 'board-card' : 'hand-card',
@@ -143,7 +136,8 @@ function cardMarkup(
     )
     .join('');
   const contents = `
-    <img class="card-art" src="${escapeHtml(cardArtwork(definition.id))}" alt="" draggable="false">
+    ${artwork ? `<img class="card-art" data-card-art src="${escapeHtml(artwork)}" alt="" draggable="false">` : ''}
+    <div class="card-art-placeholder"${artwork ? ' hidden' : ''}><span>${escapeHtml(faction?.emblem ?? '🃏')} ${escapeHtml(faction?.name ?? 'Neutralna')}</span><strong>${escapeHtml(definition.name)}</strong></div>
     <div class="card-vignette"></div>
     <div class="card-str">${definition.traitor ? '🗡️' : escapeHtml(strength)}</div>
     <div class="card-badges">${badges}</div>
@@ -1464,6 +1458,15 @@ export function mountBattleScreen(
     }
   };
 
+  const handleImageError = (event: Event): void => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.hasAttribute('data-card-art')) return;
+    image.hidden = true;
+    const placeholder = image.parentElement?.querySelector<HTMLElement>('.card-art-placeholder');
+    if (placeholder) placeholder.hidden = false;
+  };
+
+  root.addEventListener('error', handleImageError, true);
   root.addEventListener('click', handleClick);
   root.addEventListener('dragstart', handleDragStart);
   root.addEventListener('dragend', handleDragEnd);
@@ -1487,6 +1490,7 @@ export function mountBattleScreen(
       root.removeEventListener('dragover', handleDragOver);
       root.removeEventListener('dragleave', handleDragLeave);
       root.removeEventListener('drop', handleDrop);
+      root.removeEventListener('error', handleImageError, true);
       root.replaceChildren();
     },
   };

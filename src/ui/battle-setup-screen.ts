@@ -152,7 +152,7 @@ export function mountBattleSetupScreen(
         .map(
           (candidate) => `<button type="button" class="setup-choice setup-opponent-choice${candidate.id === aiFactionId ? ' selected' : ''}" data-setup-opponent="${escapeHtml(candidate.id)}" aria-pressed="${candidate.id === aiFactionId}" style="--choice-art: url('${escapeHtml(getGraphicUrl(candidate.heroArt))}')"><span class="setup-choice-top">${escapeHtml(candidate.emblem)} ${candidate.id === aiFactionId ? 'Wróg' : ''}</span><strong>${escapeHtml(candidate.name)}</strong><small>${escapeHtml(candidate.nativeAbility.shortTag)}</small></button>`,
         )
-        .join('')}</div><div class="setup-battle-options"><label>Teren<select data-setup-terrain>${TERRAIN_DEFINITIONS.map((terrain) => `<option value="${escapeHtml(terrain.id)}"${terrain.id === terrainId ? ' selected' : ''}>${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</option>`).join('')}</select></label><label>Pora roku<select data-setup-season><option value="random"${season === undefined ? ' selected' : ''}>Losowa</option><option value="spring"${season === 'spring' ? ' selected' : ''}>🌸 Wiosna</option><option value="summer"${season === 'summer' ? ' selected' : ''}>☀️ Lato</option><option value="autumn"${season === 'autumn' ? ' selected' : ''}>🍂 Jesień</option><option value="winter"${season === 'winter' ? ' selected' : ''}>❄️ Zima</option></select></label></div><aside class="setup-dossier"><img src="${escapeHtml(getGraphicUrl(faction.heroArt))}" alt=""><div><span>ODPRAWA BITEWNA</span><strong>${escapeHtml(faction.name)} · ${escapeHtml(currentBoard.name)}</strong><small>${escapeHtml(faction.leaders.find((leader) => leader.id === playerLeaderId)?.name.split(' — ')[0] ?? 'Dowódca')} kontra ${escapeHtml(playableFactions.find((candidate) => candidate.id === aiFactionId)?.name ?? 'Losowy przeciwnik')}</small></div></aside>`,
+        .join('')}</div><div class="setup-battle-options"><label>Teren<select data-setup-terrain>${TERRAIN_DEFINITIONS.map((terrain) => `<option value="${escapeHtml(terrain.id)}"${terrain.id === terrainId ? ' selected' : ''}>${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</option>`).join('')}</select></label><label>Pora roku<select data-setup-season><option value="random"${season === undefined ? ' selected' : ''}>Losowa</option><option value="spring"${season === 'spring' ? ' selected' : ''}>🌸 Wiosna</option><option value="summer"${season === 'summer' ? ' selected' : ''}>☀️ Lato</option><option value="autumn"${season === 'autumn' ? ' selected' : ''}>🍂 Jesień</option><option value="winter"${season === 'winter' ? ' selected' : ''}>❄️ Zima</option></select></label></div><aside class="setup-dossier"><img data-setup-dossier-art src="${escapeHtml(getGraphicUrl(faction.heroArt))}" alt=""><div class="setup-dossier-art-placeholder" hidden><span>${escapeHtml(faction.emblem)}</span><strong>${escapeHtml(faction.name)}</strong></div><div><span>ODPRAWA BITEWNA</span><strong>${escapeHtml(faction.name)} · ${escapeHtml(currentBoard.name)}</strong><small>${escapeHtml(faction.leaders.find((leader) => leader.id === playerLeaderId)?.name.split(' — ')[0] ?? 'Dowódca')} kontra ${escapeHtml(playableFactions.find((candidate) => candidate.id === aiFactionId)?.name ?? 'Losowy przeciwnik')}</small></div></aside>`,
     ];
 
     root.innerHTML = `<section class="battle-setup-screen" style="--setup-art: url('${escapeHtml(getGraphicUrl(currentBoard.artwork))}')"><header class="battle-setup-header"><button type="button" class="setup-back-btn" data-setup-action="menu">← Menu</button><div><h1>Szablą i muszkietem — Bitwa</h1><p>Przygotowanie bitwy · etap ${step + 1} z ${setupSteps.length}</p></div><img src="${escapeHtml(getGraphicUrl('logo_sim'))}" alt=""></header><nav class="battle-setup-stepper" aria-label="Etapy przygotowania bitwy">${setupSteps
@@ -252,13 +252,23 @@ export function mountBattleSetupScreen(
     }
   };
 
+  const handleImageError = (event: Event): void => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.hasAttribute('data-setup-dossier-art')) return;
+    image.hidden = true;
+    const placeholder = image.parentElement?.querySelector<HTMLElement>('.setup-dossier-art-placeholder');
+    if (placeholder) placeholder.hidden = false;
+  };
+
   root.addEventListener('click', handleClick);
   root.addEventListener('change', handleChange);
+  root.addEventListener('error', handleImageError, true);
   render();
   return {
     destroy: () => {
       root.removeEventListener('click', handleClick);
       root.removeEventListener('change', handleChange);
+      root.removeEventListener('error', handleImageError, true);
     },
   };
 }

@@ -55,6 +55,32 @@ test('starts a seeded engine battle from the application menu', async ({
   });
 });
 
+test('shows faction and card labels when their artwork cannot load', async ({
+  page,
+}) => {
+  await page.route('**/assets/graphics/*.webp', (route) => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', { name: '⚔️ Rozpocznij rozgrywkę' }).click();
+  await page.locator('[data-setup-faction="spain"]').click();
+  await page.locator('[data-setup-action="next"]').click();
+  await page.locator('[data-setup-action="next"]').click();
+
+  await expect(page.locator('[data-setup-leader]')).toContainText([
+    'Król Filip IV',
+    'Książę Alba',
+  ]);
+  await page.locator('[data-setup-action="next"]').click();
+  await expect(page.locator('.setup-dossier-art-placeholder')).toContainText(
+    'Hiszpania',
+  );
+  await page.locator('[data-setup-action="start"]').click();
+
+  const placeholder = page.locator('.card-art-placeholder').first();
+  await expect(placeholder).toBeVisible();
+  await expect(placeholder.locator('span')).not.toBeEmpty();
+  await expect(placeholder.locator('strong')).not.toBeEmpty();
+});
+
 test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
