@@ -8,6 +8,7 @@ import {
   type BattleState,
 } from './battle';
 import { nextRandom, shuffleWithSeed } from './rng';
+import type { CampaignBattle } from './campaign';
 
 const DECK_SIZE = 20;
 const MIN_DECK_SIZE = 10;
@@ -39,6 +40,41 @@ export interface StandardBattleOptions {
 export interface HistoricalCardSwaps {
   faction: readonly string[];
   neutral: readonly string[];
+}
+
+export function createCampaignBattleOptions(
+  battle: CampaignBattle,
+  playerFactionId: string,
+  historicalSwaps: HistoricalCardSwaps,
+  season?: BattleSeason,
+): StandardBattleOptions {
+  const playerIsAttacker = battle.attackerFactionId === playerFactionId;
+  return {
+    playerFactionId: playerIsAttacker
+      ? battle.attackerFactionId
+      : battle.defenderFactionId,
+    aiFactionId: playerIsAttacker
+      ? battle.defenderFactionId
+      : battle.attackerFactionId,
+    playerLeaderId: playerIsAttacker
+      ? battle.attackerLeaderId
+      : battle.defenderLeaderId,
+    aiLeaderId: playerIsAttacker
+      ? battle.defenderLeaderId
+      : battle.attackerLeaderId,
+    playerDeckSize: playerIsAttacker
+      ? battle.attackerDeckSize
+      : battle.defenderDeckSize,
+    aiDeckSize: playerIsAttacker
+      ? battle.defenderDeckSize
+      : battle.attackerDeckSize,
+    playerHistoricalSwaps: historicalSwaps,
+    ...(playerIsAttacker
+      ? { aiNoHeroes: !battle.defenderHasArmy }
+      : { playerNoHeroes: !battle.defenderHasArmy }),
+    terrainId: battle.terrainId,
+    ...(season ? { season } : {}),
+  };
 }
 
 function factionFor(

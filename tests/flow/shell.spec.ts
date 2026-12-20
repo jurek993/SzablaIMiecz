@@ -143,6 +143,62 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   ).toHaveCount(1);
 });
 
+test('opens the campaign council before a player defense battle', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ createCampaignState }, { CAMPAIGN_EDGES }, { saveCampaign }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/campaign')>(
+          `${window.location.origin}/src/game/campaign.ts`,
+        ),
+        loadModule<typeof import('../../src/content/campaign')>(
+          `${window.location.origin}/src/content/campaign.ts`,
+        ),
+        loadModule<typeof import('../../src/save/campaign-save')>(
+          `${window.location.origin}/src/save/campaign-save.ts`,
+        ),
+      ]);
+    const initial = createCampaignState(917);
+    const neighbors = CAMPAIGN_EDGES.flatMap(([left, right]) =>
+      left === 'wied' ? [right] : right === 'wied' ? [left] : [],
+    );
+    const ownership = { ...initial.ownership };
+    for (const provinceId of neighbors) {
+      if (provinceId !== 'krak') ownership[provinceId] = 'poland';
+    }
+    const state = {
+      ...initial,
+      ownership,
+      armies: {
+        ...initial.armies,
+        poland: initial.armies.poland.map((army) => ({
+          ...army,
+          movedThisTurn: true,
+        })),
+        france: [],
+        spain: [],
+        ottoman: [],
+        barbarian: initial.armies.barbarian.filter(
+          (army) => army.provinceId === 'wied',
+        ),
+      },
+    };
+    saveCampaign(localStorage, state);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Wznów kampanię' }).click();
+  await page.getByRole('button', { name: 'Koniec roku' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Narada przed bitwą' })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.locator('.campaign-draft-panel')).toContainText('Talia zachowuje');
+  await page.getByRole('button', { name: 'Zatwierdź talię' }).click();
+  await expect(page.locator('[aria-label="Wymiana kart"]')).toBeVisible();
+});
+
 test('ends a campaign year with the player army still unmoved', async ({
   page,
 }) => {

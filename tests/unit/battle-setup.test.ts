@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
-import { createStandardBattleState } from '../../src/game/battle-setup';
+import {
+  createCampaignBattleOptions,
+  createStandardBattleState,
+} from '../../src/game/battle-setup';
 import { applyBattleAction, getMulliganLimit } from '../../src/game/battle';
 
 const playableFactions = ['poland', 'france', 'spain', 'ottoman'] as const;
@@ -96,6 +99,38 @@ describe('standard battle setup', () => {
     expect(state.sides.player.hand.length + state.sides.player.deck.length).toBe(14);
     expect(state.sides.ai.hand).toHaveLength(6);
     expect(state.sides.ai.hand.length + state.sides.ai.deck.length).toBe(10);
+  });
+
+  it('keeps attacker and defender deck sizes attached to their roles for either player side', () => {
+    const battle = {
+      attackerFactionId: 'barbarian',
+      defenderFactionId: 'poland',
+      attackerArmyId: 'barbarian-1',
+      fromProvinceId: 'wied',
+      targetProvinceId: 'krak',
+      terrainId: 'plain',
+      attackerLeaderId: 'br_l1',
+      defenderLeaderId: 'pl_l1',
+      attackerDeckSize: 18,
+      defenderDeckSize: 12,
+      defenderHasArmy: true,
+    } as const;
+    const swaps = { faction: ['hist_pl_lisowczycy'], neutral: [] };
+
+    expect(createCampaignBattleOptions(battle, 'barbarian', swaps)).toMatchObject({
+      playerFactionId: 'barbarian',
+      aiFactionId: 'poland',
+      playerDeckSize: 18,
+      aiDeckSize: 12,
+      playerHistoricalSwaps: swaps,
+    });
+    expect(createCampaignBattleOptions(battle, 'poland', swaps)).toMatchObject({
+      playerFactionId: 'poland',
+      aiFactionId: 'barbarian',
+      playerDeckSize: 12,
+      aiDeckSize: 18,
+      playerHistoricalSwaps: swaps,
+    });
   });
 
   it('replaces up to three faction and two neutral cards without resizing a deck', () => {

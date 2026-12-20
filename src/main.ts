@@ -32,6 +32,7 @@ import {
   type CampaignState,
 } from './game/campaign';
 import {
+  createCampaignBattleOptions,
   createStandardBattleState,
   type StandardBattleOptions,
 } from './game/battle-setup';
@@ -109,6 +110,7 @@ let pendingCampaignBattle: {
   baseState: CampaignState;
   battleState: CampaignState;
   battle: CampaignBattle;
+  session?: CampaignAiTurnSession;
 } | null = null;
 const menuArtworkIds = FACTION_DEFINITIONS
   .filter((faction) => isOption(playableFactions, faction.id))
@@ -445,9 +447,20 @@ function renderCampaignDeckDraft(): void {
         const updated = setCampaignHistoricalSwaps(campaignState, swaps);
         pendingCampaignBattle = null;
         showCampaign(updated);
-        startCampaignBattle(pending.battle);
+        startCampaignBattle(
+          pending.battle,
+          pending.session ? { ...pending.session, state: updated } : undefined,
+        );
       },
-      onCancel: renderCampaignBattleChoice,
+      onCancel: () => {
+        const pending = pendingCampaignBattle;
+        if (pending?.session) {
+          pendingCampaignBattle = null;
+          startCampaignBattle(pending.battle, pending.session);
+        } else {
+          renderCampaignBattleChoice();
+        }
+      },
     },
   );
 }
@@ -463,31 +476,12 @@ function startCampaignBattle(
     CAMPAIGN_PROVINCES.find(
       (province) => province.id === battle.targetProvinceId,
     )?.name ?? battle.targetProvinceId;
-  const options: StandardBattleOptions = playerIsAttacker
-    ? {
-        playerFactionId: battle.attackerFactionId,
-        aiFactionId: battle.defenderFactionId,
-        playerLeaderId: battle.attackerLeaderId,
-        aiLeaderId: battle.defenderLeaderId,
-        playerDeckSize: battle.attackerDeckSize,
-        aiDeckSize: battle.defenderDeckSize,
-        playerHistoricalSwaps: campaignState.historicalSwaps,
-        aiNoHeroes: !battle.defenderHasArmy,
-        terrainId: battle.terrainId,
-        season: campaignState.season,
-      }
-    : {
-        playerFactionId: battle.defenderFactionId,
-        aiFactionId: battle.attackerFactionId,
-        playerLeaderId: battle.defenderLeaderId,
-        aiLeaderId: battle.attackerLeaderId,
-        playerDeckSize: battle.defenderDeckSize,
-        aiDeckSize: battle.attackerDeckSize,
-        playerHistoricalSwaps: campaignState.historicalSwaps,
-        playerNoHeroes: !battle.defenderHasArmy,
-        terrainId: battle.terrainId,
-        season: campaignState.season,
-      };
+  const options = createCampaignBattleOptions(
+    battle,
+    campaignState.playerFactionId,
+    campaignState.historicalSwaps,
+    campaignState.season,
+  );
   startBattle(
     options,
     (state) => finishCampaignBattle(battle, state, playerIsAttacker, session),
@@ -506,7 +500,13 @@ function advanceAiCampaign(session: CampaignAiTurnSession): void {
     campaignAiStepTimer = window.setTimeout(() => {
       campaignAiStepTimer = null;
       if (result.battle) {
-        startCampaignBattle(result.battle, result.session);
+        pendingCampaignBattle = {
+          baseState: campaignState ?? result.session.state,
+          battleState: result.session.state,
+          battle: result.battle,
+          session: result.session,
+        };
+        renderCampaignDeckDraft();
       } else {
         advanceAiCampaign(result.session);
       }
