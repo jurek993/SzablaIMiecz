@@ -455,6 +455,9 @@ export function createStandardBattleState(
       player: player.setup,
       ai: ai.setup,
     }),
+    phase: 'MULLIGAN',
+    activePlayer: 'player',
+    nextStarter: 'player',
     rngState,
   };
 }

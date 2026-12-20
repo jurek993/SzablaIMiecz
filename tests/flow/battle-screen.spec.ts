@@ -39,6 +39,18 @@ test('mobile setup and battle actions stay visible without horizontal overflow',
   expect((startBox?.y ?? Infinity) + (startBox?.height ?? 0)).toBeLessThanOrEqual(640);
   await start.click();
 
+  const mulligan = page.locator('[aria-label="Wymiana kart"]');
+  await expect(mulligan).toBeVisible();
+  await expect(mulligan).toContainText('Zamienniki pochodzą z Twojej talii');
+  const mulliganCards = mulligan.locator('[data-action="toggle-mulligan-card"]');
+  await mulliganCards.nth(0).click();
+  await mulliganCards.nth(1).click();
+  await expect(mulligan.locator('[data-action="finish-mulligan"]')).toContainText(
+    'Wymień zaznaczone (2/2)',
+  );
+  await mulligan.locator('[data-action="finish-mulligan"]').click();
+  await expect(page.locator('[aria-label="Wybór rozkazu"]')).toBeVisible();
+
   await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
   await page.locator('[data-action="confirm-selection"]').click();
   const maneuver = page.locator('[aria-label="Manewr"]');

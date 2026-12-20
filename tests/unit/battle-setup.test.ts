@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import { createStandardBattleState } from '../../src/game/battle-setup';
+import { applyBattleAction, getMulliganLimit } from '../../src/game/battle';
 
 const playableFactions = ['poland', 'france', 'spain', 'ottoman'] as const;
 
@@ -32,7 +33,54 @@ describe('standard battle setup', () => {
     expect(first.sides.player.factionId).toBe('poland');
     expect(first.sides.ai.factionId).not.toBe('poland');
     expect(first.round).toBe(1);
-    expect(first.phase).toBe('PLAYER_TURN');
+    expect(first.phase).toBe('MULLIGAN');
+  });
+
+  it('lets the player exchange at most two opening cards from their own deck before round one', () => {
+    const state = createStandardBattleState(705, {
+      playerFactionId: 'poland',
+      aiFactionId: 'france',
+      terrainId: 'plain',
+    });
+    const returned = state.sides.player.hand[0];
+    const replacement = state.sides.player.deck.at(-1);
+    if (!returned || !replacement) throw new Error('Expected player hand and deck cards');
+
+    expect(getMulliganLimit(state)).toBe(2);
+    const finished = applyBattleAction(state, {
+      type: 'FINISH_MULLIGAN',
+      actor: 'player',
+      swapHandCardUids: [returned.uid],
+    });
+    expect(finished.state.phase).toBe('PLAYER_TURN');
+    expect(finished.state.sides.player.hand[0]?.uid).toBe(replacement.uid);
+    expect(finished.state.sides.player.deck.map((card) => card.uid)).toContain(returned.uid);
+    expect(finished.state.sides.ai.hand.map((card) => card.uid)).toEqual(
+      state.sides.ai.hand.map((card) => card.uid),
+    );
+    expect(finished.events).toContainEqual({
+      type: 'mulligan-finished',
+      actor: 'player',
+      swapped: 1,
+    });
+  });
+
+  it('rejects mulligan picks beyond the limit and cards outside the player hand', () => {
+    const state = createStandardBattleState(706, {
+      playerFactionId: 'poland',
+      aiFactionId: 'france',
+      terrainId: 'plain',
+    });
+    const picks = state.sides.player.hand.slice(0, 3).map((card) => card.uid);
+    const enemyCard = state.sides.ai.hand[0];
+    if (!enemyCard) throw new Error('Expected an AI card');
+
+    expect(() => applyBattleAction(state, {
+      type: 'FINISH_MULLIGAN', actor: 'player', swapHandCardUids: picks,
+    })).toThrow('Invalid mulligan selection');
+    expect(() => applyBattleAction(state, {
+      type: 'FINISH_MULLIGAN', actor: 'player', swapHandCardUids: [enemyCard.uid],
+    })).toThrow('Mulligan cards must come from the player hand and deck');
   });
 
   it('creates campaign battle decks at each army size', () => {

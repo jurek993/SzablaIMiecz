@@ -114,6 +114,10 @@ function describeEvent(
   names: Map<string, string>,
 ): string {
   switch (event.type) {
+    case 'mulligan-finished':
+      return event.swapped
+        ? `Wymieniono ${event.swapped} kart(y) przed Rundą 1.`
+        : 'Rozpoczyna się bitwa bez wymiany kart.';
     case 'side-passed':
       return `${playerName(event.actor)} pasuje.`;
     case 'card-played':

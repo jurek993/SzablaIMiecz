@@ -14,6 +14,7 @@ export type BattleRow = 'close' | 'ranged' | 'siege';
 export type BattleSeason = 'spring' | 'summer' | 'autumn' | 'winter';
 export type BattleOrder = 'natarcie' | 'salwa' | 'manewr';
 export type BattlePhase =
+  | 'MULLIGAN'
   | 'PLAYER_TURN'
   | 'AI_TURN'
   | 'ROUND_PENDING'
@@ -95,6 +96,10 @@ export interface CreateBattleStateInput {
 }
 
 export type BattleAction = {
+  type: 'FINISH_MULLIGAN';
+  actor: 'player';
+  swapHandCardUids: readonly string[];
+} | {
   type: 'PASS';
   actor: PlayerId;
 } | {
@@ -163,6 +168,7 @@ export type BattleAction = {
 };
 
 export type BattleEvent =
+  | { type: 'mulligan-finished'; actor: 'player'; swapped: number }
   | { type: 'side-passed'; actor: PlayerId; round: number }
   | {
       type: 'card-played';
@@ -526,6 +532,10 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
   };
 }
 
+export function getMulliganLimit(state: BattleState): number {
+  return Math.min(2, state.sides.player.hand.length, state.sides.player.deck.length);
+}
+
 function turnPhase(actor: PlayerId): BattlePhase {
   return actor === 'player' ? 'PLAYER_TURN' : 'AI_TURN';
 }
@@ -665,6 +675,58 @@ export function applyBattleAction(
   state: BattleState,
   action: BattleAction,
 ): BattleActionResult {
+  if (action.type === 'FINISH_MULLIGAN') {
+    if (state.phase !== 'MULLIGAN' || state.activePlayer !== 'player') {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        `Cannot finish mulligan during phase ${state.phase}`,
+      );
+    }
+    const side = state.sides.player;
+    const uids = [...action.swapHandCardUids];
+    if (new Set(uids).size !== uids.length || uids.length > getMulliganLimit(state)) {
+      throw new BattleActionError('INVALID_MANEUVER', 'Invalid mulligan selection');
+    }
+    let deck = [...side.deck];
+    let hand = [...side.hand];
+    const returned: CardInstance[] = [];
+    const events: BattleEvent[] = [];
+    for (const uid of uids) {
+      const index = hand.findIndex((card) => card.uid === uid);
+      const replacement = deck.pop();
+      if (index < 0 || !replacement) {
+        throw new BattleActionError('INVALID_MANEUVER', 'Mulligan cards must come from the player hand and deck');
+      }
+      const [oldCard] = hand.splice(index, 1);
+      if (!oldCard) throw new BattleActionError('INVALID_MANEUVER', 'Mulligan hand card was not found');
+      returned.push(oldCard);
+      hand.splice(index, 0, replacement);
+      events.push({
+        type: 'card-swapped-with-deck',
+        actor: 'player',
+        returnedCardUid: oldCard.uid,
+        drawnCardUid: replacement.uid,
+      });
+    }
+    if (returned.length > 0) {
+      deck.unshift(...returned);
+      for (let index = deck.length - 1; index > 0; index--) {
+        const random = nextRandom(state.rngState);
+        state = { ...state, rngState: random.nextState };
+        const swapIndex = Math.floor(random.value * (index + 1));
+        [deck[index], deck[swapIndex]] = [deck[swapIndex]!, deck[index]!];
+      }
+    }
+    return {
+      state: {
+        ...state,
+        phase: state.nextStarter === 'player' ? 'PLAYER_TURN' : 'AI_TURN',
+        activePlayer: state.nextStarter,
+        sides: { ...state.sides, player: { ...side, hand, deck } },
+      },
+      events: [...events, { type: 'mulligan-finished', actor: 'player', swapped: uids.length }],
+    };
+  }
   if (action.type === 'END_ROUND') {
     if (state.phase !== 'ROUND_PENDING') {
       throw new BattleActionError(

@@ -1,7 +1,11 @@
 import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
-import { availableManeuverActions, canUseLeader } from '../game/battle';
+import {
+  availableManeuverActions,
+  canUseLeader,
+  getMulliganLimit,
+} from '../game/battle';
 import type {
   BattleAction,
   BattleActionResult,
@@ -483,6 +487,17 @@ function maneuverPanelMarkup(state: BattleState): string {
   return `<div class="selection-panel maneuver-panel" aria-label="Manewr"><strong>⇄ Manewr — nie zużywa zagrania karty</strong><div class="selection-group">${buttons.join('')}</div></div>`;
 }
 
+function mulliganMarkup(state: BattleState, selected: ReadonlySet<string>): string {
+  if (state.phase !== 'MULLIGAN') return '';
+  const limit = getMulliganLimit(state);
+  const cards = state.sides.player.hand.map((card) => {
+    const definition = cardDefinition(card);
+    const isSelected = selected.has(card.uid);
+    return `<button type="button" class="action-pill selection-option${isSelected ? ' selected-option' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(card.uid)}" aria-pressed="${isSelected}">${escapeHtml(definition.name)}</button>`;
+  }).join('');
+  return `<div class="selection-panel mulligan-panel" aria-label="Wymiana kart"><strong>Wymiana kart przed rundą 1</strong><span>Zaznacz do ${limit} kart. Zamienniki pochodzą z Twojej talii.</span><div class="selection-group">${cards}</div><button type="button" class="action-pill round-btn" data-action="finish-mulligan">${selected.size ? `Wymień zaznaczone (${selected.size}/${limit})` : 'Bez wymiany — rozpocznij rundę'}</button></div>`;
+}
+
 function targetCandidates(
   state: BattleState,
   ability: string,
@@ -882,6 +897,7 @@ export function renderBattleScreen(
   boardId = state.sides.player.factionId,
   battleContext = '',
   confirmation: BattleConfirmation | null = null,
+  mulliganSelected: ReadonlySet<string> = new Set(),
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -968,6 +984,7 @@ export function renderBattleScreen(
   const boardArtwork = getGraphicUrl(boardArtworkByFaction[boardId] ?? 'bg_table');
   const musicEnabled = isMusicEnabled();
   const phaseLabel: Record<BattleState['phase'], string> = {
+    MULLIGAN: 'Wymiana kart',
     PLAYER_TURN: 'Twoja tura',
     AI_TURN: 'Tura przeciwnika',
     ROUND_PENDING: 'Rozstrzygnięcie rundy',
@@ -993,6 +1010,7 @@ export function renderBattleScreen(
         ${sideHeaderMarkup(state, 'player')}
         <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
+      ${mulliganMarkup(state, mulliganSelected)}
       ${orderSelectionMarkup(state)}
       ${confirmationMarkup(confirmation)}
       ${maneuverPanelMarkup(state)}
@@ -1034,6 +1052,7 @@ export function mountBattleScreen(
   let confirmation: BattleConfirmation | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
+  let mulliganSelected = new Set<string>();
   let renderedBoardCardUids: Set<string> | null = null;
 
   const render = () => {
@@ -1047,6 +1066,7 @@ export function mountBattleScreen(
       boardId,
       battleContext,
       confirmation,
+      mulliganSelected,
     );
     const boardCards =
       root.querySelectorAll<HTMLElement>('.board-card[data-card-uid]');
@@ -1091,6 +1111,22 @@ export function mountBattleScreen(
     if (!control || !root.contains(control)) return;
 
     switch (control.dataset.action) {
+      case 'toggle-mulligan-card': {
+        const uid = control.dataset.cardUid;
+        if (!uid || state.phase !== 'MULLIGAN') return;
+        if (mulliganSelected.has(uid)) mulliganSelected.delete(uid);
+        else if (mulliganSelected.size < getMulliganLimit(state)) mulliganSelected.add(uid);
+        render();
+        return;
+      }
+      case 'finish-mulligan':
+        dispatch({
+          type: 'FINISH_MULLIGAN',
+          actor: 'player',
+          swapHandCardUids: [...mulliganSelected],
+        });
+        mulliganSelected.clear();
+        return;
       case 'use-leader':
         if (canUseLeader(state, 'player')) {
           confirmation = { type: 'leader' };
