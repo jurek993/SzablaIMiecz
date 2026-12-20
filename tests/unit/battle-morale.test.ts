@@ -22,6 +22,7 @@ function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: 1,
+    artilleryShotUsedRound: false,
     ordersUsed: { natarcie: false, salwa: false, manewr: false },
     activeOrder: null,
     orderTriggered: false,

@@ -11,6 +11,10 @@ export const CardDefinitionSchema = z
     faction: z.string().min(1),
     source: z.enum(['faction', 'special', 'historical']),
     armTag: z.string().optional(),
+    artillery: z.boolean().optional(),
+    charges: z.number().int().positive().optional(),
+    shotCost: z.number().int().positive().optional(),
+    shotDamage: z.number().int().positive().optional(),
     bondKey: z.string().optional(),
     canReserve: z.boolean().optional(),
     desc: z.string().optional(),
@@ -28,7 +32,6 @@ export const CardDefinitionSchema = z
     subTags: z.array(z.string()).optional(),
     traitor: z.boolean().optional(),
     unique: z.boolean().optional(),
-    usesPowder: z.boolean().optional(),
   })
   .strict();
 
@@ -36,7 +39,6 @@ export type CardDefinition = z.infer<typeof CardDefinitionSchema>;
 
 export const CardDefinitionsSchema = z
   .array(CardDefinitionSchema)
-  .length(94)
   .superRefine((cards, context) => {
     const seenIds = new Set<string>();
 

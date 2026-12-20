@@ -3,22 +3,32 @@ import {
   CARD_DEFINITIONS,
   CardDefinitionsSchema,
 } from '../../src/content/cards';
+import { getOptionalGraphicUrl } from '../../src/ui/artwork';
 
 describe('card definitions', () => {
-  it('contains 94 valid cards with unique ids', () => {
-    expect(CARD_DEFINITIONS).toHaveLength(94);
+  it('contains valid cards with unique ids', () => {
     expect(CardDefinitionsSchema.parse(CARD_DEFINITIONS)).toEqual(CARD_DEFINITIONS);
   });
 
-  it('rejects duplicate ids and an incomplete card list', () => {
+  it('rejects duplicate ids while validating all supplied definitions', () => {
     const duplicateIds = CARD_DEFINITIONS.map((card) => ({ ...card }));
     duplicateIds[1] = { ...duplicateIds[1], id: duplicateIds[0].id };
 
     expect(
       CardDefinitionsSchema.safeParse(duplicateIds).success,
     ).toBe(false);
-    expect(CardDefinitionsSchema.safeParse(CARD_DEFINITIONS.slice(1)).success).toBe(
-      false,
-    );
+    expect(CardDefinitionsSchema.parse(CARD_DEFINITIONS)).toEqual(CARD_DEFINITIONS);
+  });
+
+  it('resolves bundled artwork for each new artillery card', () => {
+    for (const id of [
+      'hist_pl_dziala_koronne',
+      'hist_fr_bateria_krolewska',
+      'hist_es_dziala_mediolanu',
+      'hist_os_wielka_bombarda',
+      'hist_nt_artyl_polowa',
+    ]) {
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+    }
   });
 });

@@ -29,12 +29,7 @@ export interface CardEffectContext {
     row: BattleRow,
     delta: number,
   ) => BattleActionResult;
-  usePowder: (
-    state: BattleState,
-    target: PlayerId,
-    row: BattleRow,
-    cardUid: string,
-  ) => BattleActionResult;
+
 }
 
 export type CardEffectHandler = (

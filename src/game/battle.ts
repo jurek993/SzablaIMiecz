@@ -27,6 +27,7 @@ export interface CardInstance {
   damage: number;
   bonus: number;
   terrainPenalty?: number;
+  charges?: number;
 }
 
 export interface BattleSideState {
@@ -43,6 +44,7 @@ export interface BattleSideState {
   horn: Record<BattleRow, boolean>;
   fireTokens: number;
   powder: number;
+  artilleryShotUsedRound: boolean;
   ordersUsed: Record<BattleOrder, boolean>;
   activeOrder: BattleOrder | null;
   orderTriggered: boolean;
@@ -135,12 +137,13 @@ export type BattleAction = {
   cardUid: string;
   amount: number;
   fromSiegeEffect?: boolean;
+  fromArtillery?: boolean;
 } | {
   type: 'GAIN_POWDER';
   actor: PlayerId;
   sourceCardUid: string;
 } | {
-  type: 'USE_POWDER';
+  type: 'FIRE_ARTILLERY';
   actor: PlayerId;
   sourceCardUid: string;
   target: PlayerId;
@@ -215,6 +218,7 @@ export type BattleEvent =
       actor: PlayerId;
       delta: number;
       powder: number;
+      reason?: 'round-start' | 'salwa' | 'shot';
     }
   | {
       type: 'card-swapped-with-deck';
@@ -489,13 +493,24 @@ function createSideState(
     horn: { close: false, ranged: false, siege: false },
     fireTokens: 0,
     powder: startingPowder,
+    artilleryShotUsedRound: false,
     ordersUsed: { natarcie: false, salwa: false, manewr: false },
     activeOrder: null,
     orderTriggered: false,
     morale: { close: 0, ranged: 0, siege: 0 },
     rowDebuff: { close: 0, ranged: 0, siege: 0 },
-    deck: copyInstances(deck),
-    hand: copyInstances(hand),
+    deck: copyInstances(deck).map((instance) => {
+      const definition = cardDefinitions.get(instance.definitionId);
+      return definition?.artillery
+        ? { ...instance, charges: instance.charges ?? definition.charges }
+        : instance;
+    }),
+    hand: copyInstances(hand).map((instance) => {
+      const definition = cardDefinitions.get(instance.definitionId);
+      return definition?.artillery
+        ? { ...instance, charges: instance.charges ?? definition.charges }
+        : instance;
+    }),
     grave: [],
     board: { close: [], ranged: [], siege: [] },
     reserve: null,
@@ -513,7 +528,7 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
   }
 
   const seenUids = new Set<string>();
-  const startingPowder = input.terrainId === 'port' ? 2 : 1;
+  const startingPowder = 1;
   const player = createSideState(input.player, seenUids, startingPowder);
   const ai = createSideState(input.ai, seenUids, startingPowder);
 
@@ -659,6 +674,8 @@ function prepareSideForNextRound(
       fireTokens: 0,
       activeOrder: null,
       orderTriggered: false,
+      powder: Math.min(3, side.powder + 1),
+      artilleryShotUsedRound: false,
       morale: { close: 0, ranged: 0, siege: 0 },
       rowDebuff: { close: 0, ranged: 0, siege: 0 },
       deck,
@@ -955,6 +972,10 @@ export function applyBattleAction(
             ai: aiReset.drawnCardUid,
           },
         },
+        ...(['player', 'ai'] as const).flatMap((actor) => {
+          const delta = sides[actor].powder - state.sides[actor].powder;
+          return delta > 0 ? [{ type: 'powder-changed' as const, actor, delta, powder: sides[actor].powder, reason: 'round-start' as const }] : [];
+        }),
       ],
     };
   }
@@ -1212,6 +1233,9 @@ export function applyBattleAction(
       );
     }
 
+    const powder = action.order === 'salwa'
+      ? Math.min(3, actorState.powder + 1)
+      : actorState.powder;
     return {
       state: {
         ...state,
@@ -1222,10 +1246,16 @@ export function applyBattleAction(
             ordersUsed: { ...actorState.ordersUsed, [action.order]: true },
             activeOrder: action.order,
             orderTriggered: false,
+            powder,
           },
         },
       },
-      events: [{ type: 'order-selected', actor: action.actor, order: action.order }],
+      events: [
+        { type: 'order-selected', actor: action.actor, order: action.order },
+        ...(powder > actorState.powder
+          ? [{ type: 'powder-changed' as const, actor: action.actor, delta: powder - actorState.powder, powder, reason: 'salwa' as const }]
+          : []),
+      ],
     };
   }
 
@@ -1430,72 +1460,51 @@ export function applyBattleAction(
     };
   }
 
-  if (action.type === 'USE_POWDER') {
-    if (actorState.powder < 1) {
-      throw new BattleActionError(
-        'INSUFFICIENT_POWDER',
-        `${action.actor} has no Powder to spend`,
-      );
+  if (action.type === 'FIRE_ARTILLERY') {
+    if (actorState.artilleryShotUsedRound) {
+      throw new BattleActionError('ORDER_NOT_AVAILABLE', 'Artillery already fired this round');
     }
-
     const source = findOwnedCard(actorState, action.sourceCardUid);
     const sourceDefinition = source && cardDefinitions.get(source.definitionId);
-    if (!sourceDefinition?.usesPowder) {
-      throw new BattleActionError(
-        'INVALID_POWDER_SOURCE',
-        `Card ${action.sourceCardUid} cannot use Powder`,
-      );
+    if (!source || !sourceDefinition?.artillery || sourceDefinition.shotCost === undefined || sourceDefinition.shotDamage === undefined || (source.charges ?? 0) <= 0) {
+      throw new BattleActionError('INVALID_POWDER_SOURCE', `Card ${action.sourceCardUid} cannot fire artillery`);
+    }
+    if (!actorState.board.siege.some((card) => card.uid === source.uid)) {
+      throw new BattleActionError('INVALID_POWDER_SOURCE', 'Artillery must be on the battlefield');
+    }
+    if (actorState.powder < sourceDefinition.shotCost) {
+      throw new BattleActionError('INSUFFICIENT_POWDER', `${action.actor} has insufficient Powder`);
     }
     if (action.target === action.actor) {
-      throw new BattleActionError(
-        'INVALID_POWDER_TARGET',
-        'Powder damage must target the opposing side',
-      );
+      throw new BattleActionError('INVALID_POWDER_TARGET', 'Artillery must target the opposing side');
     }
-
-    const targetCard = state.sides[action.target].board[action.row].find(
-      (instance) => instance.uid === action.cardUid,
-    );
-    const targetDefinition =
-      targetCard && cardDefinitions.get(targetCard.definitionId);
-    if (
-      !targetCard ||
-      !targetDefinition ||
-      targetDefinition.hero ||
-      targetDefinition.special ||
-      targetDefinition.traitor
-    ) {
-      throw new BattleActionError(
-        'INVALID_POWDER_TARGET',
-        `Card ${action.cardUid} cannot be damaged by Powder`,
-      );
+    const target = state.sides[action.target].board[action.row].find((card) => card.uid === action.cardUid);
+    const targetDefinition = target && cardDefinitions.get(target.definitionId);
+    if (!target || !targetDefinition || targetDefinition.special || targetDefinition.traitor) {
+      throw new BattleActionError('INVALID_POWDER_TARGET', `Card ${action.cardUid} is not a valid artillery target`);
     }
-
+    const closeSupport = sourceDefinition.id === 'hist_pl_dziala_koronne' && actorState.board.close.length > 0;
+    const shot = sourceDefinition.shotDamage + (closeSupport ? 1 : 0);
     const damageResult = applyBattleAction(state, {
-      type: 'DEAL_DAMAGE',
-      actor: action.actor,
-      target: action.target,
-      row: action.row,
-      cardUid: action.cardUid,
-      amount: 2,
-      fromSiegeEffect: sourceDefinition.row === 'siege',
+      type: 'DEAL_DAMAGE', actor: action.actor, target: action.target,
+      row: action.row, cardUid: action.cardUid,
+      amount: targetDefinition.hero ? Math.max(0, shot - 1) : shot,
+      fromSiegeEffect: true,
+      fromArtillery: true,
     });
-    const updatedActor = damageResult.state.sides[action.actor];
+    const damagedActor = damageResult.state.sides[action.actor];
+    const board = Object.fromEntries(Object.entries(damagedActor.board).map(([row, cards]) => [row, cards.map((card) => card.uid === source.uid ? { ...card, charges: (card.charges ?? 1) - 1 } : card)])) as BattleSideState['board'];
+    const powder = damagedActor.powder - sourceDefinition.shotCost;
+    const moralePenalty = sourceDefinition.id === 'hist_os_wielka_bombarda';
+    const morale = moralePenalty
+      ? Math.max(-2, damagedActor.morale.siege - 1)
+      : damagedActor.morale.siege;
+    const moraleDelta = morale - damagedActor.morale.siege;
     return {
-      state: {
-        ...damageResult.state,
-        sides: {
-          ...damageResult.state.sides,
-          [action.actor]: { ...updatedActor, powder: updatedActor.powder - 1 },
-        },
-      },
+      state: { ...damageResult.state, activePlayer: action.actor, phase: turnPhase(action.actor), sides: { ...damageResult.state.sides, [action.actor]: { ...damagedActor, board, powder, morale: { ...damagedActor.morale, siege: morale }, artilleryShotUsedRound: true } } },
       events: [
-        {
-          type: 'powder-changed',
-          actor: action.actor,
-          delta: -1,
-          powder: updatedActor.powder - 1,
-        },
+        { type: 'powder-changed', actor: action.actor, delta: -sourceDefinition.shotCost, powder, reason: 'shot' },
+        ...(moraleDelta ? [{ type: 'morale-changed' as const, actor: action.actor, target: action.actor, row: 'siege' as const, delta: moraleDelta, morale }] : []),
         ...damageResult.events,
       ],
     };
@@ -1531,7 +1540,7 @@ export function applyBattleAction(
         `Unknown card definition: ${targetCard.definitionId}`,
       );
     }
-    if (definition.hero || definition.special || definition.traitor) {
+    if ((definition.hero && !action.fromArtillery) || definition.special || definition.traitor) {
       return { state, events: [] };
     }
 
@@ -1734,15 +1743,6 @@ export function applyBattleAction(
             target,
             row,
             delta,
-          }),
-        usePowder: (currentState, target, row, cardUid) =>
-          applyBattleAction(currentState, {
-            type: 'USE_POWDER',
-            actor: action.actor,
-            sourceCardUid: instance.uid,
-            target,
-            row,
-            cardUid,
           }),
       });
       if (!effectResult) {
@@ -1953,15 +1953,6 @@ export function applyBattleAction(
           target,
           row,
           delta,
-        }),
-      usePowder: (currentState, target, row, cardUid) =>
-        applyBattleAction(currentState, {
-          type: 'USE_POWDER',
-          actor: action.actor,
-          sourceCardUid: instance.uid,
-          target,
-          row,
-          cardUid,
         }),
     });
     return {

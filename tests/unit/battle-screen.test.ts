@@ -8,6 +8,24 @@ import { battleEventsToLog } from '../../src/game/log';
 import { scoreBattleRow, scoreBattleSide } from '../../src/game/scoring';
 import { renderBattleScreen } from '../../src/ui/battle-screen';
 
+describe('artillery controls', () => {
+  it('shows charges, a disabled-aware shot button and the target preview', () => {
+    const gun = CARD_DEFINITIONS.find((card) => card.id === 'hist_nt_dziala_szw');
+    const enemy = CARD_DEFINITIONS.find((card) => card.row === 'close' && !card.hero && !card.special && !card.traitor);
+    if (!gun || !enemy) throw new Error('Expected artillery and a unit target');
+    const initial = createBattleState({ seed: 912, terrainId: 'plain', player: { factionId: 'poland', leaderId: 'pl_l1' }, ai: { factionId: 'france', leaderId: 'fr_l1' } });
+    const state = { ...initial, sides: { ...initial.sides, player: { ...initial.sides.player, powder: 1, board: { ...initial.sides.player.board, siege: [{ uid: 'gun', definitionId: gun.id, damage: 0, bonus: 0, charges: 2 }] } }, ai: { ...initial.sides.ai, board: { ...initial.sides.ai.board, close: [{ uid: 'target', definitionId: enemy.id, damage: 0, bonus: 0 }] } } } };
+    const board = renderBattleScreen(state);
+    expect(board).toContain('🎯 Celuj');
+    expect(board).toContain('Ładunki 2');
+    const targeting = renderBattleScreen(state, null, '', { row: 'siege', artillerySourceUid: 'gun' });
+    expect(targeting).toContain('Wybierz cel');
+    expect(targeting).toContain(`${enemy.name}`);
+    expect(targeting).toContain('artillery-target-card');
+    expect(targeting).toContain('Anuluj');
+  });
+});
+
 describe('engine-backed battle screen', () => {
   it('renders the legacy board structure with scores from the engine', () => {
     const unit = CARD_DEFINITIONS.find(

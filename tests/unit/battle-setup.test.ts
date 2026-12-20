@@ -9,6 +9,15 @@ import { applyBattleAction, getMulliganLimit } from '../../src/game/battle';
 const playableFactions = ['poland', 'france', 'spain', 'ottoman'] as const;
 
 describe('standard battle setup', () => {
+  it('includes faction artillery and neutral artillery in quick battles', () => {
+    for (const faction of playableFactions) {
+      const state = createStandardBattleState(101, { playerFactionId: faction, aiFactionId: playableFactions[(playableFactions.indexOf(faction) + 1) % playableFactions.length], terrainId: 'plain' });
+      const playerIds = [...state.sides.player.hand, ...state.sides.player.deck].map((card) => card.definitionId);
+      expect(playerIds.some((id) => CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup === faction && CARD_DEFINITIONS.find((card) => card.id === id)?.artillery)).toBe(true);
+      expect(playerIds).toContain('hist_nt_artyl_polowa');
+    }
+  });
+
   it('creates seeded, legacy-sized opening decks for every playable faction', () => {
     for (const [index, playerFactionId] of playableFactions.entries()) {
       const aiFactionId =

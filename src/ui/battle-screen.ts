@@ -94,6 +94,7 @@ function cardMarkup(
   row: BattleRow | null,
   instance: CardInstance,
   selectedCardUid: string | null,
+  artillerySourceUid?: string,
 ): string {
   const definition = cardDefinition(instance);
   const faction = factionDefinitions.get(definition.faction);
@@ -142,6 +143,7 @@ function cardMarkup(
   const contents = `
     ${artwork ? `<img class="card-art" data-card-art src="${escapeHtml(artwork)}" alt="" draggable="false">` : ''}
     <div class="card-art-placeholder"${artwork ? ' hidden' : ''}><span>${escapeHtml(faction?.emblem ?? '🃏')} ${escapeHtml(faction?.name ?? 'Neutralna')}</span><strong>${escapeHtml(definition.name)}</strong></div>
+    ${definition.artillery ? `<div class="artillery-charges" aria-label="Ładunki ${instance.charges ?? definition.charges}">${Array.from({ length: definition.charges ?? 0 }, (_, i) => `<span class="${i < (instance.charges ?? definition.charges ?? 0) ? 'loaded' : 'spent'}">●</span>`).join('')}</div>` : ''}
     <div class="card-vignette"></div>
     <div class="card-str">${definition.traitor ? '🗡️' : escapeHtml(strength)}</div>
     <div class="card-badges">${badges}</div>
@@ -156,15 +158,30 @@ function cardMarkup(
       state.phase === 'PLAYER_TURN' &&
       state.activePlayer === 'player' &&
       !state.sides.player.passed;
-    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}">${contents}</button>`;
+    const artilleryDetails = definition.artillery
+      ? `title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}"`
+      : '';
+    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}" ${artilleryDetails}>${contents}</button>`;
   }
-  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(definition.desc ?? definition.name)}">${contents}</div>`;
+  if (player === 'ai' && artillerySourceUid && !definition.special && !definition.traitor) {
+    const source = state.sides.player.board.siege.find((card) => card.uid === artillerySourceUid);
+    if (source) {
+      const sourceDefinition = cardDefinition(source);
+      const preview = previewBattleAction(state, { type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid: source.uid, target: 'ai', row, cardUid: instance.uid });
+      const after = preview.state.sides.ai.board[row].find((candidate) => candidate.uid === instance.uid);
+      const beforeStrength = scoreBattleCard(state, 'ai', row, instance);
+      const afterStrength = after ? scoreBattleCard(preview.state, 'ai', row, after) : 0;
+      return `<button type="button" class="${classes} artillery-target-card" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}, ${beforeStrength} do ${afterStrength}${after ? '' : ', zejdzie ze stołu'}"><span class="artillery-target-preview">${beforeStrength} → ${afterStrength}${!after ? ' · zniszczenie' : ''}</span>${contents}${sourceDefinition.id === 'hist_os_wielka_bombarda' ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
+    }
+  }
+  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}">${contents}</div>`;
 }
 
 function laneMarkup(
   state: BattleState,
   player: PlayerId,
   row: BattleRow,
+  artillerySourceUid?: string,
 ): string {
   const side = state.sides[player];
   const rowInfo = rows.find((item) => item.id === row);
@@ -205,7 +222,14 @@ function laneMarkup(
       : '',
   ].join('');
   const cards = side.board[row]
-    .map((instance) => cardMarkup(state, player, row, instance, null))
+    .map((instance) => {
+      const def = cardDefinition(instance);
+      const hasArtilleryTarget = state.sides.ai.board.close.concat(state.sides.ai.board.ranged, state.sides.ai.board.siege).some((candidate) => !cardDefinition(candidate).special && !cardDefinition(candidate).traitor);
+      const button = player === 'player' && def.artillery
+        ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${state.activePlayer !== 'player' ? 'Nie Twoja tura' : side.passed ? 'Po pasie niedostępny' : (instance.charges ?? 0) <= 0 ? 'Brak ładunków' : side.powder < (def.shotCost ?? 1) ? 'Za mało Prochu' : side.artilleryShotUsedRound ? 'Strzał oddany w tej rundzie' : !hasArtilleryTarget ? 'Brak celu' : 'Wybierz cel'}" ${state.activePlayer !== 'player' || side.passed || (instance.charges ?? 0) <= 0 || side.powder < (def.shotCost ?? 1) || side.artilleryShotUsedRound || !hasArtilleryTarget ? 'disabled' : ''}>🎯 Celuj</button>`
+        : '';
+      return cardMarkup(state, player, row, instance, null, artillerySourceUid) + button;
+    })
     .join('');
   const rowClass =
     player === 'ai' ? 'lane enemy-lane' : 'lane player-lane';
@@ -239,7 +263,7 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
     <div class="side-info">
       <div class="side-name">${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)}${side.passed ? ' (PAS)' : ''}</div>
       ${gemsMarkup(side.gems, player)}
-      <div class="hud-sub">Ręka: ${side.hand.length} • Talia: ${side.deck.length}</div>
+      <div class="hud-sub">Ręka: ${side.hand.length} • Talia: ${side.deck.length} • 💥 Proch: ${side.powder}/3</div>
       <div class="hud-sub">${escapeHtml(leader.name)}</div>
     </div>
   </div>`;
@@ -257,6 +281,7 @@ interface PlaySelection {
   marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange' | 'skip';
   spendFireBoost?: boolean;
+  artillerySourceUid?: string;
 }
 
 type BattleConfirmation =
@@ -319,7 +344,6 @@ const targetAbilities = new Set([
   'decoy',
   'hist_conde',
   'hist_deliler',
-  'hist_dziala_szw',
   'hist_galeon',
   'hist_herreruelos',
   'hist_humbaraci',
@@ -524,9 +548,6 @@ function targetCandidates(
   ) {
     return [];
   }
-  if (!salwa && ability === 'hist_dziala_szw' && state.sides.player.powder <= 0) {
-    return [];
-  }
   const opposingSide = state.sides.ai;
   const ownSide = state.sides.player;
   const targetRows: BattleRow[] = salwa
@@ -632,6 +653,7 @@ function playSelectionMarkup(
   selectedCardUid: string | null,
   selection: PlaySelection | null,
 ): string {
+  if (selection?.artillerySourceUid) return '';
   if (!selectedCardUid || !selection) return '';
   const selectedCard = state.sides.player.hand.find(
     (instance) => instance.uid === selectedCardUid,
@@ -887,6 +909,52 @@ function playSelectionMarkup(
   return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${controls.join('')}${previewMarkup}</div>`;
 }
 
+function animateArtilleryShot(root: HTMLElement, sourceUid: string, targetUid: string): void {
+  const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
+  const target = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`);
+  if (!source || !target) return;
+  const from = source.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  const rootBounds = root.getBoundingClientRect();
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (!reduced) {
+    const impact = document.createElement('span');
+    impact.className = 'artillery-impact-puff';
+    impact.style.left = `${to.left + to.width / 2 - rootBounds.left}px`;
+    impact.style.top = `${to.top + to.height / 2 - rootBounds.top}px`;
+    window.setTimeout(() => {
+      root.append(impact);
+      window.setTimeout(() => impact.remove(), 500);
+    }, 680);
+  }
+
+  if (!reduced) {
+    const projectile = document.createElement('span');
+    projectile.className = 'artillery-projectile';
+    projectile.style.left = `${from.left + from.width * .72 - rootBounds.left}px`;
+    projectile.style.top = `${from.top + from.height * .42 - rootBounds.top}px`;
+    const deltaX = to.left + to.width / 2 - from.left - from.width * .72;
+    const deltaY = to.top + to.height / 2 - from.top - from.height * .42;
+    projectile.style.setProperty('--shot-x', `${deltaX}px`);
+    projectile.style.setProperty('--shot-y', `${deltaY}px`);
+    projectile.style.setProperty('--shot-mid-x', `${deltaX / 2}px`);
+    projectile.style.setProperty('--shot-mid-y', `${deltaY / 2 - 72}px`);
+    projectile.style.setProperty('--shot-angle', `${Math.atan2(deltaY, deltaX)}rad`);
+    window.setTimeout(() => {
+      root.append(projectile);
+      window.setTimeout(() => projectile.remove(), 800);
+    }, 0);
+  }
+  window.setTimeout(() => {
+    const currentSource = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
+    const currentTarget = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`);
+    currentSource?.classList.add('artillery-recoil', 'artillery-smoke');
+    if (reduced) currentTarget?.classList.add('artillery-hit');
+    window.setTimeout(() => { currentSource?.classList.remove('artillery-recoil', 'artillery-smoke'); currentTarget?.classList.remove('artillery-hit'); }, reduced ? 500 : 1100);
+  }, 50);
+}
+
 export function renderBattleScreen(
   state: BattleState,
   selectedCardUid: string | null = null,
@@ -992,6 +1060,10 @@ export function renderBattleScreen(
     MATCH_END: 'Koniec bitwy',
   };
 
+  const artilleryTargetSourceUid = selection?.artillerySourceUid;
+  const artillerySource = artilleryTargetSourceUid ? state.sides.player.board.siege.find((card) => card.uid === artilleryTargetSourceUid) : undefined;
+  const artilleryDefinition = artillerySource ? cardDefinition(artillerySource) : undefined;
+  const artilleryTargetBar = artilleryDefinition ? `<div class="artillery-target-bar" role="status"><strong>Wybierz cel</strong>${artilleryDefinition.id === 'hist_os_wielka_bombarda' ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>` : '';
   return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
     <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
     <div class="music-status" role="status" aria-live="polite"></div>
@@ -999,8 +1071,9 @@ export function renderBattleScreen(
       ${sideHeaderMarkup(state, 'ai')}
       <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button><span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span></div>
     </header>
-    <main class="battlefield">
-      <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege')}${laneMarkup(state, 'ai', 'ranged')}${laneMarkup(state, 'ai', 'close')}</div>
+    <main class="battlefield${artilleryDefinition ? ' artillery-aiming' : ''}">
+      ${artilleryTargetBar}
+      <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid)}</div>
       <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
       <div class="board-half" id="playerHalf">${laneMarkup(state, 'player', 'close')}${laneMarkup(state, 'player', 'ranged')}${laneMarkup(state, 'player', 'siege')}</div>
       ${weatherEffectMarkup}
@@ -1018,7 +1091,7 @@ export function renderBattleScreen(
       <div class="tactical-res-bar">
         <span class="res-pill terrain-pill" id="hudTerrainPill" title="${escapeHtml(terrain.desc)}">${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</span>
         <span class="res-pill" id="hudFireBtn">🔥 Ogień: ${state.sides.player.fireTokens}/3</span>
-        <span class="res-pill" id="hudPowderPill">💥 Proch: ${state.sides.player.powder}/3</span>
+        <span class="res-pill powder-hud" id="hudPowderPill" aria-label="Proch ${state.sides.player.powder} z 3"><span>${[0,1,2].map((i) => `<i class="powder-barrel${i < state.sides.player.powder ? ' full' : ''}">▰</i>`).join('')}</span> Proch: ${state.sides.player.powder}/3</span>
         ${playerReserve}${enemyReserve}
       </div>
       ${playSelectionMarkup(state, selectedCardUid, selection)}
@@ -1192,6 +1265,19 @@ export function mountBattleScreen(
               deckCardUid: control.dataset.deckCardUid,
             },
           });
+        }
+        return;
+      case 'fire-artillery':
+        if (control.dataset.cardUid) { selection = { row: 'siege', artillerySourceUid: control.dataset.cardUid }; render(); }
+        return;
+      case 'cancel-artillery':
+        selection = null; render(); return;
+      case 'choose-artillery-target':
+        if (selection?.artillerySourceUid && control.dataset.cardUid && isBattleRow(control.dataset.row)) {
+          animateArtilleryShot(root, selection.artillerySourceUid, control.dataset.cardUid);
+          const sourceCardUid = selection.artillerySourceUid;
+          selection = null;
+          dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', row: control.dataset.row, cardUid: control.dataset.cardUid });
         }
         return;
       case 'select-card':

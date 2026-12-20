@@ -131,7 +131,7 @@ function describeEvent(
     case 'fire-changed':
       return `${playerName(event.actor)} zmienia Ogień o ${deltaText(event.delta)} (${event.fireTokens}/3).`;
     case 'powder-changed':
-      return `${playerName(event.actor)} zmienia Proch o ${deltaText(event.delta)} (${event.powder}/3).`;
+      return `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : ''}, ma ${event.powder}/3.`;
     case 'card-swapped-with-deck':
       return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
     case 'order-selected':

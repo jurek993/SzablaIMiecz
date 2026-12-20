@@ -1,5 +1,5 @@
 import type { CardEffectContext, CardEffectHandler } from './effects-context';
-import { agileBoostEffect, artilleryEffect, chargeEffect, heroOrderEffect, moraleEffect, swedishCannonEffect, unitBoostEffect, volleyEffect } from './unit-effects';
+import { agileBoostEffect, artilleryEffect, chargeEffect, heroOrderEffect, moraleEffect, unitBoostEffect, volleyEffect } from './unit-effects';
 import type { CardDefinition } from '../content/cards';
 import { CARD_DEFINITIONS } from '../content/cards';
 import type {
@@ -1952,7 +1952,6 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['siege_dmg_2', artilleryEffect],
   ['siege_dmg_3', artilleryEffect],
   ['volley_2', volleyEffect],
-  ['hist_dziala_szw', swedishCannonEffect],
   ['hist_galeon', galeonEffect],
   ['hist_herreruelos', herreruelosEffect],
   ['hist_conde', condeEffect],

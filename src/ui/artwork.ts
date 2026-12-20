@@ -1,12 +1,15 @@
-const graphics = import.meta.glob<string>('../../assets/graphics/*.webp', {
+const graphics = import.meta.glob<string>(
+  '../../assets/graphics/*.{webp,jpg,jpeg}',
+  {
   eager: true,
   query: '?url',
   import: 'default',
-});
+  },
+);
 
 const graphicsById = new Map(
   Object.entries(graphics).map(([path, url]) => [
-    path.split('/').at(-1)?.replace(/\.webp$/, '') ?? '',
+    path.split('/').at(-1)?.replace(/\.(?:webp|jpe?g)$/i, '') ?? '',
     url,
   ]),
 );

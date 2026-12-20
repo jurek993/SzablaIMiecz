@@ -276,22 +276,3 @@ export const volleyEffect: CardEffectHandler = ({
   return { state: nextState, events };
 };
 
-export const swedishCannonEffect: CardEffectHandler = ({
-  state,
-  actor,
-  targetCardUid,
-  usePowder,
-}) => {
-  if (!targetCardUid) return { state, events: [] };
-  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-  const targetRow = (['close', 'ranged', 'siege'] as const).find((row) =>
-    state.sides[opponent].board[row].some(
-      (instance) => instance.uid === targetCardUid,
-    ),
-  );
-  if (!targetRow) {
-    throw new RangeError(`Card ${targetCardUid} is not on the opposing board`);
-  }
-  return usePowder(state, opponent, targetRow, targetCardUid);
-};
-

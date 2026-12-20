@@ -1465,22 +1465,130 @@ export const CARD_DATA = [
   },
   {
     "source": "historical",
+    "faction": "poland",
+    "id": "hist_pl_dziala_koronne",
+    "name": "Działa koronne",
+    "str": 4,
+    "row": "siege",
+    "poolGroup": "poland",
+    "ability": "none",
+    "armTag": "Artyleria",
+    "subTags": [
+      "artyleria"
+    ],
+    "artillery": true,
+    "charges": 2,
+    "shotCost": 1,
+    "shotDamage": 3,
+    "desc": "Artyleria: 2 ładunki. Za 1 Proch strzela do wybranej jednostki wroga za 3 obrażenia (bohater otrzymuje maks. 2). Jeśli masz na stole jednostkę Walki Wręcz, strzela za 4.",
+    "lore": "Artyleria koronna nie pyta, czy szarża się udała. Ona ją przygotowuje.",
+    "factionKey": "poland"
+  },
+  {
+    "source": "historical",
+    "faction": "france",
+    "id": "hist_fr_bateria_krolewska",
+    "name": "Bateria królewska",
+    "str": 3,
+    "row": "siege",
+    "poolGroup": "france",
+    "ability": "none",
+    "armTag": "Artyleria",
+    "subTags": [
+      "artyleria"
+    ],
+    "artillery": true,
+    "charges": 3,
+    "shotCost": 1,
+    "shotDamage": 3,
+    "desc": "Artyleria: 3 ładunki. Za 1 Proch strzela do wybranej jednostki wroga za 3 obrażenia (bohater otrzymuje maks. 2).",
+    "lore": "Król płaci za proch. Bateria płaci dług.",
+    "factionKey": "france"
+  },
+  {
+    "source": "historical",
+    "faction": "spain",
+    "id": "hist_es_dziala_mediolanu",
+    "name": "Działa z Mediolanu",
+    "str": 5,
+    "row": "siege",
+    "poolGroup": "spain",
+    "ability": "none",
+    "armTag": "Artyleria",
+    "subTags": [
+      "artyleria"
+    ],
+    "artillery": true,
+    "charges": 2,
+    "shotCost": 2,
+    "shotDamage": 5,
+    "desc": "Artyleria: 2 ładunki. Za 2 Prochu strzela do wybranej jednostki wroga za 5 obrażeń (bohater otrzymuje maks. 4).",
+    "lore": "Mediolan odlewa. Hiszpania płaci srebrem. Wróg płaci resztę.",
+    "factionKey": "spain"
+  },
+  {
+    "source": "historical",
+    "faction": "ottoman",
+    "id": "hist_os_wielka_bombarda",
+    "name": "Wielka bombarda",
+    "str": 4,
+    "row": "siege",
+    "poolGroup": "ottoman",
+    "ability": "none",
+    "armTag": "Artyleria",
+    "subTags": [
+      "artyleria"
+    ],
+    "artillery": true,
+    "charges": 2,
+    "shotCost": 1,
+    "shotDamage": 5,
+    "desc": "Artyleria: 2 ładunki. Za 1 Proch strzela do wybranej jednostki wroga za 5 obrażeń (bohater otrzymuje maks. 4). Po strzale morale własnego Oblężenia -1.",
+    "lore": "Jeden strzał. Potem cisza, w której słychać pękające mury.",
+    "factionKey": "ottoman"
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_artyl_polowa",
+    "name": "Artyleria polowa",
+    "str": 4,
+    "row": "siege",
+    "poolGroup": "neutral",
+    "ability": "none",
+    "armTag": "Artyleria",
+    "subTags": [
+      "artyleria"
+    ],
+    "artillery": true,
+    "charges": 2,
+    "shotCost": 1,
+    "shotDamage": 3,
+    "desc": "Artyleria: 2 ładunki. Za 1 Proch strzela do wybranej jednostki wroga za 3 obrażenia (bohater otrzymuje maks. 2).",
+    "lore": "Bez herbu na lufie. Z rachunkiem w kieszeni puszkarza.",
+    "factionKey": "neutral"
+  },
+  {
+    "source": "historical",
     "faction": "neutral",
     "id": "hist_nt_dziala_szw",
     "name": "Szwedzkie działa regimentowe",
     "str": 5,
     "row": "siege",
     "poolGroup": "neutral",
-    "ability": "hist_dziala_szw",
+    "ability": "none",
     "armTag": "Artyleria",
+    "artillery": true,
+    "charges": 2,
+    "shotCost": 1,
+    "shotDamage": 3,
     "subTags": [
       "artyleria"
     ],
     "effectIcon": "💥",
-    "desc": "Oblężenie (ikona Prochu 💥): daje +1 Ogień z rzędu Oblężenie (w Lesie zablokowane). Opcjonalnie za 1 Proch zadaje 2 obr. wybranej nie-bohaterskiej jednostce wroga (w Twierdzy 1. Oblężenie -1 obr.).",
+    "desc": "Artyleria: 2 ładunki. Za 1 Proch strzela do wybranej jednostki wroga za 3 obrażenia (bohater otrzymuje maks. 2).",
     "lore": "Lekkie 3-funtowe działa polowe wprowadzone przez Gustawa II Adolfa w wojnie trzydziestoletniej — rewolucyjna broń wsparcia towarzysząca piechocie w szyku.",
-    "factionKey": "neutral",
-    "usesPowder": true
+    "factionKey": "neutral"
   },
   {
     "source": "historical",

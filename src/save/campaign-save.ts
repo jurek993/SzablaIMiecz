@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { CARD_DEFINITIONS } from '../content/cards';
+import type { BattleState, CardInstance } from '../game/battle';
 import {
   createStarterHistoricalUnlocks,
   CampaignStateSchema,
@@ -6,115 +8,66 @@ import {
 } from '../game/campaign';
 
 export const CAMPAIGN_SAVE_KEY = 'szabla-i-muszkiet.campaign';
-
-const CampaignSaveV1Schema = z
-  .object({
-    version: z.literal(1),
-    savedAt: z.number().int().nonnegative(),
-    campaign: CampaignStateSchema,
-  })
-  .strict();
-const CampaignSaveV2Schema = z
-  .object({
-    version: z.literal(2),
-    savedAt: z.number().int().nonnegative(),
-    campaign: CampaignStateSchema,
-  })
-  .strict();
-const CampaignSaveV3Schema = z
-  .object({
-    version: z.literal(3),
-    savedAt: z.number().int().nonnegative(),
-    campaign: CampaignStateSchema,
-  })
-  .strict();
-const CampaignSaveV4Schema = z
-  .object({
-    version: z.literal(4),
-    savedAt: z.number().int().nonnegative(),
-    campaign: CampaignStateSchema,
-  })
-  .strict();
-
+export const BATTLE_SAVE_KEY = 'szabla-i-muszkiet.battle';
+const saveSchema = (version: 1 | 2 | 3 | 4 | 5) => z.object({ version: z.literal(version), savedAt: z.number().int().nonnegative(), campaign: CampaignStateSchema, battleState: z.unknown().optional() }).strict();
+const CampaignSaveV1Schema = saveSchema(1);
+const CampaignSaveV2Schema = saveSchema(2);
+const CampaignSaveV3Schema = saveSchema(3);
+const CampaignSaveV4Schema = saveSchema(4);
+const CampaignSaveV5Schema = saveSchema(5);
 export type CampaignSaveV1 = z.infer<typeof CampaignSaveV1Schema>;
 export type CampaignSaveV2 = z.infer<typeof CampaignSaveV2Schema>;
 export type CampaignSaveV3 = z.infer<typeof CampaignSaveV3Schema>;
-export type CampaignSaveV4 = z.infer<typeof CampaignSaveV4Schema>;
+export type CampaignSaveV5 = z.infer<typeof CampaignSaveV5Schema>;
+export interface CampaignStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void; }
 
-export interface CampaignStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
+function migrateBattleState(value: unknown): BattleState | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const state = value as Record<string, unknown>;
+  if (!state.sides || typeof state.sides !== 'object') return undefined;
+  const sides = Object.fromEntries(Object.entries(state.sides as Record<string, Record<string, unknown>>).map(([id, side]) => {
+    const normalizeCards = (cards: unknown) => Array.isArray(cards) ? cards.map((instance) => {
+      const card = instance as CardInstance;
+      const definition = CARD_DEFINITIONS.find((item) => item.id === card.definitionId);
+      return definition?.artillery ? { ...card, charges: card.charges ?? definition.charges } : card;
+    }) : cards;
+    const board = side.board && typeof side.board === 'object' ? Object.fromEntries(Object.entries(side.board as Record<string, unknown>).map(([row, cards]) => [row, normalizeCards(cards)])) : side.board;
+    const reserveSource = side.reserve && typeof side.reserve === 'object' ? side.reserve as Record<string, unknown> : null;
+    const normalizedReserve = reserveSource ? normalizeCards([reserveSource.card]) : null;
+    const reserve = reserveSource ? { ...reserveSource, card: Array.isArray(normalizedReserve) ? normalizedReserve[0] : reserveSource.card } : side.reserve;
+    return [id, { ...side, powder: typeof side.powder === 'number' ? side.powder : 1, artilleryShotUsedRound: side.artilleryShotUsedRound === true, hand: normalizeCards(side.hand), deck: normalizeCards(side.deck), grave: normalizeCards(side.grave), board, reserve }];
+  }));
+  return { ...state, sides } as unknown as BattleState;
 }
-
-function migrateLegacyCampaign(
-  savedAt: number,
-  campaign: CampaignState,
-): CampaignSaveV4 {
-  const hasHistoricalUnlocks =
-    campaign.historicalUnlocks.faction.length > 0 ||
-    campaign.historicalUnlocks.neutral.length > 0;
-  return CampaignSaveV4Schema.parse({
-    version: 4,
-    savedAt,
-    campaign: {
-      ...campaign,
-      historicalUnlocks: hasHistoricalUnlocks
-        ? campaign.historicalUnlocks
-        : createStarterHistoricalUnlocks(campaign.playerFactionId),
-      historicalSwaps: campaign.historicalSwaps,
-      pendingReward: campaign.pendingReward,
-      lastBattleReport: campaign.lastBattleReport,
-    },
-  });
+function migrateCampaign(savedAt: number, campaign: CampaignState, battleState?: unknown): CampaignSaveV5 {
+  const hasHistoricalUnlocks = campaign.historicalUnlocks.faction.length > 0 || campaign.historicalUnlocks.neutral.length > 0;
+  return CampaignSaveV5Schema.parse({ version: 5, savedAt, campaign: { ...campaign, historicalUnlocks: hasHistoricalUnlocks ? campaign.historicalUnlocks : createStarterHistoricalUnlocks(campaign.playerFactionId), historicalSwaps: campaign.historicalSwaps, pendingReward: campaign.pendingReward, lastBattleReport: campaign.lastBattleReport }, ...(migrateBattleState(battleState) ? { battleState: migrateBattleState(battleState) } : {}) });
 }
-
-export function parseCampaignSave(serialized: string): CampaignSaveV4 {
+export function parseCampaignSave(serialized: string): CampaignSaveV5 {
   const parsed: unknown = JSON.parse(serialized);
-  const versionHeader = z
-    .object({ version: z.number().int() })
-    .passthrough()
-    .parse(parsed);
-  if (versionHeader.version === 1) {
-    const legacy = CampaignSaveV1Schema.parse(parsed);
-    return migrateLegacyCampaign(legacy.savedAt, legacy.campaign);
-  }
-  if (versionHeader.version === 2) {
-    const legacy = CampaignSaveV2Schema.parse(parsed);
-    return migrateLegacyCampaign(legacy.savedAt, legacy.campaign);
-  }
-  if (versionHeader.version === 3) {
-    const legacy = CampaignSaveV3Schema.parse(parsed);
-    return CampaignSaveV4Schema.parse({
-      version: 4,
-      savedAt: legacy.savedAt,
-      campaign: { ...legacy.campaign, lastBattleReport: null },
-    });
-  }
-  if (versionHeader.version === 4) {
-    return CampaignSaveV4Schema.parse(parsed);
-  }
-  throw new RangeError(
-    `Unsupported campaign save version: ${versionHeader.version}`,
-  );
+  const header = z.object({ version: z.number().int() }).passthrough().parse(parsed);
+  if (header.version === 5) { const save = CampaignSaveV5Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
+  if (header.version === 1) { const save = CampaignSaveV1Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
+  if (header.version === 2) { const save = CampaignSaveV2Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
+  if (header.version === 3) { const save = CampaignSaveV3Schema.parse(parsed); return migrateCampaign(save.savedAt, { ...save.campaign, lastBattleReport: null }, save.battleState); }
+  if (header.version === 4) { const save = CampaignSaveV4Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
+  throw new RangeError(`Unsupported campaign save version: ${header.version}`);
 }
-
-export function saveCampaign(
-  storage: CampaignStorage,
-  campaign: CampaignState,
-  savedAt = Date.now(),
-): void {
-  const save = CampaignSaveV4Schema.parse({
-    version: 4,
-    savedAt,
-    campaign,
-  });
+export function saveCampaign(storage: CampaignStorage, campaign: CampaignState, savedAt = Date.now(), battleState?: BattleState): void {
+  const save = CampaignSaveV5Schema.parse({ version: 5, savedAt, campaign, ...(battleState ? { battleState } : {}) });
   storage.setItem(CAMPAIGN_SAVE_KEY, JSON.stringify(save));
 }
-
-export function loadCampaign(
-  storage: CampaignStorage,
-): CampaignState | null {
+export function loadCampaign(storage: CampaignStorage): CampaignState | null {
   const serialized = storage.getItem(CAMPAIGN_SAVE_KEY);
-  if (serialized === null) return null;
-  return parseCampaignSave(serialized).campaign;
+  return serialized === null ? null : parseCampaignSave(serialized).campaign;
+}
+export function saveBattleState(storage: CampaignStorage, battle: BattleState): void {
+  storage.setItem(BATTLE_SAVE_KEY, JSON.stringify(battle));
+}
+export function clearBattleState(storage: CampaignStorage): void {
+  storage.removeItem?.(BATTLE_SAVE_KEY);
+}
+export function loadBattleState(storage: CampaignStorage): BattleState | null {
+  const serialized = storage.getItem(BATTLE_SAVE_KEY);
+  return serialized === null ? null : migrateBattleState(JSON.parse(serialized)) ?? null;
 }

@@ -38,7 +38,10 @@ import {
 } from './game/battle-setup';
 import {
   CAMPAIGN_SAVE_KEY,
+  clearBattleState,
   loadCampaign,
+  loadBattleState,
+  saveBattleState,
   saveCampaign,
 } from './save/campaign-save';
 import {
@@ -154,9 +157,11 @@ function renderMainMenu(): void {
   campaignController?.destroy();
   campaignController = null;
   let savedCampaignExists = false;
+  let savedBattleExists = false;
   let saveError = '';
   try {
     savedCampaignExists = loadCampaign(localStorage) !== null;
+    savedBattleExists = loadBattleState(localStorage) !== null;
   } catch (error) {
     saveError = displayError(error);
   }
@@ -175,6 +180,7 @@ function renderMainMenu(): void {
           <button type="button" class="menu-btn primary" data-action="start-game">⚔️ Rozpocznij rozgrywkę</button>
           <button type="button" class="menu-btn secondary" data-action="start-campaign">🗺️ Nowa kampania</button>
           ${savedCampaignExists ? '<button type="button" class="menu-btn secondary" data-action="resume-campaign">💾 Wznów kampanię</button>' : ''}
+          ${savedBattleExists ? '<button type="button" class="menu-btn secondary" data-action="resume-battle">💾 Wznów bitwę</button>' : ''}
         </div>
         <p class="menu-footer-note">Polska • Francja • Hiszpania • Osmanowie</p>
         ${saveError ? `<p class="ui-error" role="alert">${escapeHtml(saveError)}</p>` : ''}
@@ -523,13 +529,15 @@ function startBattle(
   exitLabel = 'Powrót do Menu Głównego',
   boardId?: string,
   battleContext = '',
+  restoredState?: BattleState,
 ): void {
   campaignController?.destroy();
   campaignController = null;
   battleSetupController?.destroy();
   battleSetupController = null;
   battleController?.destroy();
-  let state = createStandardBattleState(createSeed(), options);
+  let state = restoredState ?? createStandardBattleState(createSeed(), options);
+  saveBattleState(localStorage, state);
   battleController = mountBattleScreen(
     root,
     state,
@@ -537,6 +545,8 @@ function startBattle(
       const events: BattleEvent[] = [];
       let result = applyBattleAction(state, action);
       state = result.state;
+      saveBattleState(localStorage, state);
+      if (campaignState) saveCampaign(localStorage, campaignState, Date.now(), state);
       events.push(...result.events);
       let aiActions = 0;
       while (state.activePlayer === 'ai' && state.phase === 'AI_TURN') {
@@ -549,6 +559,8 @@ function startBattle(
           chooseAiAction(state, 'ai'),
         );
         state = result.state;
+        saveBattleState(localStorage, state);
+        if (campaignState) saveCampaign(localStorage, campaignState, Date.now(), state);
         events.push(...result.events);
       }
       return { state, events };
@@ -556,6 +568,7 @@ function startBattle(
     (finalState) => {
       battleController?.destroy();
       battleController = null;
+      clearBattleState(localStorage);
       if (onComplete) onComplete(finalState);
       else renderMainMenu();
     },
@@ -647,6 +660,12 @@ function handleClick(event: MouseEvent): void {
     renderBattleSetup();
   } else if (event.target.closest('[data-action="start-campaign"]')) {
     renderCampaignSetup();
+  } else if (event.target.closest('[data-action="resume-battle"]')) {
+    try {
+      const savedBattle = loadBattleState(localStorage);
+      if (!savedBattle) throw new RangeError('Nie znaleziono zapisu bitwy');
+      startBattle({}, undefined, 'Powrót do Menu Głównego', undefined, '', savedBattle);
+    } catch (error) { showSaveError(error); }
   } else if (event.target.closest('[data-action="resume-campaign"]')) {
     try {
       const loaded = loadCampaign(localStorage);

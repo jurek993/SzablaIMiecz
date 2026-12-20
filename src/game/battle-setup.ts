@@ -163,11 +163,6 @@ function aiHistoricalSwaps(
       case 'hist_tyfus':
         value += card.ability === 'hist_kontrmarsz' ? 6.8 : 6.9;
         break;
-      case 'hist_dziala_szw':
-        value +=
-          (terrainId === 'forest' ? 1 : 2.6) +
-          (terrainId === 'port' ? 1.8 : 0);
-        break;
       case 'hist_markietanka':
         value += 3 + (terrainId === 'port' ? 1 : 0.2);
         break;
@@ -201,6 +196,15 @@ function buildDeck(
   noHeroes: boolean,
   historicalSwaps: HistoricalCardSwaps,
 ): { cards: CardDefinition[]; nextState: number } {
+  const selectedArtillery = [...historicalSwaps.faction, ...historicalSwaps.neutral]
+    .map((id) => CARD_DEFINITIONS.find((card) => card.id === id))
+    .filter((card) => card?.artillery);
+  if (
+    selectedArtillery.length > 2 ||
+    selectedArtillery.filter((card) => card?.poolGroup === factionId).length > 1
+  ) {
+    throw new RangeError('Battle deck exceeds artillery limits');
+  }
   const baseCards = CARD_DEFINITIONS.filter(
     (card) => card.source === 'faction' && card.faction === factionId,
   );
@@ -388,6 +392,7 @@ function makeSide(
     definitionId: card.id,
     damage: 0,
     bonus: 0,
+    ...(card.artillery ? { charges: card.charges } : {}),
   }));
   const hand = [];
   for (let index = 0; index < openingHandSize(deckSize); index++) {
@@ -468,7 +473,7 @@ export function createStandardBattleState(
     playerDeckSize,
     options.season,
     options.playerNoHeroes ?? false,
-    options.playerHistoricalSwaps ?? { faction: [], neutral: [] },
+    options.playerHistoricalSwaps ?? { faction: [({ poland: 'hist_pl_dziala_koronne', france: 'hist_fr_bateria_krolewska', spain: 'hist_es_dziala_mediolanu', ottoman: 'hist_os_wielka_bombarda' } as Record<string, string>)[playerFaction.id] ?? 'hist_pl_dziala_koronne'], neutral: ['hist_nt_artyl_polowa'] },
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -479,7 +484,7 @@ export function createStandardBattleState(
     aiDeckSize,
     options.season,
     options.aiNoHeroes ?? false,
-    aiHistoricalSwaps(aiFaction.id, playerFaction.id, terrainId),
+    { faction: [({ poland: 'hist_pl_dziala_koronne', france: 'hist_fr_bateria_krolewska', spain: 'hist_es_dziala_mediolanu', ottoman: 'hist_os_wielka_bombarda' } as Record<string, string>)[aiFaction.id] ?? 'hist_pl_dziala_koronne'], neutral: ['hist_nt_artyl_polowa'] },
   );
   rngState = ai.nextState;
 

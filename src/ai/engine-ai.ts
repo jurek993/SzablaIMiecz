@@ -100,6 +100,31 @@ function chooseManoeuvre(
   actor: PlayerId,
 ): BattleAction | undefined {
   const side = state.sides[actor];
+  if (!side.artilleryShotUsedRound && actor === 'ai') {
+    const artillery = side.board.siege
+      .filter((card) => (card.charges ?? 0) > 0)
+      .map((card) => ({ card, definition: cardDefinitions.get(card.definitionId) }))
+      .filter(({ definition }) => definition?.artillery && definition.shotCost !== undefined && definition.shotDamage !== undefined && side.powder >= definition.shotCost);
+    const opponent: PlayerId = 'player';
+    const candidates = rows.flatMap((row) => state.sides[opponent].board[row].map((card) => {
+      const definition = cardDefinitions.get(card.definitionId);
+      const shot = artillery[0]?.definition?.shotDamage ?? 0;
+      const damage = definition?.hero ? Math.max(0, shot - 1) : shot;
+      const remaining = definition ? definition.str + card.bonus + (card.terrainPenalty ?? 0) - card.damage : 0;
+      return { row, card, remaining, killable: !!definition && damage >= remaining };
+    })).filter(({ killable }) => state.sides.player.passed || killable).sort((a, b) => b.remaining - a.remaining);
+    if (artillery.length && candidates.length && (state.round > 1 || candidates[0]?.killable || state.sides.player.passed)) {
+      const gun = artillery[0];
+      const target = candidates[0];
+      const causesPanic = gun?.definition?.id === 'hist_os_wielka_bombarda' && side.morale.siege <= -1;
+      const killsHero = !!target && cardDefinitions.get(target.card.definitionId)?.hero === true && target.killable;
+      const strongerHandPlay = gun?.definition?.id === 'hist_es_dziala_mediolanu' &&
+        side.hand.some((card) => (cardDefinitions.get(card.definitionId)?.str ?? 0) > 5) && side.powder - 2 <= 0;
+      if (gun?.definition && target && !strongerHandPlay && (!causesPanic || killsHero)) {
+        return { type: 'FIRE_ARTILLERY', actor, sourceCardUid: gun.card.uid, target: opponent, row: target.row, cardUid: target.card.uid };
+      }
+    }
+  }
   const actions = availableManeuverActions(state, actor);
   const moveActions = actions.filter(
     (action) => action.operation.type === 'move',
@@ -279,12 +304,6 @@ function playAction(
   }
   if (definition.ability === 'hist_conde' && side.fireTokens > 0) {
     action.targetCardUid = bestEnemyTarget(state, actor, 'close')?.uid;
-  }
-  if (
-    definition.ability === 'hist_dziala_szw' &&
-    side.powder > 0
-  ) {
-    action.targetCardUid = bestEnemyTarget(state, actor)?.uid;
   }
   if (
     definition.ability === 'hist_galeon' ||

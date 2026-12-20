@@ -3,6 +3,8 @@ import { createCampaignState } from '../../src/game/campaign';
 import {
   CAMPAIGN_SAVE_KEY,
   loadCampaign,
+  loadBattleState,
+  saveBattleState,
   parseCampaignSave,
   saveCampaign,
 } from '../../src/save/campaign-save';
@@ -30,7 +32,7 @@ describe('versioned campaign saves', () => {
     expect(
       JSON.parse(storage.getItem(CAMPAIGN_SAVE_KEY) ?? 'null'),
     ).toMatchObject({
-      version: 4,
+      version: 5,
       savedAt: 1_700_000_000_000,
     });
   });
@@ -68,13 +70,28 @@ describe('versioned campaign saves', () => {
     expect(loadCampaign(storage)?.lastBattleReport?.losses[0]?.cardsLost).toBe(2);
   });
 
+
+  it('migrates an old battle snapshot with missing powder, charges and round shot flags', async () => {
+    const { createBattleState } = await import('../../src/game/battle');
+    const { CARD_DEFINITIONS } = await import('../../src/content/cards');
+    const cannon = CARD_DEFINITIONS.find((card) => card.id === 'hist_nt_dziala_szw');
+    if (!cannon) throw new Error('Expected Swedish artillery');
+    const state = createBattleState({ seed: 1, terrainId: 'plain', player: { factionId: 'poland', leaderId: 'pl_l1' }, ai: { factionId: 'france', leaderId: 'fr_l1' } });
+    const legacy = { ...state, sides: { ...state.sides, player: { ...state.sides.player, powder: undefined, artilleryShotUsedRound: undefined, board: { ...state.sides.player.board, siege: [{ uid: 'old-cannon', definitionId: cannon.id, damage: 0, bonus: 0 }] } } } };
+    const storage = new MemoryStorage();
+    storage.setItem('szabla-i-muszkiet.battle', JSON.stringify(legacy));
+    const restored = loadBattleState(storage);
+    expect(restored?.sides.player).toMatchObject({ powder: 1, artilleryShotUsedRound: false });
+    expect(restored?.sides.player.board.siege[0]?.charges).toBe(cannon.charges);
+  });
+
   it('returns null when no campaign has been saved', () => {
     expect(loadCampaign(new MemoryStorage())).toBeNull();
   });
 
   it('rejects malformed, unsupported, or invalid saves', () => {
     expect(() => parseCampaignSave('{')).toThrow();
-    expect(() => parseCampaignSave('{"version":5}')).toThrow(
+    expect(() => parseCampaignSave('{"version":6}')).toThrow(
       /unsupported campaign save version/i,
     );
     expect(() =>
@@ -111,7 +128,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.campaign.sieges).toEqual([]);
     expect(migrated.campaign.garrisonDeck).toEqual({});
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
@@ -138,7 +155,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
     expect(migrated.campaign.historicalSwaps).toEqual({
       faction: [],
@@ -161,7 +178,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.campaign.lastBattleReport).toBeNull();
   });
 

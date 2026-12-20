@@ -582,7 +582,7 @@ describe('battle round lifecycle', () => {
     expect(nextRound.state.sides.player.fireTokens).toBe(0);
     expect(nextRound.state.sides.player.powder).toBe(3);
     expect(nextRound.state.sides.ai.fireTokens).toBe(0);
-    expect(nextRound.state.sides.ai.powder).toBe(2);
+    expect(nextRound.state.sides.ai.powder).toBe(3);
     expect(nextRound.state.sides.player.activeOrder).toBeNull();
     expect(nextRound.state.sides.player.orderTriggered).toBe(false);
     expect(nextRound.state.sides.player.ordersUsed.natarcie).toBe(true);
@@ -593,6 +593,7 @@ describe('battle round lifecycle', () => {
         starter: 'ai',
         drawnCardUids: { player: 'p-draw', ai: 'ai-draw' },
       },
+      { type: 'powder-changed', actor: 'ai', delta: 1, powder: 3, reason: 'round-start' },
     ]);
   });
 

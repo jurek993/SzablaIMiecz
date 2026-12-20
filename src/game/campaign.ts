@@ -367,6 +367,20 @@ export const CampaignStateSchema = z
         }
       }
     }
+    const artillerySwaps = [
+      ...state.historicalSwaps.faction,
+      ...state.historicalSwaps.neutral,
+    ].filter((id) => historicalCardById.get(id)?.artillery);
+    const factionArtillery = artillerySwaps.filter(
+      (id) => historicalCardById.get(id)?.poolGroup === state.playerFactionId,
+    );
+    if (artillerySwaps.length > 2 || factionArtillery.length > 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['historicalSwaps'],
+        message: 'A deck may contain at most two artillery cards, including at most one faction artillery card',
+      });
+    }
     if (state.pendingReward) {
       if (!provinceIds.has(state.pendingReward.provinceId)) {
         context.addIssue({
