@@ -413,6 +413,15 @@ export function simulateAIBattle(
 
   let actions = 0;
   while (actions <= maxActions) {
+    if (state.phase === 'MULLIGAN') {
+      state = applyBattleAction(state, {
+        type: 'FINISH_MULLIGAN',
+        actor: 'player',
+        swapHandCardUids: [],
+      }).state;
+      actions += 1;
+      continue;
+    }
     if (state.phase === 'ROUND_END' || state.phase === 'MATCH_END') {
       const roundResult = state.roundResult;
       if (!roundResult) {

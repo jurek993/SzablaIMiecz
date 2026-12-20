@@ -6,6 +6,7 @@ async function startDefaultBattle(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Dalej: Bohater ▶' }).click();
   await page.getByRole('button', { name: 'Dalej: Wróg ▶' }).click();
   await page.getByRole('button', { name: /Rozpocznij bitwę/ }).click();
+  await page.locator('[aria-label="Wymiana kart"] [data-action="finish-mulligan"]').click();
 }
 
 test('loads the application shell', async ({ page }) => {
@@ -136,11 +137,36 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   );
   await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeEnabled();
 
+  await page.evaluate(async () => {
+    const [{ loadCampaign, saveCampaign }] = await Promise.all([
+      import(/* @vite-ignore */ `${window.location.origin}/src/save/campaign-save.ts`) as Promise<typeof import('../../src/save/campaign-save')>,
+    ]);
+    const campaign = loadCampaign(localStorage);
+    if (!campaign) throw new Error('Expected campaign save before reload');
+    const army = campaign.armies[campaign.playerFactionId][0];
+    if (!army) throw new Error('Expected player army in saved campaign');
+    saveCampaign(localStorage, {
+      ...campaign,
+      lastBattleReport: {
+        winner: 'france',
+        losses: [{
+          factionId: campaign.playerFactionId,
+          armyId: army.id,
+          cardsLost: 2,
+          deckSize: army.deckSize - 2,
+          retreatProvinceId: army.provinceId,
+        }],
+      },
+    });
+  });
+
   await page.reload();
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
   await expect(
     page.locator('button[data-province-id="krak"] .campaign-army-marker'),
   ).toHaveCount(1);
+  await expect(page.locator('.campaign-battle-report')).toContainText('strata 2 kart');
+  await expect(page.locator('.campaign-battle-report')).toContainText('odwrót do');
 });
 
 test('opens the campaign council before a player defense battle', async ({ page }) => {

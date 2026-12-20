@@ -179,6 +179,142 @@ describe('campaign setup', () => {
     expect(attack.battle.defenderHasArmy).toBe(false);
   });
 
+  it('costs the attacker two cards on defeat and keeps the army at its minimum size', () => {
+    const campaign = createCampaignState(923);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const state = {
+      ...campaign,
+      armies: {
+        ...campaign.armies,
+        poland: [{ ...army, deckSize: 15 }],
+      },
+    };
+    const battle = {
+      attackerFactionId: 'poland',
+      defenderFactionId: 'barbarian',
+      attackerArmyId: army.id,
+      fromProvinceId: army.provinceId,
+      targetProvinceId: 'wied',
+      terrainId: 'fortress',
+      attackerLeaderId: 'pl_l1',
+      defenderLeaderId: 'br_l1',
+      attackerDeckSize: 15,
+      defenderDeckSize: 20,
+      defenderHasArmy: true,
+    } as const;
+
+    const defeated = resolveCampaignBattle(state, battle, 'defender');
+    expect(defeated.armies.poland[0]?.deckSize).toBe(14);
+    expect(defeated.conquests.poland).toBe(campaign.conquests.poland);
+    expect(defeated.lastBattleReport).toMatchObject({
+      winner: 'barbarian',
+      losses: [
+        { factionId: 'poland', cardsLost: 2, deckSize: 14 },
+        { factionId: 'barbarian', cardsLost: 1, deckSize: 19 },
+      ],
+    });
+  });
+
+  it('applies a card loss to the defending army after an attacker victory', () => {
+    const campaign = createCampaignState(924);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const march = moveCampaignArmy(campaign, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    const nextTurn = advanceCampaignTurn(march.state);
+    const attack = moveCampaignArmy(nextTurn, army.id, 'wied');
+    if (attack.type !== 'battle') throw new Error('Expected a hostile battle');
+    const defender = attack.state.armies.barbarian.find(
+      (candidate) => candidate.provinceId === 'wied',
+    );
+    if (!defender) throw new Error('Expected the defending army');
+
+    const conquered = resolveCampaignBattle(attack.state, attack.battle, 'attacker');
+
+    const retreated = conquered.armies.barbarian.find(
+      (candidate) => candidate.id === defender.id,
+    );
+    expect(retreated).toBeDefined();
+    expect(retreated?.deckSize).toBe(defender.deckSize - 2);
+    expect(
+      CAMPAIGN_PROVINCES.some(
+        (province) =>
+          province.id === retreated?.provinceId &&
+          conquered.ownership[province.id] === 'barbarian',
+      ),
+    ).toBe(true);
+    expect(conquered.lastBattleReport).toMatchObject({
+      winner: 'poland',
+      losses: [
+        { factionId: 'poland', cardsLost: 1 },
+        { factionId: 'barbarian', cardsLost: 2, retreatProvinceId: retreated?.provinceId },
+      ],
+    });
+  });
+
+  it('retreats a defender to a seeded nearest province and applies the extra loss when none is adjacent', () => {
+    const campaign = createCampaignState(925);
+    const attacker = campaign.armies.poland[0];
+    const defender = campaign.armies.barbarian.find(
+      (army) => army.provinceId === 'wied',
+    );
+    if (!attacker || !defender) throw new Error('Expected campaign armies');
+    const adjacent = CAMPAIGN_EDGES.flatMap(([left, right]) =>
+      left === 'wied' ? [right] : right === 'wied' ? [left] : [],
+    );
+    const secondRing = new Set(
+      CAMPAIGN_EDGES.flatMap(([left, right]) => {
+        if (adjacent.includes(left) && right !== 'wied' && !adjacent.includes(right)) return [right];
+        if (adjacent.includes(right) && left !== 'wied' && !adjacent.includes(left)) return [left];
+        return [];
+      }),
+    );
+    const destinations = [...secondRing];
+    expect(destinations.length).toBeGreaterThan(1);
+    const ownership = { ...campaign.ownership };
+    for (const provinceId of adjacent) ownership[provinceId] = 'poland';
+    for (const provinceId of destinations) ownership[provinceId] = 'barbarian';
+    const state = {
+      ...campaign,
+      ownership,
+      armies: {
+        ...campaign.armies,
+        poland: [{ ...attacker, provinceId: 'krak' }],
+        barbarian: [{ ...defender, deckSize: 14 }],
+      },
+    };
+    const battle = {
+      attackerFactionId: 'poland',
+      defenderFactionId: 'barbarian',
+      attackerArmyId: attacker.id,
+      fromProvinceId: 'krak',
+      targetProvinceId: 'wied',
+      terrainId: 'fortress',
+      attackerLeaderId: 'pl_l1',
+      defenderLeaderId: 'br_l1',
+      attackerDeckSize: 20,
+      defenderDeckSize: 14,
+      defenderHasArmy: true,
+    } as const;
+
+    const first = resolveCampaignBattle(state, battle, 'attacker');
+    const replay = resolveCampaignBattle(state, battle, 'attacker');
+    const retreated = first.armies.barbarian.find((army) => army.id === defender.id);
+
+    expect(replay).toEqual(first);
+    expect(destinations).toContain(retreated?.provinceId);
+    expect(retreated?.deckSize).toBe(12);
+    expect(first.lastBattleReport?.losses).toContainEqual({
+      factionId: 'barbarian',
+      armyId: defender.id,
+      cardsLost: 4,
+      deckSize: 12,
+      retreatProvinceId: retreated?.provinceId,
+    });
+    expect(first.rngState).not.toBe(state.rngState);
+  });
+
   it('ends a campaign when the player loses its final province', () => {
     const campaign = createCampaignState(917);
     const barbarianArmy = campaign.armies.barbarian[0];

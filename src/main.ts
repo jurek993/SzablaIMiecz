@@ -456,6 +456,7 @@ function renderCampaignDeckDraft(): void {
         const pending = pendingCampaignBattle;
         if (pending?.session) {
           pendingCampaignBattle = null;
+          showCampaign(pending.battleState);
           startCampaignBattle(pending.battle, pending.session);
         } else {
           renderCampaignBattleChoice();

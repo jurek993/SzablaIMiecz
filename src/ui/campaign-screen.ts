@@ -403,6 +403,9 @@ export function mountCampaignScreen(
   const playerOwnsAllProvinces = CAMPAIGN_PROVINCES.every(
     (province) => state.ownership[province.id] === state.playerFactionId,
   );
+  const battleReportMarkup = state.lastBattleReport
+    ? `<section class="campaign-battle-report" role="status" aria-live="polite"><strong>${state.lastBattleReport.winner === 'draw' ? 'Remis w bitwie' : `Bitwę wygrała: ${escapeHtml(factionName(state.lastBattleReport.winner))}`}</strong>${state.lastBattleReport.losses.length ? `<ul>${state.lastBattleReport.losses.map((loss) => `<li>${escapeHtml(factionName(loss.factionId))}: strata ${loss.cardsLost} kart, talia ${loss.deckSize}/20${loss.retreatProvinceId ? ` · odwrót do ${escapeHtml(provinceById.get(loss.retreatProvinceId)?.name ?? loss.retreatProvinceId)}` : ''}</li>`).join('')}</ul>` : '<span>Bez strat.</span>'}</section>`
+    : '';
   const ownedProvinceCount = CAMPAIGN_PROVINCES.filter(
     (province) => state.ownership[province.id] === state.playerFactionId,
   ).length;
@@ -477,6 +480,7 @@ export function mountCampaignScreen(
           <h2>Twoje armie</h2>
           <div class="campaign-armies-list">${armyButtons || '<p>Brak armii.</p>'}</div>
           <p class="campaign-movement-hint" aria-live="polite">${escapeHtml(movementHint)}</p>
+          ${battleReportMarkup}
           ${movementHistoryMarkup}
           ${campaignEndMessage ? `<p class="campaign-finished" role="status">${escapeHtml(campaignEndMessage)}</p>` : ''}
           <button type="button" class="menu-btn primary" data-action="campaign-end-year"${!state.isOver && !state.pendingReward && !turnStatus.aiTurnActive ? '' : ' disabled'}>Koniec roku</button>

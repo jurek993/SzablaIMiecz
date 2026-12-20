@@ -1278,6 +1278,30 @@ body {
   background: rgba(12, 8, 5, .66);
 }
 
+.campaign-battle-report {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid rgba(217, 177, 95, .44);
+  border-radius: 7px;
+  background: rgba(12, 8, 5, .76);
+  color: var(--parchment);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.campaign-battle-report strong {
+  color: var(--gold-bright);
+}
+
+.campaign-battle-report ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+
 .campaign-movement-log summary {
   padding: 7px 8px;
   color: var(--campaign-accent, var(--gold-bright));

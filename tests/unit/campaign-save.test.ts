@@ -30,9 +30,42 @@ describe('versioned campaign saves', () => {
     expect(
       JSON.parse(storage.getItem(CAMPAIGN_SAVE_KEY) ?? 'null'),
     ).toMatchObject({
-      version: 3,
+      version: 4,
       savedAt: 1_700_000_000_000,
     });
+  });
+
+  it('preserves reduced army deck size so battle losses survive reload', () => {
+    const storage = new MemoryStorage();
+    const campaign = createCampaignState(109);
+    const army = campaign.armies.poland[0];
+    if (!army) throw new Error('Expected the Polish starting army');
+    const reduced = {
+      ...campaign,
+      lastBattleReport: {
+        winner: 'france' as const,
+        losses: [
+          {
+            factionId: 'poland' as const,
+            armyId: army.id,
+            cardsLost: 2,
+            deckSize: army.deckSize - 1,
+            retreatProvinceId: army.provinceId,
+          },
+        ],
+      },
+      armies: {
+        ...campaign.armies,
+        poland: [{ ...army, deckSize: army.deckSize - 1 }],
+      },
+    };
+
+    saveCampaign(storage, reduced);
+
+    expect(loadCampaign(storage)?.armies.poland[0]?.deckSize).toBe(
+      army.deckSize - 1,
+    );
+    expect(loadCampaign(storage)?.lastBattleReport?.losses[0]?.cardsLost).toBe(2);
   });
 
   it('returns null when no campaign has been saved', () => {
@@ -41,7 +74,7 @@ describe('versioned campaign saves', () => {
 
   it('rejects malformed, unsupported, or invalid saves', () => {
     expect(() => parseCampaignSave('{')).toThrow();
-    expect(() => parseCampaignSave('{"version":4}')).toThrow(
+    expect(() => parseCampaignSave('{"version":5}')).toThrow(
       /unsupported campaign save version/i,
     );
     expect(() =>
@@ -78,7 +111,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.campaign.sieges).toEqual([]);
     expect(migrated.campaign.garrisonDeck).toEqual({});
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
@@ -105,7 +138,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
     expect(migrated.campaign.historicalSwaps).toEqual({
       faction: [],
@@ -114,6 +147,22 @@ describe('versioned campaign saves', () => {
     expect(historicalSwaps).toEqual({ faction: [], neutral: [] });
     expect(pendingReward).toBeNull();
     expect(migrated.campaign.pendingReward).toBeNull();
+  });
+
+  it('migrates version 3 saves to the battle report save format', () => {
+    const campaign = createCampaignState(110);
+    const { lastBattleReport: _lastBattleReport, ...legacyCampaign } = campaign;
+
+    const migrated = parseCampaignSave(
+      JSON.stringify({
+        version: 3,
+        savedAt: 1_700_000_000_004,
+        campaign: legacyCampaign,
+      }),
+    );
+
+    expect(migrated.version).toBe(4);
+    expect(migrated.campaign.lastBattleReport).toBeNull();
   });
 
   it('preserves historical progression fields if present in a legacy payload', () => {
@@ -133,7 +182,7 @@ describe('versioned campaign saves', () => {
 
     const migrated = parseCampaignSave(
       JSON.stringify({
-        version: 2,
+      version: 2,
         savedAt: 1_700_000_000_003,
         campaign: {
           ...campaign,

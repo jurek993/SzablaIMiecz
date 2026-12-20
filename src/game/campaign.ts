@@ -40,6 +40,19 @@ export interface CampaignHistoricalSwaps {
   neutral: string[];
 }
 
+export interface CampaignBattleArmyLoss {
+  factionId: CampaignFactionId;
+  armyId: string;
+  cardsLost: number;
+  deckSize: number;
+  retreatProvinceId?: string;
+}
+
+export interface CampaignBattleReport {
+  winner: CampaignFactionId | 'draw';
+  losses: CampaignBattleArmyLoss[];
+}
+
 export interface CreateCampaignOptions {
   playerFactionId?: CampaignPlayableFactionId;
   difficulty?: CampaignDifficulty;
@@ -155,6 +168,22 @@ export const CampaignStateSchema = z
       neutral: [],
     }),
     pendingReward: CampaignPendingRewardSchema.nullable().default(null),
+    lastBattleReport: z
+      .object({
+        winner: z.union([CampaignFactionIdSchema, z.literal('draw')]),
+        losses: z.array(
+          z.object({
+            factionId: CampaignFactionIdSchema,
+            armyId: z.string().min(1),
+            cardsLost: z.number().int().nonnegative(),
+            deckSize: z.number().int().min(10).max(20),
+            retreatProvinceId: z.string().min(1).optional(),
+          }).strict(),
+        ),
+      })
+      .strict()
+      .nullable()
+      .default(null),
     selectedArmyId: z.string().min(1).nullable(),
     isOver: z.boolean(),
   })
@@ -581,6 +610,7 @@ export function createCampaignState(
     historicalUnlocks: createStarterHistoricalUnlocks(playerFactionId),
     historicalSwaps: { faction: [], neutral: [] },
     pendingReward: null,
+    lastBattleReport: null,
     selectedArmyId: null,
     isOver: false,
   };
@@ -884,13 +914,91 @@ function drawCampaignReward(
   };
 }
 
+function nearestOwnedProvinces(
+  startProvinceId: string,
+  factionId: CampaignFactionId,
+  ownership: CampaignState['ownership'],
+): string[] {
+  let frontier = [startProvinceId];
+  const visited = new Set(frontier);
+  while (frontier.length > 0) {
+    const candidates: string[] = [];
+    const next: string[] = [];
+    for (const provinceId of frontier) {
+      for (const neighborId of adjacency.get(provinceId) ?? []) {
+        if (visited.has(neighborId)) continue;
+        visited.add(neighborId);
+        if (ownership[neighborId] === factionId) candidates.push(neighborId);
+        next.push(neighborId);
+      }
+    }
+    if (candidates.length > 0) return candidates.sort();
+    frontier = next;
+  }
+  return [];
+}
+
 export function resolveCampaignBattle(
   state: CampaignState,
   battle: CampaignBattle,
   winner: 'attacker' | 'defender' | 'draw',
 ): CampaignState {
   assertNoPendingReward(state);
-  if (winner !== 'attacker') return state;
+  if (winner === 'draw') {
+    return { ...state, lastBattleReport: { winner: 'draw', losses: [] } };
+  }
+  let rngState = state.rngState;
+  if (winner === 'defender') {
+    const attackerArmy = state.armies[battle.attackerFactionId].find(
+      (army) => army.id === battle.attackerArmyId,
+    );
+    if (!attackerArmy) {
+      throw new RangeError('Campaign battle attacker no longer exists');
+    }
+    const defenderArmy = state.armies[battle.defenderFactionId].find(
+      (army) => army.provinceId === battle.targetProvinceId,
+    );
+    const attackerDeckSize = Math.max(14, attackerArmy.deckSize - 2);
+    const armies = {
+      ...state.armies,
+      [battle.attackerFactionId]: state.armies[battle.attackerFactionId].map(
+        (army) => army.id === attackerArmy.id
+          ? { ...army, deckSize: attackerDeckSize }
+          : army,
+      ),
+      [battle.defenderFactionId]: defenderArmy
+        ? state.armies[battle.defenderFactionId].map((army) =>
+            army.id === defenderArmy.id
+              ? { ...army, deckSize: Math.max(16, army.deckSize - 1) }
+              : army,
+          )
+        : state.armies[battle.defenderFactionId],
+    };
+    const losses: CampaignBattleArmyLoss[] = [
+      {
+        factionId: battle.attackerFactionId,
+        armyId: attackerArmy.id,
+        cardsLost: 2,
+        deckSize: attackerDeckSize,
+        retreatProvinceId: attackerArmy.provinceId,
+      },
+    ];
+    if (defenderArmy) {
+      losses.push({
+        factionId: battle.defenderFactionId,
+        armyId: defenderArmy.id,
+        cardsLost: 1,
+        deckSize: Math.max(16, defenderArmy.deckSize - 1),
+        retreatProvinceId: defenderArmy.provinceId,
+      });
+    }
+    return {
+      ...state,
+      rngState,
+      armies,
+      lastBattleReport: { winner: battle.defenderFactionId, losses },
+    };
+  }
 
   const attackerArmy = state.armies[battle.attackerFactionId].find(
     (army) => army.id === battle.attackerArmyId,
@@ -911,34 +1019,80 @@ export function resolveCampaignBattle(
     [battle.attackerFactionId]:
       (state.conquests[battle.attackerFactionId] ?? 0) + 1,
   };
-  let rngState = state.rngState;
   const armies = {
     ...state.armies,
     [battle.attackerFactionId]: state.armies[battle.attackerFactionId].map(
       (army) =>
         army.id === battle.attackerArmyId
-          ? { ...army, provinceId: battle.targetProvinceId }
+          ? {
+              ...army,
+              provinceId: battle.targetProvinceId,
+              deckSize: Math.max(16, army.deckSize - 1),
+            }
           : army,
     ),
     [battle.defenderFactionId]: [...state.armies[battle.defenderFactionId]],
   };
-  const defenderOwned = CAMPAIGN_PROVINCES.filter(
-    (province) => ownership[province.id] === battle.defenderFactionId,
+  const defenderArmy = state.armies[battle.defenderFactionId].find(
+    (army) => army.provinceId === battle.targetProvinceId,
   );
+  const adjacentRetreats = Array.from(adjacency.get(battle.targetProvinceId) ?? [])
+    .filter((provinceId) => state.ownership[provinceId] === battle.defenderFactionId)
+    .sort();
+  const retreatCandidates = adjacentRetreats.length > 0
+    ? adjacentRetreats
+    : nearestOwnedProvinces(battle.targetProvinceId, battle.defenderFactionId, state.ownership);
+  let retreatProvinceId: string | undefined;
+  if (retreatCandidates.length === 1) {
+    retreatProvinceId = retreatCandidates[0];
+  } else if (retreatCandidates.length > 1) {
+    const random = nextRandom(rngState);
+    rngState = random.nextState;
+    retreatProvinceId = retreatCandidates[Math.floor(random.value * retreatCandidates.length)];
+  }
   armies[battle.defenderFactionId] = armies[battle.defenderFactionId].flatMap(
     (army) => {
       if (army.provinceId !== battle.targetProvinceId) return [army];
-      if (defenderOwned.length === 0) return [];
-      const random = nextRandom(rngState);
-      rngState = random.nextState;
-      const destination =
-        defenderOwned[Math.floor(random.value * defenderOwned.length)];
-      if (!destination) {
-        throw new RangeError('Could not relocate defeated campaign army');
-      }
-      return [{ ...army, provinceId: destination.id }];
+      const noAdjacentRetreat = adjacentRetreats.length === 0;
+      const baseDeckSize = Math.max(14, army.deckSize - 2);
+      const deckSize = noAdjacentRetreat
+        ? Math.max(12, baseDeckSize - 2)
+        : baseDeckSize;
+      return [
+        {
+          ...army,
+          provinceId: retreatProvinceId ?? battle.targetProvinceId,
+          deckSize,
+        },
+      ];
     },
   );
+  const attacker = armies[battle.attackerFactionId].find(
+    (army) => army.id === battle.attackerArmyId,
+  );
+  const defender = defenderArmy
+    ? armies[battle.defenderFactionId].find((army) => army.id === defenderArmy.id)
+    : undefined;
+  const losses: CampaignBattleArmyLoss[] = [];
+  if (attacker) {
+    losses.push({
+      factionId: battle.attackerFactionId,
+      armyId: attacker.id,
+      cardsLost: 1,
+      deckSize: attacker.deckSize,
+      retreatProvinceId: attacker.provinceId,
+    });
+  }
+  if (defender) {
+    const noAdjacentRetreat = adjacentRetreats.length === 0;
+    losses.push({
+      factionId: battle.defenderFactionId,
+      armyId: defender.id,
+      cardsLost: noAdjacentRetreat ? 4 : 2,
+      deckSize: defender.deckSize,
+      retreatProvinceId: defender.provinceId,
+    });
+  }
 
   const attackerFaction = FACTION_DEFINITIONS.find(
     (faction) => faction.id === battle.attackerFactionId,
@@ -1009,6 +1163,7 @@ export function resolveCampaignBattle(
     ),
     pendingReward: reward.pendingReward,
     isOver,
+    lastBattleReport: { winner: battle.attackerFactionId, losses },
   };
 }
 
@@ -1133,11 +1288,16 @@ export function advanceCampaignTurn(state: CampaignState): CampaignState {
     sieges.push({ ...siege, turns: siege.turns + 1 });
   }
   const besiegingArmyIds = new Set(sieges.map(({ armyId }) => armyId));
-  const resetArmies = (factionArmies: CampaignArmy[]) =>
+  const resetArmies = (
+    factionId: CampaignFactionId,
+    factionArmies: CampaignArmy[],
+  ) =>
     factionArmies.map((army) => {
       const isBesieging = besiegingArmyIds.has(army.id);
       const recovered =
-        army.movedThisTurn || isBesieging
+        army.movedThisTurn ||
+        isBesieging ||
+        state.ownership[army.provinceId] !== factionId
           ? army
           : {
               ...army,
@@ -1147,11 +1307,11 @@ export function advanceCampaignTurn(state: CampaignState): CampaignState {
       return { ...recovered, movedThisTurn: false };
     });
   const armies: CampaignState['armies'] = {
-    poland: resetArmies(armiesAfterSieges.poland),
-    france: resetArmies(armiesAfterSieges.france),
-    spain: resetArmies(armiesAfterSieges.spain),
-    ottoman: resetArmies(armiesAfterSieges.ottoman),
-    barbarian: resetArmies(armiesAfterSieges.barbarian),
+    poland: resetArmies('poland', armiesAfterSieges.poland),
+    france: resetArmies('france', armiesAfterSieges.france),
+    spain: resetArmies('spain', armiesAfterSieges.spain),
+    ottoman: resetArmies('ottoman', armiesAfterSieges.ottoman),
+    barbarian: resetArmies('barbarian', armiesAfterSieges.barbarian),
   };
   const turn = state.turn + 1;
   const seasonIndex =
