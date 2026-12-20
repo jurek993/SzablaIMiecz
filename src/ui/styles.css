@@ -995,6 +995,10 @@ body {
   text-align: center;
 }
 
+.card-art-placeholder[hidden] {
+  display: none;
+}
+
 .card-art-placeholder span {
   font-size: 7px;
 }
@@ -2507,6 +2511,13 @@ body {
 
 #gameScreen .player-console {
   min-height: 0;
+}
+
+@media (min-width: 700px) {
+  #app {
+    width: min(100vw, 920px);
+    max-width: 920px;
+  }
 }
 
 #gameScreen .player-bar {
