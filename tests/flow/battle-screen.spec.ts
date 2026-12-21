@@ -111,6 +111,7 @@ test('main menu opens the battle setup and starts with its selected options', as
     'aria-pressed',
     'true',
   );
+  await page.getByRole('button', { name: /Bez wymiany — walcz!/ }).click();
   await page.getByRole('button', { name: 'Wycisz muzykę' }).click();
   await expect(page.getByRole('button', { name: 'Włącz muzykę' })).toHaveAttribute(
     'aria-pressed',

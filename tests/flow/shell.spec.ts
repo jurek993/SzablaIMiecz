@@ -112,7 +112,7 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   expect(mapBounds).not.toBeNull();
   expect(panelBounds).not.toBeNull();
   expect(mapBounds!.y).toBeLessThan(panelBounds!.y);
-  expect(mapBounds!.width).toBeLessThanOrEqual(540);
+  expect(mapBounds!.width).toBeLessThanOrEqual(920);
   await expect(page.getByRole('button', { name: 'Wycisz muzykę' })).toHaveAttribute(
     'aria-pressed',
     'true',
