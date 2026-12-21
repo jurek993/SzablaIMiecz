@@ -24,6 +24,28 @@ export function moraleEffect(rows: readonly BattleRow[]): CardEffectHandler {
   };
 }
 
+export const logisticsEffect: CardEffectHandler = ({ state, actor, definition, adjustMorale }) => {
+  const side = state.sides[actor];
+  const gain = (definition.powderOnPlay ?? 0) + (definition.id === 'hist_pl_wozy_amunicyjne' && state.terrainId === 'plain' ? 1 : 0);
+  const powder = Math.min(3, side.powder + gain);
+  let nextState: BattleState = { ...state, sides: { ...state.sides, [actor]: { ...side, powder } } };
+  const events: BattleActionResult['events'] = gain > 0
+    ? [{ type: 'powder-changed', actor, delta: powder - side.powder, powder, overflow: side.powder + gain > 3, reason: 'logistics' }]
+    : [];
+  if ((definition.fireOnPlay ?? 0) > 0) {
+    const updated = nextState.sides[actor];
+    const fireTokens = Math.min(3, updated.fireTokens + (definition.fireOnPlay ?? 0));
+    nextState = { ...nextState, sides: { ...nextState.sides, [actor]: { ...updated, fireTokens } } };
+    events.push({ type: 'fire-changed', actor, delta: fireTokens - updated.fireTokens, fireTokens, reason: 'logistics' });
+  }
+  if (definition.id === 'hist_es_magazyn_antwerpia') {
+    const result = adjustMorale(nextState, actor, 'siege', -1);
+    nextState = result.state;
+    events.push(...result.events);
+  }
+  return { state: nextState, events };
+};
+
 function boostUnit(
   state: BattleState,
   actor: PlayerId,

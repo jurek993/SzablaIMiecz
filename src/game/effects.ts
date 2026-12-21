@@ -1,5 +1,5 @@
 import type { CardEffectContext, CardEffectHandler } from './effects-context';
-import { agileBoostEffect, artilleryEffect, chargeEffect, heroOrderEffect, moraleEffect, unitBoostEffect, volleyEffect } from './unit-effects';
+import { agileBoostEffect, artilleryEffect, chargeEffect, heroOrderEffect, logisticsEffect, moraleEffect, unitBoostEffect, volleyEffect } from './unit-effects';
 import type { CardDefinition } from '../content/cards';
 import { CARD_DEFINITIONS } from '../content/cards';
 import type {
@@ -1968,6 +1968,11 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
   ['medic', medicEffect],
+  ['logistics_pl', logisticsEffect],
+  ['logistics_fr', logisticsEffect],
+  ['logistics_es', logisticsEffect],
+  ['logistics_os', logisticsEffect],
+  ['logistics_nt', logisticsEffect],
   ['hist_chirurg', chirurgEffect],
   ['hist_kordecki', moraleEffect(['close', 'ranged', 'siege'])],
   ['hist_alba', moraleEffect(['ranged'])],

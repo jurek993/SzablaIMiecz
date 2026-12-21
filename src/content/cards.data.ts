@@ -1722,4 +1722,19 @@ export const CARD_DATA = [
     "lore": "Odyniec z prastarych kniei Rzeczypospolitej i Rzeszy. W XVII w. gęste puszcze graniczyły z polami bitew — rozjuszony zwierz potrafił wpaść prosto między szyki po rozsypane żołędzie i obozowy prowiant.",
     "factionKey": "neutral"
   }
+  ,{
+    "source": "historical", "faction": "poland", "id": "hist_pl_wozy_amunicyjne", "name": "Wozy amunicyjne", "str": 2, "row": "siege", "poolGroup": "poland", "ability": "logistics_pl", "logistics": true, "powderOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "poland", "desc": "Logistyka: przy zagraniu +1 Proch (+1 dodatkowo na Równinie). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Bez wozów husaria jest tylko bardzo szybką piechotą."
+  },
+  {
+    "source": "historical", "faction": "france", "id": "hist_fr_konwoj_prochowy", "name": "Konwój prochowy", "str": 3, "row": "siege", "poolGroup": "france", "ability": "logistics_fr", "logistics": true, "powderOnPlay": 1, "explosionDamage": 1, "armTag": "Logistyka", "factionKey": "france", "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 1 obrażenie Twoim jednostkom w tym rzędzie.", "flavor": "Intendentura królewska: najpierw proch, potem chwała."
+  },
+  {
+    "source": "historical", "faction": "spain", "id": "hist_es_magazyn_antwerpia", "name": "Magazyn w Antwerpii", "str": 2, "row": "siege", "poolGroup": "spain", "ability": "logistics_es", "logistics": true, "powderOnPlay": 2, "explosionDamage": 3, "armTag": "Logistyka", "factionKey": "spain", "desc": "Logistyka: przy zagraniu +2 Prochu, morale własnego Oblężenia -1. Wybuch po zniszczeniu obrażeniami: 3 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Antwerpia ma wszystko. Trzeba tylko zapłacić — i przeprosić resztę armii."
+  },
+  {
+    "source": "historical", "faction": "ottoman", "id": "hist_os_cebeci", "name": "Cebeci", "str": 3, "row": "siege", "poolGroup": "ottoman", "ability": "logistics_os", "logistics": true, "powderOnPlay": 1, "fireOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "ottoman", "desc": "Logistyka: przy zagraniu +1 Proch i +1 Ogień (maks. 3). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie; Ogień spada do 0.", "flavor": "Cebeci noszą proch i broń janczarów. Bez nich korpus jest tylko paradą."
+  },
+  {
+    "source": "historical", "faction": "neutral", "id": "hist_nt_woz_beczki_prochu", "name": "Wóz z beczkami prochu", "str": 2, "row": "siege", "poolGroup": "neutral", "ability": "logistics_nt", "logistics": true, "powderOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "neutral", "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Nie strzelać do wozu. Powtarzam: nie strzelać do wozu."
+  }
 ] as const;

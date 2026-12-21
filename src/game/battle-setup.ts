@@ -132,6 +132,7 @@ function aiHistoricalSwaps(
 ): HistoricalCardSwaps {
   const score = (card: CardDefinition): number => {
     let value = card.str;
+    if (card.logistics) value += 8;
     switch (card.ability) {
       case 'hist_kordecki':
         value += 2 + (terrainId === 'fortress' ? 2.6 : 0);
@@ -199,11 +200,17 @@ function buildDeck(
   const selectedArtillery = [...historicalSwaps.faction, ...historicalSwaps.neutral]
     .map((id) => CARD_DEFINITIONS.find((card) => card.id === id))
     .filter((card) => card?.artillery);
+  const selectedLogistics = [...historicalSwaps.faction, ...historicalSwaps.neutral]
+    .map((id) => CARD_DEFINITIONS.find((card) => card.id === id))
+    .filter((card) => card?.logistics);
   if (
     selectedArtillery.length > 2 ||
-    selectedArtillery.filter((card) => card?.poolGroup === factionId).length > 1
+    selectedArtillery.filter((card) => card?.poolGroup === factionId).length > 1 ||
+    selectedLogistics.length > 2 ||
+    selectedLogistics.filter((card) => card?.poolGroup === factionId).length > 1 ||
+    selectedArtillery.length + selectedLogistics.length > 5
   ) {
-    throw new RangeError('Battle deck exceeds artillery limits');
+    throw new RangeError('Battle deck exceeds artillery or logistics limits');
   }
   const baseCards = CARD_DEFINITIONS.filter(
     (card) => card.source === 'faction' && card.faction === factionId,

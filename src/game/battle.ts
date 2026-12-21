@@ -138,6 +138,7 @@ export type BattleAction = {
   amount: number;
   fromSiegeEffect?: boolean;
   fromArtillery?: boolean;
+  fromExplosion?: boolean;
 } | {
   type: 'GAIN_POWDER';
   actor: PlayerId;
@@ -202,6 +203,7 @@ export type BattleEvent =
       row: BattleRow;
       cardUid: string;
     }
+  | { type: 'logistics-exploded'; actor: PlayerId; cardUid: string; damage: number; targets: string[]; fireReset: boolean }
   | {
       type: 'fire-changed';
       actor: PlayerId;
@@ -211,14 +213,16 @@ export type BattleEvent =
         | 'close-boost'
         | 'unit-played'
         | 'hist-conde'
-        | 'hist-cabinet-noir';
+        | 'hist-cabinet-noir'
+        | 'logistics';
     }
   | {
       type: 'powder-changed';
       actor: PlayerId;
       delta: number;
       powder: number;
-      reason?: 'round-start' | 'salwa' | 'shot';
+      overflow?: boolean;
+      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics';
     }
   | {
       type: 'card-swapped-with-deck';
@@ -1540,7 +1544,7 @@ export function applyBattleAction(
         `Unknown card definition: ${targetCard.definitionId}`,
       );
     }
-    if ((definition.hero && !action.fromArtillery) || definition.special || definition.traitor) {
+    if ((definition.hero && !action.fromArtillery && !action.fromExplosion) || definition.special || definition.traitor) {
       return { state, events: [] };
     }
 
@@ -1661,20 +1665,41 @@ export function applyBattleAction(
       );
     }
 
-    return {
-      state: {
-        ...state,
-        sides: {
-          ...sides,
-          [action.target]: {
-            ...targetState,
-            grave,
-            board: { ...targetState.board, [action.row]: updatedRow },
-          },
+    const damageState: BattleState = {
+      ...state,
+      sides: {
+        ...sides,
+        [action.target]: {
+          ...targetState,
+          grave,
+          board: { ...targetState.board, [action.row]: updatedRow },
         },
       },
-      events,
     };
+    if (killed && definition.logistics && definition.explosionDamage && !action.fromExplosion) {
+      let explodedState = damageState;
+      const targets = damageState.sides[action.target].board[action.row]
+        .filter((candidate) => candidate.uid !== action.cardUid)
+        .map((candidate) => candidate.uid);
+      const explosionEvents: BattleEvent[] = [];
+      for (const uid of targets) {
+        const result = applyBattleAction(explodedState, {
+          type: 'DEAL_DAMAGE', actor: action.actor, target: action.target,
+          row: action.row, cardUid: uid, amount: definition.explosionDamage,
+          fromExplosion: true,
+        });
+        explodedState = result.state;
+        explosionEvents.push(...result.events);
+      }
+      const damagedTargets = explosionEvents
+        .filter((event): event is Extract<BattleEvent, { type: 'damage-applied' }> => event.type === 'damage-applied')
+        .map((event) => event.cardUid);
+      const owner = explodedState.sides[action.target];
+      const fireReset = definition.id === 'hist_os_cebeci' && owner.fireTokens > 0;
+      if (fireReset) explodedState = { ...explodedState, sides: { ...explodedState.sides, [action.target]: { ...owner, fireTokens: 0 } } };
+      return { state: explodedState, events: [...events, { type: 'logistics-exploded', actor: action.target, cardUid: action.cardUid, damage: definition.explosionDamage, targets: damagedTargets, fireReset }, ...explosionEvents, ...(fireReset ? [{ type: 'fire-changed' as const, actor: action.target, delta: -owner.fireTokens, fireTokens: 0, reason: 'logistics' as const }] : [])] };
+    }
+    return { state: damageState, events };
   }
 
   const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';

@@ -4,6 +4,7 @@ import {
   CardDefinitionsSchema,
 } from '../../src/content/cards';
 import { getOptionalGraphicUrl } from '../../src/ui/artwork';
+import { statSync } from 'node:fs';
 
 describe('card definitions', () => {
   it('contains valid cards with unique ids', () => {
@@ -29,6 +30,13 @@ describe('card definitions', () => {
       'hist_nt_artyl_polowa',
     ]) {
       expect(getOptionalGraphicUrl(id)).toBeDefined();
+    }
+  });
+
+  it('bundles a real image above 10 KB for every logistics card', () => {
+    for (const id of CARD_DEFINITIONS.filter((card) => card.logistics).map((card) => card.id)) {
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+      expect(statSync(new URL(`../../assets/graphics/${id}.webp`, import.meta.url)).size).toBeGreaterThan(10_000);
     }
   });
 });

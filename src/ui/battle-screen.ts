@@ -9,6 +9,7 @@ import {
 import type {
   BattleAction,
   BattleActionResult,
+  BattleEvent,
   BattleOrder,
   BattleRow,
   BattleState,
@@ -142,7 +143,7 @@ function cardMarkup(
     )
     .join('');
   const contents = `
-    ${artwork ? `<img class="card-art" data-card-art src="${escapeHtml(artwork)}" alt="" draggable="false">` : ''}
+    ${artwork ? `<img class="card-art" data-card-art src="${escapeHtml(artwork)}" alt="${escapeHtml(definition.name)}" draggable="false">` : ''}
     <div class="card-art-placeholder"${artwork ? ' hidden' : ''}><span>${escapeHtml(faction?.emblem ?? '🃏')} ${escapeHtml(faction?.name ?? 'Neutralna')}</span><strong>${escapeHtml(definition.name)}</strong></div>
     ${definition.artillery ? `<div class="artillery-charges" aria-label="Ładunki ${instance.charges ?? definition.charges}">${Array.from({ length: definition.charges ?? 0 }, (_, i) => `<span class="${i < (instance.charges ?? definition.charges ?? 0) ? 'loaded' : 'spent'}">●</span>`).join('')}</div>` : ''}
     <div class="card-vignette"></div>
@@ -268,7 +269,8 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
     <div class="side-info">
       <div class="side-name">${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)}${side.passed ? ' (PAS)' : ''}</div>
       ${gemsMarkup(side.gems, player)}
-      <div class="hud-sub">Ręka: ${side.hand.length} • Talia: ${side.deck.length} • 💥 Proch: ${side.powder}/3</div>
+      <div class="hud-sub">Ręka: ${side.hand.length} • Talia: ${side.deck.length}</div>
+      <div class="powder-meter" role="img" aria-label="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3." title="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3.${side.powder === 3 ? ' Proch pełny, nadwyżka przepada.' : ''}"><strong>Proch</strong><span class="powder-segments">${[0,1,2].map((i) => `<i class="powder-segment${i < side.powder ? ' full' : ''}${side.powder === 3 ? ' capped' : ''}"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M7 2h6v3l3 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7l3-2zM7 5h6M5 10h10"/></svg></i>`).join('')}</span><b>${side.powder}/3</b></div>
       <div class="hud-sub">${escapeHtml(leader.name)}</div>
     </div>
   </div>`;
@@ -905,7 +907,22 @@ function playSelectionMarkup(
         const events = preview.log
           .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
           .join('');
-        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events ? `<ul>${events}</ul>` : ''}</div>`;
+        const logistics = definition.logistics ? (() => {
+          const gain = (definition.powderOnPlay ?? 0) + (definition.id === 'hist_pl_wozy_amunicyjne' && state.terrainId === 'plain' ? 1 : 0);
+          const after = Math.min(3, state.sides.player.powder + gain);
+          const lines = [`+${gain} Proch, będziesz mieć ${after}/3`, ...(state.sides.player.powder + gain > 3 ? ['Uwaga: nadwyżka Prochu przepadnie'] : [])];
+          if (definition.id === 'hist_pl_wozy_amunicyjne') lines.push(state.terrainId === 'plain' ? 'Równina: +2 Prochu' : 'Na Równinie +2 Prochu');
+          if (definition.id === 'hist_es_magazyn_antwerpia') lines.push('Morale Oblężenia -1');
+          if ((definition.fireOnPlay ?? 0) > 0) lines.push(`+1 Ogień, będziesz mieć ${Math.min(3, state.sides.player.fireTokens + 1)}/3`);
+          const targets = state.sides.player.board.siege;
+          const affected = targets.map((target) => {
+            const result = previewBattleAction(state, { type: 'DEAL_DAMAGE', actor: 'player', target: 'player', row: 'siege', cardUid: target.uid, amount: definition.explosionDamage ?? 0, fromExplosion: true });
+            return `${cardDefinition(target).name} ${scoreBattleCard(state, 'player', 'siege', target)} → ${scoreBattleCard(result.state, 'player', 'siege', target)}`;
+          });
+          lines.push(`Wybuch po zniszczeniu obrażeniami: ${definition.explosionDamage} obrażeń Twoim jednostkom w tym rzędzie${affected.length ? ` (${affected.join(', ')})` : ''}`);
+          return lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+        })() : '';
+        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events || logistics ? `<ul>${events}${logistics}</ul>` : ''}</div>`;
       })()
     : '';
 
@@ -956,6 +973,83 @@ function animateArtilleryShot(root: HTMLElement, sourceUid: string, targetUid: s
     if (reduced) currentTarget?.classList.add('artillery-hit');
     window.setTimeout(() => { currentSource?.classList.remove('artillery-recoil', 'artillery-smoke'); currentTarget?.classList.remove('artillery-hit'); }, reduced ? 500 : 1100);
   }, 50);
+}
+
+function animateLogisticsExplosion(
+  root: HTMLElement,
+  event: Extract<BattleEvent, { type: 'logistics-exploded' }>,
+  sourceRect: DOMRect,
+  targetRects: Map<string, DOMRect>,
+  sourceSnapshot: HTMLElement | null,
+  delay = 0,
+): void {
+  const start = () => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const overlay = document.createElement('div');
+    overlay.className = 'logistics-explosion-overlay';
+    if (sourceSnapshot) {
+      sourceSnapshot.classList.add('logistics-explosion-card');
+      sourceSnapshot.style.left = `${sourceRect.left}px`;
+      sourceSnapshot.style.top = `${sourceRect.top}px`;
+      sourceSnapshot.style.width = `${sourceRect.width}px`;
+      sourceSnapshot.style.height = `${sourceRect.height}px`;
+      overlay.append(sourceSnapshot);
+    }
+    if (!reduced) {
+      const flash = document.createElement('span');
+      flash.className = 'logistics-explosion-flash';
+      flash.style.left = `${sourceRect.left + sourceRect.width / 2}px`;
+      flash.style.top = `${sourceRect.top + sourceRect.height / 2}px`;
+      overlay.append(flash);
+      const ring = document.createElement('span');
+      ring.className = 'logistics-explosion-ring';
+      ring.style.left = `${sourceRect.left + sourceRect.width / 2}px`;
+      ring.style.top = `${sourceRect.top + sourceRect.height / 2}px`;
+      ring.style.setProperty('--ring-width', `${Math.max(sourceRect.width * 4, 120)}px`);
+      ring.style.setProperty('--ring-height', `${Math.max(sourceRect.height * 1.8, 84)}px`);
+      overlay.append(ring);
+      for (let index = 0; index < 12; index += 1) {
+        const spark = document.createElement('i');
+        const angle = (Math.PI * 2 * index) / 12;
+        const distance = 40 + (index % 4) * 10;
+        spark.className = 'logistics-explosion-spark';
+        spark.style.left = `${sourceRect.left + sourceRect.width / 2}px`;
+        spark.style.top = `${sourceRect.top + sourceRect.height / 2}px`;
+        spark.style.setProperty('--spark-x', `${Math.cos(angle) * distance}px`);
+        spark.style.setProperty('--spark-y', `${Math.sin(angle) * distance}px`);
+        overlay.append(spark);
+      }
+      const smoke = document.createElement('span');
+      smoke.className = 'logistics-explosion-smoke';
+      smoke.style.left = `${sourceRect.left + sourceRect.width / 2}px`;
+      smoke.style.top = `${sourceRect.top + sourceRect.height / 2}px`;
+      smoke.style.setProperty('--smoke-width', `${sourceRect.width * 1.5}px`);
+      smoke.style.setProperty('--smoke-height', `${sourceRect.height * 1.5}px`);
+      overlay.append(smoke);
+    }
+    for (const uid of event.targets) {
+      const rect = targetRects.get(uid);
+      const card = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(uid)}"]`);
+      card?.classList.add('logistics-explosion-hit');
+      if (!rect) continue;
+      const damage = document.createElement('strong');
+      damage.className = 'logistics-explosion-damage';
+      damage.textContent = `-${event.damage}`;
+      damage.style.left = `${rect.left + rect.width / 2}px`;
+      damage.style.top = `${rect.top + rect.height / 2}px`;
+      overlay.append(damage);
+    }
+    if (event.fireReset) {
+      root.querySelectorAll('.fire-token.loaded').forEach((token) => token.classList.add('fire-going-out'));
+    }
+    root.append(overlay);
+    window.setTimeout(() => {
+      overlay.remove();
+      root.querySelectorAll('.logistics-explosion-hit,.fire-going-out').forEach((element) => element.classList.remove('logistics-explosion-hit', 'fire-going-out'));
+    }, reduced ? 500 : 900);
+  };
+  if (delay > 0) window.setTimeout(start, delay);
+  else start();
 }
 
 export function renderBattleScreen(
@@ -1158,9 +1252,26 @@ export function mountBattleScreen(
     renderedBoardCardUids = nextBoardCardUids;
   };
   const dispatch = (action: BattleAction) => {
+    const explosionVisuals: Array<{
+      event: Extract<BattleEvent, { type: 'logistics-exploded' }>;
+      sourceRect: DOMRect;
+      targetRects: Map<string, DOMRect>;
+      sourceSnapshot: HTMLElement | null;
+    }> = [];
     try {
       const outcome = onAction(action);
       if ('state' in outcome && 'events' in outcome) {
+        for (const event of outcome.events) {
+          if (event.type !== 'logistics-exploded') continue;
+          const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`);
+          const sourceRect = source?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, innerHeight / 2, 60, 80);
+          const targetRects = new Map<string, DOMRect>();
+          for (const uid of event.targets) {
+            const target = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(uid)}"]`);
+            if (target) targetRects.set(uid, target.getBoundingClientRect());
+          }
+          explosionVisuals.push({ event, sourceRect, targetRects, sourceSnapshot: source?.cloneNode(true) as HTMLElement | null });
+        }
         state = outcome.state;
         logEntries = [
           ...logEntries,
@@ -1180,6 +1291,9 @@ export function mountBattleScreen(
       errorMessage = error.message;
     }
     render();
+    for (const visual of explosionVisuals) {
+      animateLogisticsExplosion(root, visual.event, visual.sourceRect, visual.targetRects, visual.sourceSnapshot, action.type === 'FIRE_ARTILLERY' ? 480 : 0);
+    }
   };
   const handleClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;

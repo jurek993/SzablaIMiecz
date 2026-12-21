@@ -374,11 +374,18 @@ export const CampaignStateSchema = z
     const factionArtillery = artillerySwaps.filter(
       (id) => historicalCardById.get(id)?.poolGroup === state.playerFactionId,
     );
-    if (artillerySwaps.length > 2 || factionArtillery.length > 1) {
+    const logisticsSwaps = [
+      ...state.historicalSwaps.faction,
+      ...state.historicalSwaps.neutral,
+    ].filter((id) => historicalCardById.get(id)?.logistics);
+    const factionLogistics = logisticsSwaps.filter(
+      (id) => historicalCardById.get(id)?.poolGroup === state.playerFactionId,
+    );
+    if (artillerySwaps.length > 2 || factionArtillery.length > 1 || logisticsSwaps.length > 2 || factionLogistics.length > 1 || artillerySwaps.length + logisticsSwaps.length > 5) {
       context.addIssue({
         code: 'custom',
         path: ['historicalSwaps'],
-        message: 'A deck may contain at most two artillery cards, including at most one faction artillery card',
+        message: 'A deck may contain at most two artillery and two logistics cards, at most one faction card of each type, and at most five cards of both types combined',
       });
     }
     if (state.pendingReward) {

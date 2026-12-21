@@ -128,10 +128,14 @@ function describeEvent(
       return `${playerName(event.actor)} zadaje ${event.amount} obr. karcie ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
     case 'unit-died':
       return `${cardName(names, event.cardUid)} (${playerName(event.target)}, ${rowName(event.row)}) ginie.`;
+    case 'logistics-exploded':
+      return `${cardName(names, event.cardUid)} wybucha: ${event.damage} obrażeń w ${event.targets.map((uid) => cardName(names, uid)).join(', ') || 'pustym rzędzie'}.${event.fireReset ? ' Ogień spada do 0.' : ''}`;
     case 'fire-changed':
       return `${playerName(event.actor)} zmienia Ogień o ${deltaText(event.delta)} (${event.fireTokens}/3).`;
     case 'powder-changed':
-      return `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : ''}, ma ${event.powder}/3.`;
+      return event.overflow
+        ? `${playerName(event.actor)}: Proch na suficie, nadwyżka przepada (${event.powder}/3).`
+        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : ''}, ma ${event.powder}/3.`;
     case 'card-swapped-with-deck':
       return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
     case 'order-selected':

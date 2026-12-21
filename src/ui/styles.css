@@ -2579,3 +2579,31 @@ body {
 .mulligan-modal-foot { padding-top:10px; border-top:1px solid rgba(217,177,95,.35); }
 .mulligan-modal-foot .round-btn { width:100%; min-height:44px; }
 @media (max-width:560px) { .mulligan-modal { padding:12px; } .mulligan-grid { grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:8px; } .mulligan-grid .mulligan-card { max-width:112px; } .mulligan-hint { font-size:11px; } }
+.powder-meter { display:inline-flex; align-items:center; gap:7px; min-width:154px; min-height:28px; color:var(--text-primary,#f3ead8); font-size:14px; }
+.powder-segments { display:inline-flex; gap:4px; }
+.powder-segment { display:inline-grid; width:18px; height:22px; box-sizing:border-box; place-items:center; border:1px solid rgba(220,207,181,.45); border-radius:4px; background:rgba(35,31,26,.75); }
+.powder-segment svg { width:14px; height:18px; fill:none; stroke:rgba(202,190,166,.48); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.powder-segment.full { border-color:#4b3320; background:var(--powder-accent,#b78c4d); }
+.powder-segment.full svg { stroke:#292016; }
+.powder-segment.capped { box-shadow:0 0 0 1px #e6c46e; }
+.powder-meter b { min-width:31px; font-size:14px; }
+@media (prefers-reduced-motion: reduce) { .powder-segment { transition:none; } }
+.logistics-explosion-overlay { position:fixed; z-index:900; inset:0; pointer-events:none; overflow:hidden; }
+.logistics-explosion-card { position:fixed!important; z-index:903; margin:0!important; animation:logistics-card-blast 850ms ease-out forwards; }
+.logistics-explosion-flash,.logistics-explosion-ring,.logistics-explosion-spark,.logistics-explosion-smoke,.logistics-explosion-damage { position:fixed; pointer-events:none; }
+.logistics-explosion-flash { z-index:905; width:24px; height:24px; margin:-12px; border-radius:50%; background:radial-gradient(circle,#fff 0 14%,#ffd579 30%,rgba(242,94,29,.82) 52%,transparent 76%); animation:logistics-flash 180ms ease-out forwards; }
+.logistics-explosion-ring { z-index:901; width:var(--ring-width); height:var(--ring-height); margin:calc(var(--ring-height) / -2) 0 0 calc(var(--ring-width) / -2); border:3px solid rgba(255,174,79,.9); border-radius:50%; box-shadow:0 0 18px rgba(255,132,42,.65); animation:logistics-ring 360ms ease-out 120ms forwards; }
+.logistics-explosion-spark { z-index:906; width:4px; height:4px; margin:-2px; border-radius:50%; background:#ffe9ad; box-shadow:0 0 5px 2px #f67b32; animation:logistics-spark 240ms ease-out 100ms forwards; }
+.logistics-explosion-smoke { z-index:902; width:var(--smoke-width); height:var(--smoke-height); margin:calc(var(--smoke-height) / -2) 0 0 calc(var(--smoke-width) / -2); border-radius:50%; background:radial-gradient(circle,rgba(170,165,153,.82),rgba(99,97,91,.58) 48%,transparent 72%); filter:blur(3px); opacity:0; animation:logistics-smoke 850ms ease-out 120ms forwards; }
+.logistics-explosion-damage { z-index:910; color:#ff5b43; font-size:20px; font-weight:900; text-shadow:0 2px 3px #160906,0 0 8px #000; animation:logistics-damage 500ms ease-out forwards; }
+.logistics-explosion-hit { animation:logistics-hit-shake 350ms ease-in-out; outline:2px solid #ff6a3d!important; outline-offset:2px; }
+.fire-going-out { animation:logistics-fire-out 500ms ease-out forwards; }
+@keyframes logistics-card-blast { 0% { opacity:1; transform:scale(1); filter:none; } 14% { transform:scale(1.08); filter:brightness(2.2) sepia(.7); } 36% { opacity:1; transform:scale(1.03); filter:brightness(1.8); } 100% { opacity:0; transform:scale(.92); filter:grayscale(1) brightness(.6); } }
+@keyframes logistics-flash { 0% { opacity:0; transform:scale(.2); } 35% { opacity:1; transform:scale(4); } 100% { opacity:0; transform:scale(6); } }
+@keyframes logistics-ring { 0% { opacity:.65; transform:scale(.12); } 100% { opacity:0; transform:scale(1); } }
+@keyframes logistics-spark { 0% { opacity:1; transform:translate(0,0) scale(1); } 100% { opacity:0; transform:translate(var(--spark-x),var(--spark-y)) scale(.35); } }
+@keyframes logistics-smoke { 0% { opacity:0; transform:scale(.25); } 25% { opacity:.75; } 100% { opacity:0; transform:scale(1.5); } }
+@keyframes logistics-damage { 0% { opacity:1; transform:translate(-50%,-50%); } 100% { opacity:0; transform:translate(-50%,-42px); } }
+@keyframes logistics-hit-shake { 0%,100% { transform:translateX(0); } 22% { transform:translateX(-3px); } 50% { transform:translateX(3px); } 75% { transform:translateX(-2px); } }
+@keyframes logistics-fire-out { to { opacity:.2; transform:scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .logistics-explosion-card,.logistics-explosion-flash,.logistics-explosion-ring,.logistics-explosion-spark,.logistics-explosion-smoke,.logistics-explosion-damage,.logistics-explosion-hit,.fire-going-out { animation:none!important; } .logistics-explosion-card { opacity:0; } .logistics-explosion-damage { opacity:1; } .logistics-explosion-hit { outline:2px solid #ff6a3d!important; } }
