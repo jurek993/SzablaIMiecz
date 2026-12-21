@@ -445,7 +445,13 @@ export function groupBattleLogEntries(
     }
   }
 
-  return groups.map(({ kind: _kind, ...group }) => group);
+  return groups.map(({ stepNumber, side, badgeLabel, headline, effects }) => ({
+    stepNumber,
+    side,
+    badgeLabel,
+    headline,
+    effects,
+  }));
 }
 
 export function battleEventsToLog(

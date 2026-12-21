@@ -9,6 +9,7 @@
 - Saves are versioned; any save-format change requires a migration.
 - Keep tasks and pull requests small; work on one module at a time.
 - Treat `legacy/game-reference.html` as an immutable, read-only reference. Do not refactor or replace it.
+- Before every commit, the full CI verification must pass with zero errors: `npm run typecheck && npm run lint && npm test && npm run build`, plus `npm run test:e2e` for UI or flow changes. Never ignore or skip failing lint/check errors (even pre-existing ones in other files).
 
 ## Project structure
 

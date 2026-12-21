@@ -11,7 +11,6 @@ import { FACTION_DEFINITIONS } from './content/factions';
 import {
   applyBattleAction,
   getMatchWinner,
-  type BattleEvent,
   type BattleState,
 } from './game/battle';
 import {
