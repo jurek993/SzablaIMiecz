@@ -266,4 +266,60 @@ describe('engine-backed battle screen', () => {
     expect(html).toContain('lane player-lane weather-fog');
     expect(html).toContain('lane player-lane weather-rain');
   });
+
+  it('highlights damaged and boosted unit strengths, AI turn status, and grouped battle log entries', () => {
+    const base = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'ottoman', leaderId: 'os_l1' },
+    });
+    const state = {
+      ...base,
+      phase: 'AI_TURN' as const,
+      activePlayer: 'ai' as const,
+      sides: {
+        ...base.sides,
+        player: {
+          ...base.sides.player,
+          board: {
+            close: [
+              { uid: 'wounded', definitionId: 'pl_husaria', damage: 2, bonus: 0 },
+              { uid: 'boosted', definitionId: 'pl_szlachcic', damage: 0, bonus: 2 },
+            ],
+            ranged: [],
+            siege: [],
+          },
+        },
+      },
+    };
+    const entries = battleEventsToLog(
+      [
+        {
+          type: 'card-played',
+          actor: 'player',
+          cardUid: 'wounded',
+          definitionId: 'pl_husaria',
+          row: 'close',
+        },
+        {
+          type: 'damage-applied',
+          actor: 'ai',
+          target: 'player',
+          row: 'close',
+          cardUid: 'wounded',
+          amount: 2,
+        },
+      ],
+      state,
+    );
+    const html = renderBattleScreen(state, null, '', null, entries);
+
+    expect(html).toContain('card-str str-damaged');
+    expect(html).toContain('obrażenia −2');
+    expect(html).toContain('card-str str-boosted');
+    expect(html).toContain('⏳ Wróg wykonuje ruch…');
+    expect(html).toContain('log-turn-group log-side-player');
+    expect(html).toContain('battle-log-latest');
+  });
 });

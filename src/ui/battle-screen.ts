@@ -40,7 +40,12 @@ import {
   type BattlePlaySelection,
   type RowInsertionPosition,
 } from '../game/battle-queries';
-import { battleEventsToLog, type BattleLogEntry } from '../game/log';
+import {
+  battleEventsToLog,
+  classifyBattleEvent,
+  groupBattleLogEntries,
+  type BattleLogEntry,
+} from '../game/log';
 import { previewBattleAction } from '../game/preview';
 import {
   getMoraleInfo,
@@ -141,6 +146,14 @@ function cardMarkup(
     row === null
       ? definition.str
       : scoreBattleCard(state, player, row, instance);
+  const strengthStateClass =
+    row !== null && !definition.traitor && !definition.special
+      ? strength < definition.str
+        ? ' str-damaged'
+        : strength > definition.str
+          ? ' str-boosted'
+          : ''
+      : '';
   const rowIcon =
     definition.row === 'close'
       ? '⚔️'
@@ -170,7 +183,7 @@ function cardMarkup(
     <div class="card-art-placeholder"${artwork ? ' hidden' : ''}><span>${escapeHtml(faction?.emblem ?? '🃏')} ${escapeHtml(faction?.name ?? 'Neutralna')}</span><strong>${escapeHtml(definition.name)}</strong></div>
     ${definition.artillery ? `<div class="artillery-charges" aria-label="Ładunki ${instance.charges ?? definition.charges}">${Array.from({ length: definition.charges ?? 0 }, (_, i) => `<span class="${i < (instance.charges ?? definition.charges ?? 0) ? 'loaded' : 'spent'}">●</span>`).join('')}</div>` : ''}
     <div class="card-vignette"></div>
-    <div class="card-str">${definition.traitor ? '🗡️' : escapeHtml(strength)}</div>
+    <div class="card-str${strengthStateClass}">${definition.traitor ? '🗡️' : escapeHtml(strength)}</div>
     <div class="card-badges">${badges}</div>
     <div class="card-plate">
       <div class="card-plate-name">${escapeHtml(definition.name)}</div>
@@ -221,7 +234,22 @@ function cardMarkup(
       return `<button type="button" class="${classes} artillery-target-card${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(shotPreview.text)}" aria-label="${escapeHtml(shotPreview.text)}"><span class="artillery-target-preview">${escapeHtml(shotPreview.shortText)}</span>${contents}${artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
     }
   }
-  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}">${contents}</div>`;
+  const strengthBreakdown = (() => {
+    if (definition.traitor || definition.special) return '';
+    const parts: string[] = [`bazowa ${definition.str}`];
+    if (instance.bonus > 0) parts.push(`bonus +${instance.bonus}`);
+    if ((instance.terrainPenalty ?? 0) < 0) {
+      parts.push(`teren ${instance.terrainPenalty}`);
+    }
+    if (instance.damage > 0) parts.push(`obrażenia −${instance.damage}`);
+    const rowDebuff = state.sides[player].rowDebuff[row];
+    if (rowDebuff > 0) parts.push(`osłabienie rzędu −${rowDebuff}`);
+    if (state.sides[player].horn[row] && state.sides[player].morale[row] > -2) {
+      parts.push('Róg +2');
+    }
+    return `Siła: ${strength} (${parts.join(', ')}). `;
+  })();
+  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(strengthBreakdown + ([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name))}">${contents}</div>`;
 }
 
 function fortificationSlotMarkup(
@@ -412,7 +440,7 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
       <div class="side-name">${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)}${side.passed ? ' (PAS)' : ''}</div>
       ${gemsMarkup(side.gems, player)}
       <div class="hud-sub">Ręka: ${side.hand.length} • Talia: ${side.deck.length}</div>
-      <div class="powder-meter" role="img" aria-label="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3." title="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3.${side.powder === 3 ? ' Proch pełny, nadwyżka przepada.' : ''}"><strong>Proch</strong><span class="powder-segments">${[0,1,2].map((i) => `<i class="powder-segment${i < side.powder ? ' full' : ''}${side.powder === 3 ? ' capped' : ''}"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M7 2h6v3l3 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7l3-2zM7 5h6M5 10h10"/></svg></i>`).join('')}</span><b>${side.powder}/3</b></div>
+      <div class="powder-meter"${enemy ? '' : ' id="hudPowderPill"'} role="img" aria-label="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3." title="Proch: ${side.powder}/3. Strzał artylerii kosztuje 1, ciężkie działa 2. +1 na start Rundy 2 i 3.${side.powder === 3 ? ' Proch pełny, nadwyżka przepada.' : ''}"><strong>Proch</strong><span class="powder-segments">${[0,1,2].map((i) => `<i class="powder-segment${i < side.powder ? ' full' : ''}${side.powder === 3 ? ' capped' : ''}"><svg viewBox="0 0 20 24" aria-hidden="true"><path d="M7 2h6v3l3 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7l3-2zM7 5h6M5 10h10"/></svg></i>`).join('')}</span><b>${side.powder}/3</b></div>
       <div class="hud-sub">${escapeHtml(leader.name)}</div>
     </div>
   </div>`;
@@ -946,11 +974,12 @@ function animateArtilleryShot(
   root: HTMLElement,
   sourceUid: string,
   targetUid: string | null,
-  options?: { intercepted?: boolean; directFortification?: boolean },
+  options?: { intercepted?: boolean; directFortification?: boolean; targetSide?: PlayerId },
 ): void {
+  const targetSide = options?.targetSide ?? 'ai';
   const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
   const target = options?.directFortification
-    ? root.querySelector<HTMLElement>('.fortification-slot[data-side="ai"]')
+    ? root.querySelector<HTMLElement>(`.fortification-slot[data-side="${targetSide}"]`)
     : targetUid
       ? root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`)
       : null;
@@ -959,8 +988,8 @@ function animateArtilleryShot(
   const to = target.getBoundingClientRect();
   const rootBounds = root.getBoundingClientRect();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const enemyHalf = root.querySelector<HTMLElement>('#enemyHalf');
-  const domeTopY = enemyHalf ? enemyHalf.getBoundingClientRect().top + 14 : to.top;
+  const targetHalf = root.querySelector<HTMLElement>(targetSide === 'ai' ? '#enemyHalf' : '#playerHalf');
+  const domeTopY = targetHalf ? targetHalf.getBoundingClientRect().top + 14 : to.top;
   const impactX = to.left + to.width / 2 - rootBounds.left;
   const impactY = options?.intercepted
     ? Math.max(domeTopY - rootBounds.top, to.top - rootBounds.top - 10)
@@ -1232,6 +1261,447 @@ function animateLogisticsExplosion(
   else start();
 }
 
+function showBattleActionToast(
+  root: HTMLElement,
+  side: PlayerId | 'round',
+  icon: string,
+  text: string,
+): void {
+  root.querySelectorAll('.battle-action-toast').forEach((node) => node.remove());
+  const battlefield = root.querySelector<HTMLElement>('.battlefield');
+  if (!battlefield) return;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const toast = document.createElement('div');
+  toast.className = `battle-action-toast toast-${side}`;
+  toast.setAttribute('aria-hidden', 'true');
+  const prefix = side === 'ai' ? 'Wróg' : side === 'player' ? 'Ty' : 'Bitwa';
+  toast.innerHTML = `<span class="toast-side">${escapeHtml(prefix)}</span><span class="toast-icon">${escapeHtml(icon)}</span><span class="toast-msg">${escapeHtml(text)}</span>`;
+  battlefield.append(toast);
+  window.setTimeout(() => toast.remove(), reduced ? 650 : 1250);
+}
+
+function spawnBoardFloatBadge(
+  root: HTMLElement,
+  x: number,
+  y: number,
+  text: string,
+  toneClass: string,
+  delayMs = 0,
+): void {
+  const spawn = () => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const badge = document.createElement('span');
+    badge.className = `board-float-badge ${toneClass}`;
+    badge.setAttribute('aria-hidden', 'true');
+    badge.textContent = text;
+    badge.style.left = `${x}px`;
+    badge.style.top = `${y}px`;
+    root.append(badge);
+    window.setTimeout(() => badge.remove(), reduced ? 520 : 900);
+  };
+  if (delayMs > 0) window.setTimeout(spawn, delayMs);
+  else spawn();
+}
+
+function spawnDamageTracer(
+  root: HTMLElement,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const length = Math.hypot(dx, dy);
+  if (length < 16) return;
+  const tracer = document.createElement('span');
+  tracer.className = 'damage-tracer';
+  tracer.setAttribute('aria-hidden', 'true');
+  tracer.style.left = `${fromX}px`;
+  tracer.style.top = `${fromY}px`;
+  tracer.style.width = `${length}px`;
+  tracer.style.setProperty('--tracer-angle', `${Math.atan2(dy, dx)}rad`);
+  root.append(tracer);
+  window.setTimeout(() => tracer.remove(), 460);
+}
+
+function spawnFireEmberFlight(
+  root: HTMLElement,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  isCharge = false,
+): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ember = document.createElement('span');
+  ember.className = isCharge
+    ? 'fire-ember-flight fire-charge-streak'
+    : 'fire-ember-flight';
+  ember.setAttribute('aria-hidden', 'true');
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  ember.style.left = `${fromX}px`;
+  ember.style.top = `${fromY}px`;
+  ember.style.setProperty('--ember-x', `${dx}px`);
+  ember.style.setProperty('--ember-y', `${dy}px`);
+  ember.style.setProperty('--ember-mid-x', `${dx / 2}px`);
+  ember.style.setProperty('--ember-mid-y', `${dy / 2 - 28}px`);
+  ember.style.setProperty('--ember-angle', `${Math.atan2(dy, dx)}rad`);
+  root.append(ember);
+  window.setTimeout(() => ember.remove(), isCharge ? 540 : 480);
+}
+
+function animateTableEvents(
+  root: HTMLElement,
+  events: readonly BattleEvent[],
+  newEntries: readonly BattleLogEntry[],
+  preBoardRects: ReadonlyMap<string, DOMRect>,
+  preBoardClones: ReadonlyMap<string, HTMLElement>,
+  action?: BattleAction,
+): void {
+  if (events.length === 0) return;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rootBounds = root.getBoundingClientRect();
+  const isArtilleryAction = action?.type === 'FIRE_ARTILLERY';
+  const hasLogisticsExplosion = events.some((e) => e.type === 'logistics-exploded');
+
+  // 1. Tactical callout banner for AI moves & key global events
+  const primaryToastEntry = newEntries.find(({ event }) =>
+    (event.type === 'card-played' && event.actor === 'ai') ||
+    (event.type === 'fortification-played' && event.actor === 'ai') ||
+    (event.type === 'order-selected' && event.actor === 'ai') ||
+    (event.type === 'leader-used' && event.actor === 'ai') ||
+    (event.type === 'side-passed' && event.actor === 'ai') ||
+    (event.type === 'powder-changed' && event.reason === 'shot' && event.actor === 'ai') ||
+    event.type === 'weather-changed',
+  );
+  if (primaryToastEntry) {
+    const { event, text } = primaryToastEntry;
+    const { icon } = classifyBattleEvent(event);
+    const side: PlayerId | 'round' =
+      event.type === 'weather-changed'
+        ? 'round'
+        : 'actor' in event
+          ? event.actor
+          : 'round';
+    const toastText =
+      event.type === 'powder-changed' && event.reason === 'shot'
+        ? 'Strzał artylerii!'
+        : text.replace(/^(?:AI|Gracz)\s+/u, '');
+    showBattleActionToast(root, side, icon, toastText);
+  }
+
+  // Resolve attacker origin point for damage tracers
+  const playedEvent = events.find(
+    (e): e is Extract<BattleEvent, { type: 'card-played' }> => e.type === 'card-played',
+  );
+  const resolveActorOrigin = (actor: PlayerId): { x: number; y: number } | null => {
+    if (playedEvent && playedEvent.actor === actor) {
+      const playedCard = root.querySelector<HTMLElement>(
+        `.board-card[data-card-uid="${CSS.escape(playedEvent.cardUid)}"]`,
+      );
+      if (playedCard) {
+        const r = playedCard.getBoundingClientRect();
+        return {
+          x: r.left + r.width / 2 - rootBounds.left,
+          y: r.top + r.height / 2 - rootBounds.top,
+        };
+      }
+    }
+    const half = root.querySelector<HTMLElement>(actor === 'ai' ? '#enemyHalf' : '#playerHalf');
+    if (!half) return null;
+    const r = half.getBoundingClientRect();
+    return {
+      x: r.left + r.width * 0.35 - rootBounds.left,
+      y: r.top + r.height / 2 - rootBounds.top,
+    };
+  };
+
+  let damageOffsetIndex = 0;
+  for (const event of events) {
+    if (event.type === 'damage-applied') {
+      if (hasLogisticsExplosion) continue;
+      const cardEl = root.querySelector<HTMLElement>(
+        `.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`,
+      );
+      const rect = cardEl?.getBoundingClientRect() ?? preBoardRects.get(event.cardUid);
+      if (!rect) continue;
+      const targetX = rect.left + rect.width / 2 - rootBounds.left;
+      const targetY = rect.top + rect.height * 0.38 - rootBounds.top;
+      const hitDelay = isArtilleryAction ? 420 : damageOffsetIndex * 80;
+      damageOffsetIndex += 1;
+
+      if (!isArtilleryAction) {
+        const origin = resolveActorOrigin(event.actor);
+        if (origin) {
+          window.setTimeout(
+            () => spawnDamageTracer(root, origin.x, origin.y, targetX, targetY),
+            hitDelay,
+          );
+        }
+      }
+      if (cardEl) {
+        window.setTimeout(() => {
+          cardEl.classList.add('unit-damaged-hit');
+          window.setTimeout(
+            () => cardEl.classList.remove('unit-damaged-hit'),
+            reduced ? 360 : 620,
+          );
+        }, hitDelay);
+      }
+      spawnBoardFloatBadge(root, targetX, targetY, `-${event.amount}`, 'float-damage', hitDelay);
+    } else if (event.type === 'unit-died') {
+      const rect = preBoardRects.get(event.cardUid);
+      const clone = preBoardClones.get(event.cardUid);
+      if (rect) {
+        const x = rect.left + rect.width / 2 - rootBounds.left;
+        const y = rect.top + rect.height * 0.2 - rootBounds.top;
+        spawnBoardFloatBadge(root, x, y, '💀 Zniszczono', 'float-death', isArtilleryAction ? 440 : 80);
+      }
+      if (rect && clone && !reduced && !hasLogisticsExplosion) {
+        const startGhost = () => {
+          const ghost = clone.cloneNode(true) as HTMLElement;
+          ghost.classList.remove('just-landed', 'ai-just-landed', 'artillery-target-card');
+          ghost.classList.add('unit-death-ghost');
+          ghost.removeAttribute('data-action');
+          ghost.removeAttribute('data-card-uid');
+          ghost.setAttribute('aria-hidden', 'true');
+          ghost.style.left = `${rect.left}px`;
+          ghost.style.top = `${rect.top}px`;
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.height = `${rect.height}px`;
+          root.append(ghost);
+          window.setTimeout(() => ghost.remove(), 700);
+        };
+        if (isArtilleryAction) window.setTimeout(startGhost, 420);
+        else startGhost();
+      }
+    } else if (event.type === 'card-boosted') {
+      const cardEl = root.querySelector<HTMLElement>(
+        `.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`,
+      );
+      if (!cardEl) continue;
+      const rect = cardEl.getBoundingClientRect();
+      cardEl.classList.add('unit-boosted-glow');
+      window.setTimeout(
+        () => cardEl.classList.remove('unit-boosted-glow'),
+        reduced ? 360 : 680,
+      );
+      spawnBoardFloatBadge(
+        root,
+        rect.left + rect.width / 2 - rootBounds.left,
+        rect.top + rect.height * 0.32 - rootBounds.top,
+        `+${event.delta}`,
+        'float-boost',
+      );
+    } else if (event.type === 'morale-changed') {
+      const lane = root.querySelector<HTMLElement>(
+        `.lane[data-side="${event.target}"][data-row="${event.row}"]`,
+      );
+      if (!lane) continue;
+      const rect = lane.getBoundingClientRect();
+      const cls = event.delta > 0 ? 'lane-pulse-pos' : 'lane-pulse-neg';
+      lane.classList.add(cls);
+      window.setTimeout(() => lane.classList.remove(cls), reduced ? 360 : 720);
+      spawnBoardFloatBadge(
+        root,
+        rect.left + Math.min(rect.width * 0.45, 150) - rootBounds.left,
+        rect.top + rect.height / 2 - rootBounds.top,
+        `Morale ${event.delta > 0 ? `+${event.delta}` : event.delta}`,
+        event.delta > 0 ? 'float-boost' : 'float-damage',
+      );
+    } else if (event.type === 'horn-activated' || event.type === 'horn-broken') {
+      const side = event.type === 'horn-activated' ? event.actor : event.target;
+      const lane = root.querySelector<HTMLElement>(
+        `.lane[data-side="${side}"][data-row="${event.row}"]`,
+      );
+      if (!lane) continue;
+      const rect = lane.getBoundingClientRect();
+      const cls = event.type === 'horn-activated' ? 'lane-pulse-pos' : 'lane-pulse-neg';
+      lane.classList.add(cls);
+      window.setTimeout(() => lane.classList.remove(cls), reduced ? 360 : 720);
+      spawnBoardFloatBadge(
+        root,
+        rect.left + Math.min(rect.width * 0.45, 150) - rootBounds.left,
+        rect.top + rect.height / 2 - rootBounds.top,
+        event.type === 'horn-activated' ? '📯 Róg +2' : '📯 Róg złamany!',
+        event.type === 'horn-activated' ? 'float-boost' : 'float-damage',
+      );
+    } else if (event.type === 'row-debuff-changed') {
+      const lane = root.querySelector<HTMLElement>(
+        `.lane[data-side="${event.target}"][data-row="${event.row}"]`,
+      );
+      if (!lane) continue;
+      const rect = lane.getBoundingClientRect();
+      lane.classList.add('lane-pulse-neg');
+      window.setTimeout(() => lane.classList.remove('lane-pulse-neg'), reduced ? 360 : 720);
+      spawnBoardFloatBadge(
+        root,
+        rect.left + Math.min(rect.width * 0.45, 150) - rootBounds.left,
+        rect.top + rect.height / 2 - rootBounds.top,
+        `☣️ -${event.delta}`,
+        'float-damage',
+      );
+    } else if (
+      event.type === 'spy-placed' ||
+      event.type === 'unit-captured' ||
+      event.type === 'unit-revived'
+    ) {
+      const cardEl = root.querySelector<HTMLElement>(
+        `.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`,
+      );
+      if (!cardEl) continue;
+      const rect = cardEl.getBoundingClientRect();
+      const label =
+        event.type === 'spy-placed'
+          ? '🕵️ Szpieg'
+          : event.type === 'unit-captured'
+            ? '⛓️ Przejęto!'
+            : '✚ Wskrzeszono!';
+      const tone = event.type === 'unit-revived' ? 'float-boost' : 'float-order';
+      spawnBoardFloatBadge(
+        root,
+        rect.left + rect.width / 2 - rootBounds.left,
+        rect.top + rect.height * 0.25 - rootBounds.top,
+        label,
+        tone,
+      );
+    } else if (event.type === 'fire-changed') {
+      const firePill = root.querySelector<HTMLElement>('#hudFireBtn');
+      if (event.delta > 0) {
+        if (event.actor === 'player' && firePill) {
+          const pillRect = firePill.getBoundingClientRect();
+          const pillX = pillRect.left + pillRect.width / 2 - rootBounds.left;
+          const pillY = pillRect.top + pillRect.height / 2 - rootBounds.top;
+          if (playedEvent && playedEvent.actor === 'player') {
+            const playedCard = root.querySelector<HTMLElement>(
+              `.board-card[data-card-uid="${CSS.escape(playedEvent.cardUid)}"]`,
+            );
+            if (playedCard) {
+              const cardRect = playedCard.getBoundingClientRect();
+              spawnFireEmberFlight(
+                root,
+                cardRect.left + cardRect.width / 2 - rootBounds.left,
+                cardRect.top + cardRect.height / 2 - rootBounds.top,
+                pillX,
+                pillY,
+                false,
+              );
+            }
+          }
+          firePill.classList.add('fire-pill-ignite');
+          window.setTimeout(
+            () => firePill.classList.remove('fire-pill-ignite'),
+            reduced ? 320 : 620,
+          );
+          spawnBoardFloatBadge(
+            root,
+            pillX,
+            pillRect.top - rootBounds.top - 4,
+            `🔥 +${event.delta}`,
+            'float-fire',
+          );
+        } else if (event.actor === 'ai' && playedEvent && playedEvent.actor === 'ai') {
+          const playedCard = root.querySelector<HTMLElement>(
+            `.board-card[data-card-uid="${CSS.escape(playedEvent.cardUid)}"]`,
+          );
+          if (playedCard) {
+            const cardRect = playedCard.getBoundingClientRect();
+            spawnBoardFloatBadge(
+              root,
+              cardRect.left + cardRect.width / 2 - rootBounds.left,
+              cardRect.top - rootBounds.top,
+              `🔥 +${event.delta}`,
+              'float-fire',
+            );
+          }
+        }
+      } else if (event.delta < 0 && event.reason === 'close-boost') {
+        const playedCard =
+          playedEvent && playedEvent.actor === event.actor
+            ? root.querySelector<HTMLElement>(
+                `.board-card[data-card-uid="${CSS.escape(playedEvent.cardUid)}"]`,
+              )
+            : null;
+        if (playedCard) {
+          const cardRect = playedCard.getBoundingClientRect();
+          const targetX = cardRect.left + cardRect.width / 2 - rootBounds.left;
+          const targetY = cardRect.top + cardRect.height / 2 - rootBounds.top;
+          if (event.actor === 'player' && firePill) {
+            const pillRect = firePill.getBoundingClientRect();
+            spawnFireEmberFlight(
+              root,
+              pillRect.left + pillRect.width / 2 - rootBounds.left,
+              pillRect.top + pillRect.height / 2 - rootBounds.top,
+              targetX,
+              targetY,
+              true,
+            );
+            firePill.classList.add('fire-pill-spent');
+            window.setTimeout(
+              () => firePill.classList.remove('fire-pill-spent'),
+              reduced ? 300 : 520,
+            );
+          }
+          playedCard.classList.add('unit-fire-charged');
+          window.setTimeout(
+            () => playedCard.classList.remove('unit-fire-charged'),
+            reduced ? 360 : 780,
+          );
+          spawnBoardFloatBadge(
+            root,
+            targetX,
+            cardRect.top + cardRect.height * 0.25 - rootBounds.top,
+            '🔥 +2',
+            'float-fire',
+          );
+        }
+      } else if (event.delta < 0 && event.reason === 'hist-conde' && event.actor === 'player' && firePill) {
+        const condeHit = events.find(
+          (candidate): candidate is Extract<BattleEvent, { type: 'damage-applied' }> =>
+            candidate.type === 'damage-applied' && candidate.actor === 'player',
+        );
+        if (condeHit) {
+          const targetEl = root.querySelector<HTMLElement>(
+            `.board-card[data-card-uid="${CSS.escape(condeHit.cardUid)}"]`,
+          );
+          const targetRect = targetEl?.getBoundingClientRect() ?? preBoardRects.get(condeHit.cardUid);
+          if (targetRect) {
+            const pillRect = firePill.getBoundingClientRect();
+            spawnFireEmberFlight(
+              root,
+              pillRect.left + pillRect.width / 2 - rootBounds.left,
+              pillRect.top + pillRect.height / 2 - rootBounds.top,
+              targetRect.left + targetRect.width / 2 - rootBounds.left,
+              targetRect.top + targetRect.height / 2 - rootBounds.top,
+              true,
+            );
+          }
+        }
+      }
+    } else if (event.type === 'order-triggered') {
+      const half = root.querySelector<HTMLElement>(event.actor === 'ai' ? '#enemyHalf' : '#playerHalf');
+      if (!half) continue;
+      const rect = half.getBoundingClientRect();
+      const orderTitle =
+        event.order === 'natarcie'
+          ? '📯 Natarcie +3!'
+          : event.order === 'salwa'
+            ? '🏹 Salwa (-2 obr.)!'
+            : '⇄ Manewr!';
+      spawnBoardFloatBadge(
+        root,
+        rect.left + Math.min(rect.width * 0.5, 180) - rootBounds.left,
+        rect.top + 18 - rootBounds.top,
+        orderTitle,
+        'float-order',
+      );
+    }
+  }
+}
+
 export function renderBattleScreen(
   state: BattleState,
   selectedCardUid: string | null = null,
@@ -1320,12 +1790,31 @@ export function renderBattleScreen(
     roundResult && (state.phase === 'ROUND_END' || state.phase === 'MATCH_END')
       ? `<div class="round-result" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${roundScoreMarkup}${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}</div>`
       : '';
-  const battleLog = logEntries
-    .slice(-20)
-    .reverse()
-    .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
+  const logGroups = groupBattleLogEntries(logEntries).slice(-16).reverse();
+  const latestLogEntry = logEntries.at(-1);
+  const latestLogMeta = latestLogEntry ? classifyBattleEvent(latestLogEntry.event) : null;
+  const battleLogGroupsMarkup = logGroups
+    .map((group) => {
+      const stepLabel =
+        group.stepNumber !== null
+          ? `#${group.stepNumber} · ${group.badgeLabel}`
+          : group.badgeLabel;
+      const effectsMarkup = group.effects.length
+        ? `<ul class="log-effects">${group.effects
+            .map(
+              (effect) =>
+                `<li class="log-effect log-tone-${effect.tone}"><span class="log-arrow" aria-hidden="true">↳</span><span class="log-icon" aria-hidden="true">${escapeHtml(effect.icon)}</span><span>${escapeHtml(effect.text)}</span></li>`,
+            )
+            .join('')}</ul>`
+        : '';
+      return `<li class="log-turn-group log-side-${group.side}"><div class="log-turn-head"><span class="log-step-badge log-badge-${group.side}">${escapeHtml(stepLabel)}</span><span class="log-headline log-tone-${group.headline.tone}"><span class="log-icon" aria-hidden="true">${escapeHtml(group.headline.icon)}</span><span>${escapeHtml(group.headline.text)}</span></span></div>${effectsMarkup}</li>`;
+    })
     .join('');
-  const battleLogMarkup = `<details class="battle-log"><summary>📜 Dziennik bitwy (${logEntries.length})</summary><ol aria-live="polite">${battleLog || '<li>Brak zdarzeń.</li>'}</ol></details>`;
+  const latestSummaryMarkup =
+    latestLogEntry && latestLogMeta
+      ? `<span class="battle-log-latest"><span aria-hidden="true">${escapeHtml(latestLogMeta.icon)}</span> ${escapeHtml(latestLogEntry.text)}</span>`
+      : '';
+  const battleLogMarkup = `<details class="battle-log"><summary><span class="battle-log-title">📜 Dziennik bitwy (${logEntries.length})</span>${latestSummaryMarkup}</summary><ul class="battle-log-groups" aria-live="polite">${battleLogGroupsMarkup || '<li class="log-empty">Brak zdarzeń.</li>'}</ul></details>`;
   const boardArtwork = getGraphicUrl(boardArtworkByFaction[boardId] ?? 'bg_table');
   const musicEnabled = isMusicEnabled();
   const phaseLabel: Record<BattleState['phase'], string> = {
@@ -1370,12 +1859,12 @@ export function renderBattleScreen(
     <div class="music-status" role="status" aria-live="polite"></div>
     <header class="top-hud">
       ${sideHeaderMarkup(state, 'ai')}
-      <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button><span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span></div>
+      <div class="hud-controls"><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button><span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span></div>
     </header>
     <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
       <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}" id="enemyHalf">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
-      <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
+      <div class="center-strip${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}"><span class="ticker-text">${state.phase === 'AI_TURN' ? `⏳ Wróg wykonuje ruch… · <span id="roundBadge">Runda ${state.round}</span>` : battleContext ? `⚔️ ${escapeHtml(battleContext)} · <span id="roundBadge">Runda ${state.round}</span>` : `📜 <span id="roundBadge">Runda ${state.round}</span>`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
       <div class="board-half" id="playerHalf">${fortificationSlotMarkup(state, 'player')}${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
     </main>
@@ -1392,8 +1881,7 @@ export function renderBattleScreen(
       ${roundResultMarkup}
       <div class="tactical-res-bar">
         <span class="res-pill terrain-pill" id="hudTerrainPill" title="${escapeHtml(terrain.desc)}">${escapeHtml(terrain.icon)} ${escapeHtml(terrain.name)}</span>
-        <span class="res-pill" id="hudFireBtn">🔥 Ogień: ${state.sides.player.fireTokens}/3</span>
-        <span class="res-pill powder-hud" id="hudPowderPill" aria-label="Proch ${state.sides.player.powder} z 3"><span>${[0,1,2].map((i) => `<i class="powder-barrel${i < state.sides.player.powder ? ' full' : ''}">▰</i>`).join('')}</span> Proch: ${state.sides.player.powder}/3</span>
+        <span class="res-pill${state.sides.player.fireTokens > 0 ? ' fire-ready' : ''}" id="hudFireBtn" title="Ogień (${state.sides.player.fireTokens}/3): zdobywany za zagranie w Dystansie lub Oblężeniu (poza Lasem). Wydaj 1 Ogień przy zagraniu Walki Wręcz, by dać jej +2 siły.">🔥 Ogień: ${state.sides.player.fireTokens}/3</span>
         ${playerReserve}${enemyReserve}
       </div>
       ${playSelectionMarkup(state, selectedCardUid, selection)}
@@ -1407,6 +1895,7 @@ export function renderBattleScreen(
 
 export interface BattleScreenController {
   update(state: BattleState): void;
+  applyOutcome(outcome: BattleActionResult, action?: BattleAction): void;
   destroy(): void;
 }
 
@@ -1429,8 +1918,11 @@ export function mountBattleScreen(
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
   let renderedBoardCardUids: Set<string> | null = null;
+  let logOpen = false;
 
   const render = () => {
+    const existingLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
+    if (existingLog) logOpen = existingLog.open;
     root.innerHTML = renderBattleScreen(
       state,
       selectedCardUid,
@@ -1443,6 +1935,8 @@ export function mountBattleScreen(
       confirmation,
       mulliganSelected,
     );
+    const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
+    if (nextLog && logOpen) nextLog.open = true;
     const boardCards =
       root.querySelectorAll<HTMLElement>('.board-card[data-card-uid]');
     const nextBoardCardUids = new Set<string>();
@@ -1452,11 +1946,36 @@ export function mountBattleScreen(
       nextBoardCardUids.add(cardUid);
       if (renderedBoardCardUids && !renderedBoardCardUids.has(cardUid)) {
         card.classList.add('just-landed');
+        if (card.dataset.side === 'ai') {
+          card.classList.add('ai-just-landed');
+        }
       }
     });
     renderedBoardCardUids = nextBoardCardUids;
   };
-  const dispatch = (action: BattleAction) => {
+
+  const captureBoardSnapshot = () => {
+    const preBoardRects = new Map<string, DOMRect>();
+    const preBoardClones = new Map<string, HTMLElement>();
+    root
+      .querySelectorAll<HTMLElement>('.board-card[data-card-uid]')
+      .forEach((card) => {
+        const uid = card.dataset.cardUid;
+        if (!uid) return;
+        preBoardRects.set(uid, card.getBoundingClientRect());
+        preBoardClones.set(uid, card.cloneNode(true) as HTMLElement);
+      });
+    return { preBoardRects, preBoardClones };
+  };
+
+  const commitOutcome = (
+    outcome: BattleScreenActionOutcome,
+    snapshot: {
+      preBoardRects: Map<string, DOMRect>;
+      preBoardClones: Map<string, HTMLElement>;
+    },
+    action?: BattleAction,
+  ) => {
     const explosionVisuals: Array<{
       event: Extract<BattleEvent, { type: 'logistics-exploded' }>;
       sourceRect: DOMRect;
@@ -1464,45 +1983,74 @@ export function mountBattleScreen(
       sourceSnapshot: HTMLElement | null;
     }> = [];
     let dispatchedEvents: BattleEvent[] = [];
+    let newEntries: BattleLogEntry[] = [];
+
+    if ('state' in outcome && 'events' in outcome) {
+      dispatchedEvents = outcome.events;
+      for (const event of outcome.events) {
+        if (event.type !== 'logistics-exploded') continue;
+        const sourceRect =
+          snapshot.preBoardRects.get(event.cardUid) ??
+          new DOMRect(innerWidth / 2, innerHeight / 2, 60, 80);
+        const targetRects = new Map<string, DOMRect>();
+        for (const uid of event.targets) {
+          const rect = snapshot.preBoardRects.get(uid);
+          if (rect) targetRects.set(uid, rect);
+        }
+        explosionVisuals.push({
+          event,
+          sourceRect,
+          targetRects,
+          sourceSnapshot: snapshot.preBoardClones.get(event.cardUid) ?? null,
+        });
+      }
+      state = outcome.state;
+      newEntries = battleEventsToLog(outcome.events, outcome.state);
+      logEntries = [...logEntries, ...newEntries];
+    } else {
+      state = outcome;
+    }
+
+    selectedCardUid = null;
+    selection = null;
+    confirmation = null;
+    errorMessage = '';
+    render();
+
+    if (dispatchedEvents.length > 0) {
+      animateFortificationEvents(root, dispatchedEvents);
+      animateTableEvents(
+        root,
+        dispatchedEvents,
+        newEntries,
+        snapshot.preBoardRects,
+        snapshot.preBoardClones,
+        action,
+      );
+    }
+    for (const visual of explosionVisuals) {
+      animateLogisticsExplosion(
+        root,
+        visual.event,
+        visual.sourceRect,
+        visual.targetRects,
+        visual.sourceSnapshot,
+        action?.type === 'FIRE_ARTILLERY' ? 480 : 0,
+      );
+    }
+  };
+
+  const dispatch = (action: BattleAction) => {
+    const snapshot = captureBoardSnapshot();
     try {
       const outcome = onAction(action);
-      if ('state' in outcome && 'events' in outcome) {
-        dispatchedEvents = outcome.events;
-        for (const event of outcome.events) {
-          if (event.type !== 'logistics-exploded') continue;
-          const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`);
-          const sourceRect = source?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, innerHeight / 2, 60, 80);
-          const targetRects = new Map<string, DOMRect>();
-          for (const uid of event.targets) {
-            const target = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(uid)}"]`);
-            if (target) targetRects.set(uid, target.getBoundingClientRect());
-          }
-          explosionVisuals.push({ event, sourceRect, targetRects, sourceSnapshot: source?.cloneNode(true) as HTMLElement | null });
-        }
-        state = outcome.state;
-        logEntries = [
-          ...logEntries,
-          ...battleEventsToLog(outcome.events, outcome.state),
-        ];
-      } else {
-        state = outcome;
-      }
-      selectedCardUid = null;
-      selection = null;
-      confirmation = null;
-      errorMessage = '';
+      commitOutcome(outcome, snapshot, action);
     } catch (error) {
       if (!(error instanceof BattleActionError || error instanceof RangeError)) {
         throw error;
       }
       errorMessage = error.message;
-    }
-    render();
-    if (dispatchedEvents.length > 0) {
-      animateFortificationEvents(root, dispatchedEvents);
-    }
-    for (const visual of explosionVisuals) {
-      animateLogisticsExplosion(root, visual.event, visual.sourceRect, visual.targetRects, visual.sourceSnapshot, action.type === 'FIRE_ARTILLERY' ? 480 : 0);
+      render();
     }
   };
   const handleClick = (event: MouseEvent) => {
@@ -1960,6 +2508,23 @@ export function mountBattleScreen(
       selection = null;
       errorMessage = '';
       render();
+    },
+    applyOutcome(outcome, action) {
+      if (action?.type === 'FIRE_ARTILLERY' && action.actor === 'ai') {
+        const intercepted = state.sides.player.fortification !== null && !action.targetFortification;
+        animateArtilleryShot(
+          root,
+          action.sourceCardUid,
+          action.cardUid ?? null,
+          {
+            intercepted,
+            directFortification: action.targetFortification === true,
+            targetSide: 'player',
+          },
+        );
+      }
+      const snapshot = captureBoardSnapshot();
+      commitOutcome(outcome, snapshot, action);
     },
     destroy() {
       root.removeEventListener('click', handleClick);

@@ -538,38 +538,73 @@ function startBattle(
   battleController?.destroy();
   let state = restoredState ?? createStandardBattleState(createSeed(), options);
   saveBattleState(localStorage, state);
-  battleController = mountBattleScreen(
+  let aiTurnTimer: number | null = null;
+  let aiStepCount = 0;
+  let destroyed = false;
+
+  const clearAiTimer = (): void => {
+    if (aiTurnTimer !== null) {
+      window.clearTimeout(aiTurnTimer);
+      aiTurnTimer = null;
+    }
+  };
+
+  const scheduleNextAiStep = (isFollowUpStep = false): void => {
+    clearAiTimer();
+    if (destroyed || state.activePlayer !== 'ai' || state.phase !== 'AI_TURN') {
+      aiStepCount = 0;
+      return;
+    }
+    if (aiStepCount >= 256) {
+      throw new RangeError('AI turn exceeded 256 actions');
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const playerPassed = state.sides.player.passed;
+    const delay = reduced
+      ? 160
+      : playerPassed
+        ? 430
+        : isFollowUpStep
+          ? 600
+          : 780;
+    aiTurnTimer = window.setTimeout(() => {
+      aiTurnTimer = null;
+      if (destroyed || state.activePlayer !== 'ai' || state.phase !== 'AI_TURN') {
+        return;
+      }
+      aiStepCount += 1;
+      const aiAction = chooseAiAction(state, 'ai');
+      const aiResult = applyBattleAction(state, aiAction);
+      state = aiResult.state;
+      saveBattleState(localStorage, state);
+      if (campaignState) {
+        saveCampaign(localStorage, campaignState, Date.now(), state);
+      }
+      battleController?.applyOutcome(aiResult, aiAction);
+      scheduleNextAiStep(true);
+    }, delay);
+  };
+
+  const rawController = mountBattleScreen(
     root,
     state,
     (action) => {
+      clearAiTimer();
       const previousState = state;
-      const events: BattleEvent[] = [];
-      let nextState = state;
       try {
-        let result = applyBattleAction(nextState, action);
-        nextState = result.state;
-        events.push(...result.events);
-        let aiActions = 0;
-        while (nextState.activePlayer === 'ai' && nextState.phase === 'AI_TURN') {
-          if (aiActions >= 256) {
-            throw new RangeError('AI turn exceeded 256 actions');
-          }
-          aiActions++;
-          result = applyBattleAction(
-            nextState,
-            chooseAiAction(nextState, 'ai'),
-          );
-          nextState = result.state;
-          events.push(...result.events);
+        const result = applyBattleAction(state, action);
+        state = result.state;
+        saveBattleState(localStorage, state);
+        if (campaignState) {
+          saveCampaign(localStorage, campaignState, Date.now(), state);
         }
+        aiStepCount = 0;
+        scheduleNextAiStep(false);
+        return result;
       } catch (error) {
         state = previousState;
         throw error;
       }
-      state = nextState;
-      saveBattleState(localStorage, state);
-      if (campaignState) saveCampaign(localStorage, campaignState, Date.now(), state);
-      return { state, events };
     },
     (finalState) => {
       battleController?.destroy();
@@ -582,6 +617,15 @@ function startBattle(
     boardId,
     battleContext,
   );
+  battleController = {
+    ...rawController,
+    destroy() {
+      destroyed = true;
+      clearAiTimer();
+      rawController.destroy();
+    },
+  };
+  scheduleNextAiStep(false);
   startMusicForFaction(state.sides.player.factionId);
 }
 

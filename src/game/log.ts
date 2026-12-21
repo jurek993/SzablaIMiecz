@@ -163,7 +163,7 @@ function describeEvent(
       return `${playerName(event.actor)} używa Dowódcy: ${name}.`;
     }
     case 'order-triggered':
-      return `Rozkaz ${orderName(event.order)} gracza ${playerName(event.actor)} zostaje wykonany.`;
+      return `${playerName(event.actor)} wykonuje rozkaz: ${orderName(event.order)}.`;
     case 'card-moved':
       return `${playerName(event.actor)} przesuwa ${cardName(names, event.cardUid)}: ${rowName(event.fromRow)} → ${rowName(event.toRow)}.`;
     case 'cards-exchanged':
@@ -206,7 +206,7 @@ function describeEvent(
       return `Wywiad (${playerName(event.actor)}): ${hand || 'brak kart'}; Ukryty odwód: ${reserve}.`;
     }
     case 'spy-placed':
-      return `${playerName(event.actor)} wysyła Szpiega ${cardName(names, event.cardUid)} do ${rowGenitive(event.row)} gracza ${playerName(event.target)}.`;
+      return `${playerName(event.actor)} wysyła Szpiega ${cardName(names, event.cardUid)} do ${rowGenitive(event.row)} (${playerName(event.target)}).`;
     case 'unit-captured':
       return `${playerName(event.actor)} przejmuje ${cardName(names, event.cardUid)} od ${playerName(event.from)} w ${rowLocative(event.row)}.`;
     case 'unit-revived':
@@ -240,6 +240,212 @@ function describeEvent(
       throw new RangeError(`Unsupported battle event: ${exhaustive}`);
     }
   }
+}
+
+export type BattleLogTone =
+  | 'play'
+  | 'damage'
+  | 'death'
+  | 'boost'
+  | 'shield'
+  | 'order'
+  | 'weather'
+  | 'round'
+  | 'info';
+
+export interface BattleLogVisualItem {
+  icon: string;
+  tone: BattleLogTone;
+  text: string;
+}
+
+export interface BattleLogGroup {
+  stepNumber: number | null;
+  side: PlayerId | 'round';
+  badgeLabel: string;
+  headline: BattleLogVisualItem;
+  effects: BattleLogVisualItem[];
+}
+
+export function classifyBattleEvent(event: BattleEvent): {
+  icon: string;
+  tone: BattleLogTone;
+} {
+  switch (event.type) {
+    case 'card-played':
+      return { icon: '🃏', tone: 'play' };
+    case 'fortification-played':
+    case 'fortification-regenerated':
+      return { icon: '🛡️', tone: 'shield' };
+    case 'fortification-damaged':
+      return { icon: '🛡️', tone: 'damage' };
+    case 'fortification-destroyed':
+      return { icon: '🧱', tone: 'death' };
+    case 'fortification-retaliation-missed':
+    case 'fortification-retaliation-pending':
+      return { icon: '⚔️', tone: 'order' };
+    case 'damage-applied':
+    case 'logistics-exploded':
+    case 'row-debuff-changed':
+      return { icon: '💥', tone: 'damage' };
+    case 'unit-died':
+    case 'card-discarded':
+    case 'boar-fled':
+      return { icon: '💀', tone: 'death' };
+    case 'card-boosted':
+    case 'unit-revived':
+    case 'boar-helped':
+      return { icon: '✨', tone: 'boost' };
+    case 'horn-activated':
+      return { icon: '📯', tone: 'boost' };
+    case 'horn-broken':
+      return { icon: '📯', tone: 'damage' };
+    case 'morale-changed':
+      return {
+        icon: event.delta > 0 ? '📈' : '📉',
+        tone: event.delta > 0 ? 'boost' : 'damage',
+      };
+    case 'order-selected':
+    case 'order-triggered':
+      return { icon: '📣', tone: 'order' };
+    case 'leader-used':
+      return { icon: '👑', tone: 'order' };
+    case 'weather-changed':
+      return { icon: '🌦️', tone: 'weather' };
+    case 'fire-changed':
+      return { icon: '🔥', tone: event.delta > 0 ? 'boost' : 'info' };
+    case 'powder-changed':
+      return {
+        icon: event.reason === 'shot' ? '🎯' : '🛢️',
+        tone: event.reason === 'shot' ? 'order' : 'info',
+      };
+    case 'spy-placed':
+    case 'scout-revealed':
+    case 'hand-card-revealed':
+      return { icon: '🕵️', tone: 'order' };
+    case 'unit-captured':
+      return { icon: '⛓️', tone: 'damage' };
+    case 'side-passed':
+      return { icon: '🏳️', tone: 'order' };
+    case 'mulligan-finished':
+    case 'round-pending':
+    case 'round-resolved':
+    case 'round-ended':
+    case 'round-started':
+      return { icon: '📜', tone: 'round' };
+    case 'card-moved':
+    case 'cards-exchanged':
+    case 'card-swapped-with-deck':
+    case 'card-returned':
+    case 'cards-drawn':
+    case 'reserve-set':
+    case 'reserve-revealed':
+      return { icon: '⇄', tone: 'info' };
+  }
+}
+
+export function groupBattleLogEntries(
+  entries: readonly BattleLogEntry[],
+): BattleLogGroup[] {
+  type GroupKind =
+    | 'mulligan'
+    | 'round-start'
+    | 'round-end'
+    | 'card-play'
+    | 'action';
+  const groups: Array<BattleLogGroup & { kind: GroupKind }> = [];
+  let moveCounter = 0;
+
+  const pushGroup = (
+    side: PlayerId | 'round',
+    badgeLabel: string,
+    countedMove: boolean,
+    item: BattleLogVisualItem,
+    kind: GroupKind,
+  ): void => {
+    if (countedMove) moveCounter += 1;
+    groups.push({
+      kind,
+      stepNumber: countedMove ? moveCounter : null,
+      side,
+      badgeLabel,
+      headline: item,
+      effects: [],
+    });
+  };
+
+  const sideBadge = (actor: PlayerId): string =>
+    actor === 'player' ? 'TY' : 'WRÓG';
+
+  for (const entry of entries) {
+    const { event, text } = entry;
+    const meta = classifyBattleEvent(event);
+    const visual: BattleLogVisualItem = { ...meta, text };
+    const last = groups.at(-1);
+
+    if (event.type === 'mulligan-finished') {
+      pushGroup('round', 'START', false, visual, 'mulligan');
+      continue;
+    }
+    if (event.type === 'round-started') {
+      pushGroup('round', `RUNDA ${event.round}`, false, visual, 'round-start');
+      continue;
+    }
+    if (event.type === 'round-pending') {
+      pushGroup('round', `KONIEC R${event.round}`, false, visual, 'round-end');
+      continue;
+    }
+    if (
+      (event.type === 'reserve-revealed' ||
+        event.type === 'boar-helped' ||
+        event.type === 'boar-fled' ||
+        event.type === 'round-resolved' ||
+        event.type === 'round-ended') &&
+      last?.kind !== 'round-end'
+    ) {
+      pushGroup('round', 'ROZSTRZYGNIĘCIE', false, visual, 'round-end');
+      continue;
+    }
+    if (event.type === 'card-played' || event.type === 'fortification-played') {
+      pushGroup(event.actor, sideBadge(event.actor), true, visual, 'card-play');
+      continue;
+    }
+    if (
+      event.type === 'order-selected' ||
+      event.type === 'leader-used' ||
+      event.type === 'side-passed'
+    ) {
+      pushGroup(event.actor, sideBadge(event.actor), true, visual, 'action');
+      continue;
+    }
+    if (event.type === 'powder-changed' && event.reason === 'shot') {
+      pushGroup(event.actor, sideBadge(event.actor), true, visual, 'action');
+      continue;
+    }
+    if (
+      (event.type === 'cards-exchanged' || event.type === 'card-moved') &&
+      !(last?.kind === 'card-play' && last.side === event.actor)
+    ) {
+      pushGroup(event.actor, sideBadge(event.actor), true, visual, 'action');
+      continue;
+    }
+
+    if (last) {
+      last.effects.push(visual);
+    } else {
+      const fallbackSide: PlayerId | 'round' =
+        'actor' in event ? event.actor : 'round';
+      pushGroup(
+        fallbackSide,
+        fallbackSide === 'round' ? 'BITWA' : sideBadge(fallbackSide),
+        fallbackSide !== 'round',
+        visual,
+        'action',
+      );
+    }
+  }
+
+  return groups.map(({ kind: _kind, ...group }) => group);
 }
 
 export function battleEventsToLog(

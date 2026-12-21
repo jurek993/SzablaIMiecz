@@ -783,7 +783,7 @@ test('battle screen resolves a round and starts the next one through the engine'
   await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
   await expect(page.getByRole('status')).toContainText('Wynik rundy:');
   await page.getByRole('button', { name: 'Następna runda' }).click();
-  await expect(page.locator('#roundBadge')).toHaveText('R2');
+  await expect(page.locator('#roundBadge')).toHaveText('Runda 2');
 });
 
 test('battle screen ends the match and invokes the menu exit callback', async ({

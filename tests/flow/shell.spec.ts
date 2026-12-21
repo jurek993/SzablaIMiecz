@@ -46,7 +46,7 @@ test('starts a seeded engine battle from the application menu', async ({
   await startDefaultBattle(page);
 
   await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
-  await expect(page.locator('#roundBadge')).toHaveText('R1');
+  await expect(page.locator('#roundBadge')).toHaveText('Runda 1');
   await expect(page.locator('#playerHand .hand-card')).toHaveCount(10);
   await expect(page.locator('#passBtn')).toBeEnabled();
 
