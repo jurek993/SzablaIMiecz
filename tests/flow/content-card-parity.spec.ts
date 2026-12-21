@@ -8,11 +8,12 @@ declare global {
 test('new artillery data preserves existing card identities and names', async ({ page }) => {
   await page.goto('/legacy/game-reference.html');
   const legacyCards = await page.evaluate(() => window.CardRegistry.all()) as Array<{ id: string; name: string }>;
-  expect(CARD_DEFINITIONS).toHaveLength(104);
+  expect(CARD_DEFINITIONS).toHaveLength(109);
   for (const oldCard of legacyCards) {
     const current = CARD_DEFINITIONS.find((card) => card.id === oldCard.id);
     expect(current, `missing legacy card ${oldCard.id}`).toBeDefined();
     expect(current?.name).toBe(oldCard.name);
   }
   expect(CARD_DEFINITIONS.filter((card) => card.artillery)).toHaveLength(6);
+  expect(CARD_DEFINITIONS.filter((card) => card.fortification)).toHaveLength(5);
 });

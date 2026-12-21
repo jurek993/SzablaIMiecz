@@ -44,9 +44,11 @@ function formatSwapLimitNotice(
       return 'Możesz wybrać maksymalnie 1 frakcyjną kartę logistyki.';
     case 'logistics_total':
       return 'Możesz wybrać maksymalnie 2 karty logistyki.';
+    case 'fortification_total':
+      return 'Możesz wybrać maksymalnie 1 Umocnienie w talii.';
     case 'combined_total':
     default:
-      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki (po 1 frakcyjnej każdego typu) i 5 łącznie.';
+      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki, 1 Umocnienie (po 1 frakcyjnej każdego typu) i 5 łącznie.';
   }
 }
 

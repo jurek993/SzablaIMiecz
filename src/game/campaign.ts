@@ -145,6 +145,7 @@ export type HistoricalSwapLimitViolation =
   | 'artillery_faction'
   | 'logistics_total'
   | 'logistics_faction'
+  | 'fortification_total'
   | 'combined_total';
 
 export interface HistoricalSwapLimitResult {
@@ -154,7 +155,7 @@ export interface HistoricalSwapLimitResult {
 }
 
 export const HISTORICAL_SWAP_LIMIT_MESSAGE =
-  'A deck may contain at most two artillery and two logistics cards, at most one faction card of each type, and at most five cards of both types combined';
+  'A deck may contain at most two artillery and two logistics cards, at most one fortification card, at most one faction card of each type, and at most five cards of new types combined';
 
 export function validateHistoricalSwapLimits(
   factionId: string,
@@ -173,6 +174,9 @@ export function validateHistoricalSwapLimits(
   const factionLogistics = logisticsCards.filter(
     (card) => card?.poolGroup === factionId,
   );
+  const fortificationCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.fortification === true);
 
   if (factionArtillery.length > 1) {
     return {
@@ -202,7 +206,14 @@ export function validateHistoricalSwapLimits(
       message: HISTORICAL_SWAP_LIMIT_MESSAGE,
     };
   }
-  if (artilleryCards.length + logisticsCards.length > 5) {
+  if (fortificationCards.length > 1) {
+    return {
+      valid: false,
+      violation: 'fortification_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (artilleryCards.length + logisticsCards.length + fortificationCards.length > 5) {
     return {
       valid: false,
       violation: 'combined_total',

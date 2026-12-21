@@ -27,6 +27,8 @@ export const CardDefinitionSchema = z
     immovable: z.boolean().optional(),
     logistics: z.boolean().optional(),
     explosionDamage: z.number().int().positive().optional(),
+    fortification: z.boolean().optional(),
+    defense: z.number().int().positive().optional(),
     powderOnPlay: z.number().int().positive().optional(),
     fireOnPlay: z.number().int().nonnegative().optional(),
     lore: z.string().optional(),

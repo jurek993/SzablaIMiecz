@@ -41,11 +41,19 @@ const DEFAULT_FACTION_LOGISTICS: Record<string, string> = {
   ottoman: 'hist_os_cebeci',
 };
 
+const DEFAULT_FACTION_FORTIFICATION: Record<string, string> = {
+  poland: 'hist_pl_jasna_gora',
+  france: 'hist_fr_linie_vaubana',
+  spain: 'hist_es_tercio_szyk',
+  ottoman: 'hist_os_tabor_janczarski',
+};
+
 function defaultHistoricalSwaps(factionId: string): HistoricalCardSwaps {
   return {
     faction: [
       DEFAULT_FACTION_ARTILLERY[factionId] ?? 'hist_pl_dziala_koronne',
       DEFAULT_FACTION_LOGISTICS[factionId] ?? 'hist_pl_wozy_amunicyjne',
+      DEFAULT_FACTION_FORTIFICATION[factionId] ?? 'hist_pl_jasna_gora',
     ],
     neutral: ['hist_nt_artyl_polowa', 'hist_nt_woz_beczki_prochu'],
   };

@@ -1,6 +1,7 @@
 import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import {
   applyBattleAction,
+  canFortificationIntercept,
   type BattleOrder,
   type BattlePhase,
   type BattleRow,
@@ -95,6 +96,15 @@ export interface ArtilleryTargetCandidate extends BattleTargetCandidate {
   shotDamage: number;
 }
 
+export interface ArtilleryFortificationTarget {
+  uid: string;
+  definitionId: string;
+  name: string;
+  defense: number;
+  maxDefense: number;
+  shotDamage: number;
+}
+
 export interface ArtilleryFireStatus {
   canFire: boolean;
   reason: ArtilleryBlockReason | null;
@@ -102,6 +112,27 @@ export interface ArtilleryFireStatus {
   baseShotDamage: number;
   ownSiegeMoraleDelta: number;
   targets: ArtilleryTargetCandidate[];
+  fortificationTarget: ArtilleryFortificationTarget | null;
+}
+
+export interface FortificationPlayDescription {
+  defense: number;
+  interceptsSummary: string;
+  factionEffect: string;
+  powderOverflow: boolean;
+  lines: string[];
+}
+
+export interface ArtilleryShotPreviewSummary {
+  text: string;
+  shortText: string;
+  intercepted: boolean;
+  fortificationFalls: boolean;
+  defenseBefore?: number;
+  defenseAfter?: number;
+  beforeStrength?: number;
+  afterStrength?: number;
+  unitKilled?: boolean;
 }
 
 export interface BattlePlaySelection {
@@ -137,6 +168,18 @@ export interface LogisticsPlayDescription {
   explosionDamage: number;
   explosionTargets: LogisticsExplosionTargetPreview[];
   lines: string[];
+}
+
+export function getFortificationPlayBlockReason(
+  state: BattleState,
+  actor: PlayerId,
+  definition: CardDefinition,
+): string | null {
+  if (!definition.fortification) return null;
+  const side = state.sides[actor];
+  if (side.fortification) return 'Umocnienie już stoi';
+  if (side.fortificationDestroyed) return 'Umocnienie zniszczone w tej bitwie';
+  return null;
 }
 
 export function getPlayableRows(definition: CardDefinition): BattleRow[] {
@@ -486,6 +529,7 @@ export function getArtilleryFireStatus(
       baseShotDamage: 0,
       ownSiegeMoraleDelta: 0,
       targets: [],
+      fortificationTarget: null,
     };
   }
 
@@ -496,10 +540,29 @@ export function getArtilleryFireStatus(
   const ownSiegeMoraleDelta =
     sourceDefinition.id === 'hist_os_wielka_bombarda' ? -1 : 0;
 
+  const enemyFort = state.sides[opponent].fortification;
+  const enemyFortDef = enemyFort
+    ? cardDefinitions.get(enemyFort.definitionId)
+    : undefined;
+  const fortificationTarget: ArtilleryFortificationTarget | null =
+    enemyFort && enemyFortDef
+      ? {
+          uid: enemyFort.uid,
+          definitionId: enemyFort.definitionId,
+          name: enemyFortDef.name,
+          defense: enemyFort.defense,
+          maxDefense: enemyFort.maxDefense,
+          shotDamage: baseShotDamage,
+        }
+      : null;
+
   const targets: ArtilleryTargetCandidate[] = BATTLE_ROWS.flatMap((row) =>
     state.sides[opponent].board[row].flatMap((card) => {
       const targetDefinition = getCardDefinition(card);
       if (targetDefinition.special || targetDefinition.traitor) return [];
+      const intercepted =
+        enemyFort !== null &&
+        canFortificationIntercept(enemyFort.definitionId, 'artillery', row);
       return [
         {
           uid: card.uid,
@@ -507,9 +570,10 @@ export function getArtilleryFireStatus(
           row,
           card,
           definition: targetDefinition,
-          shotDamage: targetDefinition.hero
-            ? Math.max(0, baseShotDamage - 1)
-            : baseShotDamage,
+          shotDamage:
+            targetDefinition.hero && !intercepted
+              ? Math.max(0, baseShotDamage - 1)
+              : baseShotDamage,
         },
       ];
     }),
@@ -529,7 +593,7 @@ export function getArtilleryFireStatus(
     reason = 'insufficient-powder';
   } else if (side.artilleryShotUsedRound) {
     reason = 'already-fired';
-  } else if (targets.length === 0) {
+  } else if (targets.length === 0 && !fortificationTarget) {
     reason = 'no-target';
   }
 
@@ -540,6 +604,7 @@ export function getArtilleryFireStatus(
     baseShotDamage,
     ownSiegeMoraleDelta,
     targets,
+    fortificationTarget,
   };
 }
 
@@ -554,6 +619,9 @@ export function isPlaySelectionComplete(
   if (!card) return false;
   const definition = cardDefinitions.get(card.definitionId);
   if (!definition) return false;
+  if (getFortificationPlayBlockReason(state, actor, definition) !== null) {
+    return false;
+  }
 
   const isReserve = selection.targetCardUid === 'RESERVE';
   if (isReserve) {
@@ -857,5 +925,148 @@ export function describeLogisticsPlay(
     explosionDamage,
     explosionTargets,
     lines,
+  };
+}
+
+export function describeFortificationPlay(
+  state: BattleState,
+  actor: PlayerId,
+  definition: CardDefinition,
+): FortificationPlayDescription | null {
+  if (!definition.fortification) return null;
+  const side = state.sides[actor];
+  const defense = definition.defense ?? 4;
+  const interceptsMelee = definition.id === 'hist_es_tercio_szyk';
+  const interceptsSummary = interceptsMelee
+    ? 'Przechwytuje ostrzał, artylerię, wybuchy, efekty dystansowe i efekty wręcz w Walkę Wręcz; nie przechwytuje pogody, Pożogi, przejęcia, morale ani utraty Prochu.'
+    : 'Przechwytuje ostrzał, artylerię, wybuchy i efekty dystansowe; nie przechwytuje pogody, Pożogi, przejęcia, morale, utraty Prochu ani efektów wręcz.';
+  let factionEffect = '';
+  let powderOverflow = false;
+  switch (definition.id) {
+    case 'hist_pl_jasna_gora':
+      factionEffect = 'Po zniszczeniu: morale Walki Wręcz właściciela +1.';
+      break;
+    case 'hist_fr_linie_vaubana':
+      factionEffect = 'Od następnej rundy na starcie każdej rundy odzyskuje 1 Obrony (maks. 4).';
+      break;
+    case 'hist_es_tercio_szyk':
+      factionEffect = 'Jako jedyne Umocnienie przechwytuje także obrażenia z efektów wręcz w Walkę Wręcz.';
+      break;
+    case 'hist_os_tabor_janczarski':
+      factionEffect = 'Po zniszczeniu zadaje 2 obrażenia najsilniejszej wrogiej jednostce Walki Wręcz.';
+      break;
+    case 'hist_nt_tabor_wojenny': {
+      const powderAfter = Math.min(3, side.powder + 1);
+      powderOverflow = side.powder >= 3;
+      factionEffect = powderOverflow
+        ? 'Przy zagraniu +1 Proch (maks. 3). Uwaga: Proch pełny (3/3), nadwyżka przepada.'
+        : `Przy zagraniu +1 Proch (będziesz mieć ${powderAfter}/3).`;
+      break;
+    }
+  }
+  const lines = [
+    `Obrona: ${defense}/${defense} (trwa całą bitwę)`,
+    interceptsSummary,
+    ...(factionEffect ? [factionEffect] : []),
+  ];
+  return {
+    defense,
+    interceptsSummary,
+    factionEffect,
+    powderOverflow,
+    lines,
+  };
+}
+
+export function describeArtilleryShotPreview(
+  state: BattleState,
+  actor: PlayerId,
+  sourceCardUid: string,
+  target:
+    | { targetFortification: true }
+    | { targetFortification?: false; row: BattleRow; cardUid: string },
+): ArtilleryShotPreviewSummary {
+  const opponent = getOpponent(actor);
+  const result = applyBattleAction(structuredClone(state), {
+    type: 'FIRE_ARTILLERY',
+    actor,
+    sourceCardUid,
+    target: opponent,
+    ...(target.targetFortification
+      ? { targetFortification: true }
+      : { row: target.row, cardUid: target.cardUid }),
+  });
+  const fortDamageEvent = result.events.find(
+    (event): event is Extract<typeof event, { type: 'fortification-damaged' }> =>
+      event.type === 'fortification-damaged' && event.target === opponent,
+  );
+  const fortDestroyed = result.events.some(
+    (event) => event.type === 'fortification-destroyed' && event.target === opponent,
+  );
+
+  if (target.targetFortification && fortDamageEvent) {
+    const shortText = `Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}${fortDestroyed ? ' · zniszczenie' : ''}`;
+    return {
+      text: fortDestroyed
+        ? `Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}. Umocnienie padnie.`
+        : `Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}`,
+      shortText,
+      intercepted: false,
+      fortificationFalls: fortDestroyed,
+      defenseBefore: fortDamageEvent.defenseBefore,
+      defenseAfter: fortDamageEvent.defenseAfter,
+    };
+  }
+
+  if (!target.targetFortification) {
+    const unitBefore = state.sides[opponent].board[target.row].find(
+      (c) => c.uid === target.cardUid,
+    );
+    const unitDef = unitBefore ? getCardDefinition(unitBefore) : undefined;
+    if (fortDamageEvent && fortDamageEvent.intercepted && unitDef) {
+      const fortName =
+        cardDefinitions.get(fortDamageEvent.definitionId)?.name ??
+        fortDamageEvent.definitionId;
+      const baseText = `Strzał trafi w ${fortName}: Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}, ${unitDef.name} nietknięta`;
+      const text = fortDestroyed
+        ? `${baseText}. Umocnienie padnie, nadmiar nie przechodzi`
+        : baseText;
+      return {
+        text,
+        shortText: `🛡️ ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}${fortDestroyed ? ' · mur padnie' : ''}`,
+        intercepted: true,
+        fortificationFalls: fortDestroyed,
+        defenseBefore: fortDamageEvent.defenseBefore,
+        defenseAfter: fortDamageEvent.defenseAfter,
+      };
+    }
+
+    const unitAfter = result.state.sides[opponent].board[target.row].find(
+      (c) => c.uid === target.cardUid,
+    );
+    const beforeStrength = unitBefore
+      ? scoreBattleCard(state, opponent, target.row, unitBefore)
+      : 0;
+    const afterStrength = unitAfter
+      ? scoreBattleCard(result.state, opponent, target.row, unitAfter)
+      : 0;
+    const unitKilled = !unitAfter;
+    const shortText = `${beforeStrength} → ${afterStrength}${unitKilled ? ' · zniszczenie' : ''}`;
+    return {
+      text: shortText,
+      shortText,
+      intercepted: false,
+      fortificationFalls: false,
+      beforeStrength,
+      afterStrength,
+      unitKilled,
+    };
+  }
+
+  return {
+    text: '',
+    shortText: '',
+    intercepted: false,
+    fortificationFalls: false,
   };
 }

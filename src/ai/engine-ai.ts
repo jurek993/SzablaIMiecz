@@ -14,6 +14,7 @@ import {
   getAvailableOrders,
   getCardTargetCandidates,
   getCountermarchPositions,
+  getFortificationPlayBlockReason,
   getHandExchangeCandidates,
   getHerreruelosPositions,
   getPlayableRows,
@@ -119,9 +120,48 @@ function chooseArtilleryShot(
 
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
   const opponentPassed = state.sides[opponent].passed;
+  const causesPanic =
+    gun.status.ownSiegeMoraleDelta < 0 && side.morale.siege <= -1;
+  const strongerHandPlay =
+    gun.definition.id === 'hist_es_dziala_mediolanu' &&
+    side.hand.some((card) => definitionFor(card.definitionId).str > 5) &&
+    side.powder - gun.status.shotCost <= 0;
+
+  if (gun.status.fortificationTarget) {
+    const fort = gun.status.fortificationTarget;
+    const destroysWall = gun.status.baseShotDamage >= fort.defense;
+    const hasValuableTargetsBehindWall = gun.status.targets.some(
+      (target) => scoreBattleCard(state, opponent, target.row, target.card) >= 5,
+    );
+    if (
+      !strongerHandPlay &&
+      !causesPanic &&
+      (destroysWall || (hasValuableTargetsBehindWall && fort.defense <= gun.status.baseShotDamage + 1 && (state.round > 1 || opponentPassed)))
+    ) {
+      return {
+        type: 'FIRE_ARTILLERY',
+        actor,
+        sourceCardUid: gun.card.uid,
+        target: opponent,
+        targetFortification: true,
+      };
+    }
+    return undefined;
+  }
 
   const candidates = gun.status.targets
     .map((target) => {
+      const preview = previewBattleAction(state, {
+        type: 'FIRE_ARTILLERY',
+        actor,
+        sourceCardUid: gun.card.uid,
+        target: opponent,
+        row: target.row,
+        cardUid: target.uid,
+      });
+      const surviving = preview.state.sides[opponent].board[target.row].find(
+        (card) => card.uid === target.uid,
+      );
       const remaining =
         target.definition.str +
         target.card.bonus +
@@ -130,7 +170,7 @@ function chooseArtilleryShot(
       return {
         ...target,
         remaining,
-        killable: target.shotDamage >= remaining,
+        killable: !surviving,
       };
     })
     .filter(({ killable }) => opponentPassed || killable)
@@ -142,13 +182,7 @@ function chooseArtilleryShot(
     return undefined;
   }
 
-  const causesPanic =
-    gun.status.ownSiegeMoraleDelta < 0 && side.morale.siege <= -1;
   const killsHero = target.definition.hero === true && target.killable;
-  const strongerHandPlay =
-    gun.definition.id === 'hist_es_dziala_mediolanu' &&
-    side.hand.some((card) => definitionFor(card.definitionId).str > 5) &&
-    side.powder - gun.status.shotCost <= 0;
 
   if (strongerHandPlay || (causesPanic && !killsHero)) {
     return undefined;
@@ -377,6 +411,19 @@ export function chooseAiAction(
     throw new RangeError(`${actor} is not the active player`);
   }
 
+  if (state.pendingFortificationRetaliation?.chooser === actor) {
+    const pending = state.pendingFortificationRetaliation;
+    const targetCardUid = pending.candidateUids[0];
+    if (!targetCardUid) {
+      throw new RangeError('Pending fortification retaliation has no candidates');
+    }
+    return {
+      type: 'RESOLVE_FORTIFICATION_RETALIATION',
+      actor,
+      targetCardUid,
+    };
+  }
+
   const side = state.sides[actor];
   const artilleryShot = chooseArtilleryShot(state, actor);
   if (artilleryShot) return artilleryShot;
@@ -428,14 +475,44 @@ export function chooseAiAction(
   const selectedOrder = orderAction(state, actor);
   if (selectedOrder) return selectedOrder;
 
-  const candidateActions = side.hand.map((card) => {
-    const action = playAction(state, actor, card.uid);
-    return {
-      action,
-      value: rateAction(state, actor, action),
-      definition: definitionFor(card.definitionId),
-    };
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const opponentSide = state.sides[opponent];
+  const opponentHasArtilleryOrDamage =
+    opponentSide.board.siege.some((card) => definitionFor(card.definitionId).artillery) ||
+    opponentSide.board.siege.length > 0 ||
+    opponentSide.powder >= 1;
+  const playableFortification = side.hand.find((card) => {
+    const def = definitionFor(card.definitionId);
+    return (
+      def.fortification === true &&
+      getFortificationPlayBlockReason(state, actor, def) === null
+    );
   });
+  if (
+    playableFortification &&
+    state.round <= 2 &&
+    (opponentHasArtilleryOrDamage || state.round === 2)
+  ) {
+    return playAction(state, actor, playableFortification.uid);
+  }
+
+  const candidateActions = side.hand
+    .filter(
+      (card) =>
+        getFortificationPlayBlockReason(
+          state,
+          actor,
+          definitionFor(card.definitionId),
+        ) === null,
+    )
+    .map((card) => {
+      const action = playAction(state, actor, card.uid);
+      return {
+        action,
+        value: rateAction(state, actor, action),
+        definition: definitionFor(card.definitionId),
+      };
+    });
   const selected = candidateActions
     .sort(
       (left, right) =>
@@ -443,7 +520,7 @@ export function chooseAiAction(
         right.definition.str - left.definition.str ||
         left.action.cardUid.localeCompare(right.action.cardUid),
     )[0];
-  if (!selected) throw new RangeError(`${actor} has no playable card`);
+  if (!selected) return { type: 'PASS', actor };
   return selected.action;
 }
 

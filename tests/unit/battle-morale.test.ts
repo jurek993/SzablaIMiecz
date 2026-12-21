@@ -31,6 +31,8 @@ function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
     grave: [],
     board: { close: cards, ranged: [], siege: [] },
     reserve: null,
+    fortification: null,
+    fortificationDestroyed: false,
     morale: { close: moraleLevel, ranged: moraleLevel, siege: moraleLevel },
     rowDebuff: { close: 0, ranged: 0, siege: 0 },
   };

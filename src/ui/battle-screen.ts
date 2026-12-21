@@ -20,12 +20,15 @@ import { BattleActionError } from '../game/battle';
 import {
   canPlayToReserve,
   canSpendFireBoost,
+  describeArtilleryShotPreview,
+  describeFortificationPlay,
   describeLogisticsPlay,
   doesPlayTriggerSalwa,
   getArtilleryFireStatus,
   getAvailableOrders,
   getCardTargetCandidates,
   getCountermarchPositions,
+  getFortificationPlayBlockReason,
   getGraveTargetCandidates,
   getHandDiscardCandidates,
   getHandExchangeCandidates,
@@ -179,15 +182,25 @@ function cardMarkup(
       const selected = mulliganSelected;
       return `<button type="button" class="${classes} mulligan-card${selected ? ' mulligan-picked' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wymień kartę ${escapeHtml(definition.name)}" aria-pressed="${selected}">${contents}</button>`;
     }
+    const fortBlockReason =
+      player === 'player'
+        ? getFortificationPlayBlockReason(state, 'player', definition)
+        : null;
     const canDrag =
+      !fortBlockReason &&
       player === 'player' &&
       state.phase === 'PLAYER_TURN' &&
       state.activePlayer === 'player' &&
       !state.sides.player.passed;
-    const artilleryDetails = definition.artillery
-      ? `title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}"`
+    const cardTitle = fortBlockReason
+      ? `title="${escapeHtml(fortBlockReason)}"`
+      : definition.artillery || definition.fortification
+        ? `title="${escapeHtml([definition.desc, definition.flavor, definition.lore].filter(Boolean).join(' ') || definition.name)}"`
+        : '';
+    const blockOverlay = fortBlockReason
+      ? `<span class="card-block-reason">${escapeHtml(fortBlockReason)}</span>`
       : '';
-    return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}" ${artilleryDetails}>${contents}</button>`;
+    return `<button type="button" class="${classes}${fortBlockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${fortBlockReason ? ` — ${escapeHtml(fortBlockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${fortBlockReason ? 'disabled' : ''} ${cardTitle}>${contents}${blockOverlay}</button>`;
   }
   if (player === 'ai' && artillerySourceUid) {
     const artilleryStatus = getArtilleryFireStatus(
@@ -199,25 +212,107 @@ function cardMarkup(
       artilleryStatus.canFire &&
       artilleryStatus.targets.some((target) => target.uid === instance.uid);
     if (isTarget) {
-      const preview = previewBattleAction(state, {
-        type: 'FIRE_ARTILLERY',
-        actor: 'player',
-        sourceCardUid: artillerySourceUid,
-        target: 'ai',
-        row,
-        cardUid: instance.uid,
-      });
-      const after = preview.state.sides.ai.board[row].find(
-        (candidate) => candidate.uid === instance.uid,
+      const shotPreview = describeArtilleryShotPreview(
+        state,
+        'player',
+        artillerySourceUid,
+        { row, cardUid: instance.uid },
       );
-      const beforeStrength = scoreBattleCard(state, 'ai', row, instance);
-      const afterStrength = after
-        ? scoreBattleCard(preview.state, 'ai', row, after)
-        : 0;
-      return `<button type="button" class="${classes} artillery-target-card" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}, ${beforeStrength} do ${afterStrength}${after ? '' : ', zejdzie ze stołu'}"><span class="artillery-target-preview">${beforeStrength} → ${afterStrength}${!after ? ' · zniszczenie' : ''}</span>${contents}${artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
+      return `<button type="button" class="${classes} artillery-target-card${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(shotPreview.text)}" aria-label="${escapeHtml(shotPreview.text)}"><span class="artillery-target-preview">${escapeHtml(shotPreview.shortText)}</span>${contents}${artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
     }
   }
   return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}">${contents}</div>`;
+}
+
+function fortificationSlotMarkup(
+  state: BattleState,
+  player: PlayerId,
+  artillerySourceUid?: string,
+): string {
+  const side = state.sides[player];
+  const fort = side.fortification;
+  const shieldSvg = `<svg class="fort-shield-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6c0 5.2 3.4 9.7 8 11 4.6-1.3 8-5.8 8-11V5l-8-3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+
+  if (!fort && !side.fortificationDestroyed) {
+    return `<div class="fortification-slot fort-empty" data-side="${player}" data-fort-state="empty" aria-label="${player === 'ai' ? 'Umocnienie wroga: brak' : 'Twoje Umocnienie: brak'}">${shieldSvg}<span class="fort-empty-label">Umocnienie</span></div>`;
+  }
+
+  if (!fort && side.fortificationDestroyed) {
+    const destroyedCard = [...side.grave]
+      .reverse()
+      .find((card) => cardDefinitions.get(card.definitionId)?.fortification);
+    const def = destroyedCard
+      ? cardDefinitions.get(destroyedCard.definitionId)
+      : undefined;
+    const maxDefense = def?.defense ?? 4;
+    const artwork = def ? getOptionalGraphicUrl(def.id) : undefined;
+    const segments = Array.from({ length: maxDefense }, () => '<span class="fort-seg cracked" aria-hidden="true"></span>').join('');
+    return `<div class="fortification-slot fort-destroyed fort-stage-destroyed" data-side="${player}" data-fort-state="destroyed" aria-label="${escapeHtml(def?.name ?? 'Umocnienie')} — Zniszczone">
+      ${artwork ? `<div class="fort-thumb-wrap"><img class="fort-thumb" src="${escapeHtml(artwork)}" alt="${escapeHtml(def?.name ?? 'Umocnienie')}" draggable="false"></div>` : shieldSvg}
+      <div class="fort-info">
+        <div class="fort-head"><span class="fort-name">${escapeHtml(def?.name ?? 'Umocnienie')}</span><span class="fort-status-tag">Zniszczone</span></div>
+        <div class="fort-defense-row"><div class="fort-segments">${segments}</div><span class="fort-count">0/${maxDefense}</span></div>
+      </div>
+    </div>`;
+  }
+
+  const def = cardDefinitions.get(fort!.definitionId);
+  const name = def?.name ?? fort!.definitionId;
+  const artwork = getOptionalGraphicUrl(fort!.definitionId);
+  const stageClass =
+    fort!.defense === 1
+      ? 'fort-stage-critical'
+      : fort!.defense <= fort!.maxDefense / 2
+        ? 'fort-stage-damaged'
+        : 'fort-stage-intact';
+  const segments = Array.from({ length: fort!.maxDefense }, (_, i) =>
+    `<span class="fort-seg ${i < fort!.defense ? 'full' : 'cracked'}" style="--seg-index:${i}" aria-hidden="true"></span>`,
+  ).join('');
+  const inner = `
+    ${artwork ? `<div class="fort-thumb-wrap"><img class="fort-thumb" src="${escapeHtml(artwork)}" alt="${escapeHtml(name)}" draggable="false"></div>` : shieldSvg}
+    <div class="fort-info">
+      <div class="fort-head"><span class="fort-name">${escapeHtml(name)}</span></div>
+      <div class="fort-defense-row"><div class="fort-segments">${segments}</div><span class="fort-count">${fort!.defense}/${fort!.maxDefense}</span></div>
+    </div>`;
+
+  if (player === 'ai' && artillerySourceUid) {
+    const status = getArtilleryFireStatus(state, 'player', artillerySourceUid);
+    if (status.canFire && status.fortificationTarget) {
+      const shotPreview = describeArtilleryShotPreview(
+        state,
+        'player',
+        artillerySourceUid,
+        { targetFortification: true },
+      );
+      return `<button type="button" class="fortification-slot fort-active ${stageClass} fortification-true-target" data-side="ai" data-fort-state="active" data-fort-defense="${fort!.defense}" data-action="choose-artillery-fortification" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(name)}: ${escapeHtml(shotPreview.text)}">${inner}<span class="fort-target-preview">${escapeHtml(shotPreview.shortText)}</span></button>`;
+    }
+  }
+
+  return `<div class="fortification-slot fort-active ${stageClass}" data-side="${player}" data-fort-state="active" data-fort-defense="${fort!.defense}" title="${escapeHtml([def?.desc, def?.flavor].filter(Boolean).join(' ') || name)}" aria-label="${escapeHtml(name)}, Obrona ${fort!.defense} z ${fort!.maxDefense}">${inner}</div>`;
+}
+
+function fortificationDomeMarkup(state: BattleState, player: PlayerId): string {
+  if (!state.sides[player].fortification) return '';
+  return `<svg class="fortification-dome" data-side="${player}" viewBox="0 0 1000 320" preserveAspectRatio="none" aria-hidden="true">
+    <path class="fort-dome-arc" d="M 10,308 Q 500,12 990,308" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <path class="fort-dome-glow" d="M 10,308 Q 500,12 990,308" fill="none" stroke="currentColor" stroke-width="6" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
+function retaliationPanelMarkup(state: BattleState): string {
+  const pending = state.pendingFortificationRetaliation;
+  if (!pending || pending.chooser !== 'player') return '';
+  const targetSide = state.sides[pending.targetSide];
+  const buttons = pending.candidateUids
+    .map((uid) => {
+      const card = targetSide.board[pending.row].find((c) => c.uid === uid);
+      if (!card) return '';
+      const def = cardDefinition(card);
+      const strength = scoreBattleCard(state, pending.targetSide, pending.row, card);
+      return `<button type="button" class="action-pill selection-option" data-action="choose-retaliation-target" data-card-uid="${escapeHtml(uid)}">${escapeHtml(def.name)} (siła ${strength})</button>`;
+    })
+    .join('');
+  return `<div class="selection-panel retaliation-panel" role="group" aria-label="Wybór celu odwetu Taboru janczarskiego"><strong>Tabor janczarski — remis siły! Wybierz cel odwetu (2 obrażenia):</strong><div class="selection-group">${buttons}</div></div>`;
 }
 
 function laneMarkup(
@@ -799,8 +894,12 @@ function playSelectionMarkup(
     selection,
   );
   const isSpy = definition.ability === 'spy';
-  const targetSideLabel = isSpy ? `${rowName(selection.row)} wroga` : rowName(selection.row);
-  const metaMarkup = `<div class="selection-meta"><span class="selection-target-row">${isSpy ? '🎯' : '📍'} Rząd: <b>${escapeHtml(targetSideLabel)}</b></span>${definition.desc ? `<span class="selection-card-desc">${escapeHtml(definition.desc)}</span>` : ''}</div>`;
+  const targetSideLabel = definition.fortification
+    ? 'Slot Umocnienia'
+    : isSpy
+      ? `${rowName(selection.row)} wroga`
+      : rowName(selection.row);
+  const metaMarkup = `<div class="selection-meta"><span class="selection-target-row">${definition.fortification ? '🛡️' : isSpy ? '🎯' : '📍'} ${definition.fortification ? 'Cel' : 'Rząd'}: <b>${escapeHtml(targetSideLabel)}</b></span>${definition.desc ? `<span class="selection-card-desc">${escapeHtml(definition.desc)}</span>` : ''}</div>`;
   controls.push(
     `<div class="selection-group selection-actions">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}${selectionButton('cancel-selection', 'Anuluj', undefined, false)}</div>`,
   );
@@ -826,40 +925,67 @@ function playSelectionMarkup(
               .map((line) => `<li>${escapeHtml(line)}</li>`)
               .join('')
           : '';
-        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events || logistics ? `<ul>${events}${logistics}</ul>` : ''}</div>`;
+        const fortificationDescription = describeFortificationPlay(
+          state,
+          'player',
+          definition,
+        );
+        const fortification = fortificationDescription
+          ? fortificationDescription.lines
+              .map((line) => `<li>${escapeHtml(line)}</li>`)
+              .join('')
+          : '';
+        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events || logistics || fortification ? `<ul>${fortification}${events}${logistics}</ul>` : ''}</div>`;
       })()
     : '';
 
   return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${metaMarkup}${controls.join('')}${previewMarkup}</div>`;
 }
 
-function animateArtilleryShot(root: HTMLElement, sourceUid: string, targetUid: string): void {
+function animateArtilleryShot(
+  root: HTMLElement,
+  sourceUid: string,
+  targetUid: string | null,
+  options?: { intercepted?: boolean; directFortification?: boolean },
+): void {
   const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
-  const target = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`);
+  const target = options?.directFortification
+    ? root.querySelector<HTMLElement>('.fortification-slot[data-side="ai"]')
+    : targetUid
+      ? root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`)
+      : null;
   if (!source || !target) return;
   const from = source.getBoundingClientRect();
   const to = target.getBoundingClientRect();
   const rootBounds = root.getBoundingClientRect();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const enemyHalf = root.querySelector<HTMLElement>('#enemyHalf');
+  const domeTopY = enemyHalf ? enemyHalf.getBoundingClientRect().top + 14 : to.top;
+  const impactX = to.left + to.width / 2 - rootBounds.left;
+  const impactY = options?.intercepted
+    ? Math.max(domeTopY - rootBounds.top, to.top - rootBounds.top - 10)
+    : to.top + to.height / 2 - rootBounds.top;
 
   if (!reduced) {
     const impact = document.createElement('span');
-    impact.className = 'artillery-impact-puff';
-    impact.style.left = `${to.left + to.width / 2 - rootBounds.left}px`;
-    impact.style.top = `${to.top + to.height / 2 - rootBounds.top}px`;
+    impact.className = options?.intercepted ? 'artillery-impact-puff fort-dome-deflect' : 'artillery-impact-puff';
+    impact.style.left = `${impactX}px`;
+    impact.style.top = `${impactY}px`;
     window.setTimeout(() => {
       root.append(impact);
-      window.setTimeout(() => impact.remove(), 500);
-    }, 680);
+      window.setTimeout(() => impact.remove(), 460);
+    }, options?.intercepted ? 420 : 620);
   }
 
   if (!reduced) {
     const projectile = document.createElement('span');
-    projectile.className = 'artillery-projectile';
-    projectile.style.left = `${from.left + from.width * .72 - rootBounds.left}px`;
-    projectile.style.top = `${from.top + from.height * .42 - rootBounds.top}px`;
-    const deltaX = to.left + to.width / 2 - from.left - from.width * .72;
-    const deltaY = to.top + to.height / 2 - from.top - from.height * .42;
+    projectile.className = options?.intercepted ? 'artillery-projectile fort-projectile-intercept' : 'artillery-projectile';
+    const startX = from.left + from.width * 0.72 - rootBounds.left;
+    const startY = from.top + from.height * 0.42 - rootBounds.top;
+    projectile.style.left = `${startX}px`;
+    projectile.style.top = `${startY}px`;
+    const deltaX = impactX - startX;
+    const deltaY = impactY - startY;
     projectile.style.setProperty('--shot-x', `${deltaX}px`);
     projectile.style.setProperty('--shot-y', `${deltaY}px`);
     projectile.style.setProperty('--shot-mid-x', `${deltaX / 2}px`);
@@ -867,16 +993,166 @@ function animateArtilleryShot(root: HTMLElement, sourceUid: string, targetUid: s
     projectile.style.setProperty('--shot-angle', `${Math.atan2(deltaY, deltaX)}rad`);
     window.setTimeout(() => {
       root.append(projectile);
-      window.setTimeout(() => projectile.remove(), 800);
+      window.setTimeout(() => projectile.remove(), options?.intercepted ? 680 : 780);
     }, 0);
   }
   window.setTimeout(() => {
     const currentSource = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
-    const currentTarget = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`);
     currentSource?.classList.add('artillery-recoil', 'artillery-smoke');
-    if (reduced) currentTarget?.classList.add('artillery-hit');
-    window.setTimeout(() => { currentSource?.classList.remove('artillery-recoil', 'artillery-smoke'); currentTarget?.classList.remove('artillery-hit'); }, reduced ? 500 : 1100);
+    if (reduced && !options?.intercepted && targetUid) {
+      const currentTarget = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`);
+      currentTarget?.classList.add('artillery-hit');
+      window.setTimeout(() => currentTarget?.classList.remove('artillery-hit'), 500);
+    }
+    window.setTimeout(() => {
+      currentSource?.classList.remove('artillery-recoil', 'artillery-smoke');
+    }, reduced ? 500 : 1000);
   }, 50);
+}
+
+function animateFortificationEvents(
+  root: HTMLElement,
+  events: readonly BattleEvent[],
+): void {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rootBounds = root.getBoundingClientRect();
+
+  for (const event of events) {
+    if (event.type === 'fortification-played') {
+      const half = root.querySelector<HTMLElement>(event.actor === 'ai' ? '#enemyHalf' : '#playerHalf');
+      const slot = half?.querySelector<HTMLElement>('.fortification-slot');
+      const dome = half?.querySelector<SVGElement>('.fortification-dome');
+      slot?.classList.add('fort-just-played');
+      dome?.classList.add('fort-dome-draw');
+      window.setTimeout(() => {
+        slot?.classList.remove('fort-just-played');
+        dome?.classList.remove('fort-dome-draw');
+      }, reduced ? 200 : 600);
+    } else if (event.type === 'fortification-damaged') {
+      const half = root.querySelector<HTMLElement>(event.target === 'ai' ? '#enemyHalf' : '#playerHalf');
+      const slot = half?.querySelector<HTMLElement>('.fortification-slot');
+      const dome = half?.querySelector<SVGElement>('.fortification-dome');
+      if (dome) {
+        dome.classList.add('fort-dome-ripple');
+        window.setTimeout(() => dome.classList.remove('fort-dome-ripple'), reduced ? 200 : 650);
+      }
+      if (slot) {
+        slot.classList.add('fort-slot-hit');
+        const rect = slot.getBoundingClientRect();
+        const badge = document.createElement('span');
+        badge.className = 'fort-float-text fort-dmg-float';
+        badge.textContent = `-${event.amount}`;
+        badge.style.left = `${rect.left + rect.width / 2 - rootBounds.left}px`;
+        badge.style.top = `${rect.top - rootBounds.top}px`;
+        root.append(badge);
+        window.setTimeout(() => {
+          badge.remove();
+          slot.classList.remove('fort-slot-hit');
+        }, reduced ? 450 : 680);
+      }
+      if (event.areaEffect && half && !reduced) {
+        const wave = document.createElement('span');
+        wave.className = 'fort-aoe-wave';
+        const rect = half.getBoundingClientRect();
+        wave.style.left = `${rect.left - rootBounds.left}px`;
+        wave.style.top = `${rect.top - rootBounds.top}px`;
+        wave.style.width = `${rect.width}px`;
+        wave.style.height = `${rect.height}px`;
+        root.append(wave);
+        window.setTimeout(() => wave.remove(), 650);
+      }
+    } else if (event.type === 'fortification-destroyed') {
+      const half = root.querySelector<HTMLElement>(event.target === 'ai' ? '#enemyHalf' : '#playerHalf');
+      const slot = half?.querySelector<HTMLElement>('.fortification-slot');
+      if (half && !reduced) {
+        const rect = half.getBoundingClientRect();
+        const shatter = document.createElement('div');
+        shatter.className = 'fort-shatter-overlay';
+        shatter.style.left = `${rect.left - rootBounds.left}px`;
+        shatter.style.top = `${rect.top - rootBounds.top}px`;
+        shatter.style.width = `${rect.width}px`;
+        shatter.style.height = `${rect.height}px`;
+        shatter.innerHTML = `<svg viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true"><path class="fort-crack" vector-effect="non-scaling-stroke" d="M100,10 L75,45 L50,80 M100,10 L130,40 L165,75 M100,10 L96,60 L115,90"/></svg><span class="fort-shard s1"></span><span class="fort-shard s2"></span><span class="fort-shard s3"></span><span class="fort-shard s4"></span>`;
+        root.append(shatter);
+        window.setTimeout(() => shatter.remove(), 880);
+      }
+      if (slot && !reduced) {
+        const rect = slot.getBoundingClientRect();
+        const smoke = document.createElement('span');
+        smoke.className = 'fort-destroy-smoke';
+        smoke.style.left = `${rect.left + rect.width / 2 - rootBounds.left}px`;
+        smoke.style.top = `${rect.top + rect.height / 2 - rootBounds.top}px`;
+        root.append(smoke);
+        window.setTimeout(() => smoke.remove(), 880);
+      }
+      if (event.definitionId === 'hist_pl_jasna_gora') {
+        const closeLane = half?.querySelector<HTMLElement>('.lane[data-row="close"]');
+        if (closeLane) {
+          closeLane.classList.add('fort-jasna-morale-flash');
+          const rect = closeLane.getBoundingClientRect();
+          const label = document.createElement('span');
+          label.className = 'fort-float-text fort-morale-float';
+          label.textContent = 'Morale +1';
+          label.style.left = `${rect.left + rect.width / 2 - rootBounds.left}px`;
+          label.style.top = `${rect.top + rect.height / 2 - rootBounds.top}px`;
+          root.append(label);
+          window.setTimeout(() => {
+            label.remove();
+            closeLane.classList.remove('fort-jasna-morale-flash');
+          }, reduced ? 450 : 850);
+        }
+      }
+      if (event.definitionId === 'hist_os_tabor_janczarski' && slot && !reduced) {
+        const retaliationDmg = events.find(
+          (candidate): candidate is Extract<BattleEvent, { type: 'damage-applied' }> =>
+            candidate.type === 'damage-applied' &&
+            candidate.actor === event.target &&
+            candidate.row === 'close',
+        );
+        if (retaliationDmg) {
+          const targetEl = root.querySelector<HTMLElement>(
+            `.board-card[data-card-uid="${CSS.escape(retaliationDmg.cardUid)}"]`,
+          );
+          if (targetEl) {
+            const fromRect = slot.getBoundingClientRect();
+            const toRect = targetEl.getBoundingClientRect();
+            const proj = document.createElement('span');
+            proj.className = 'artillery-projectile fort-retaliation-projectile';
+            const sx = fromRect.left + fromRect.width / 2 - rootBounds.left;
+            const sy = fromRect.top + fromRect.height / 2 - rootBounds.top;
+            const dx = toRect.left + toRect.width / 2 - rootBounds.left - sx;
+            const dy = toRect.top + toRect.height / 2 - rootBounds.top - sy;
+            proj.style.left = `${sx}px`;
+            proj.style.top = `${sy}px`;
+            proj.style.setProperty('--shot-x', `${dx}px`);
+            proj.style.setProperty('--shot-y', `${dy}px`);
+            proj.style.setProperty('--shot-mid-x', `${dx / 2}px`);
+            proj.style.setProperty('--shot-mid-y', `${dy / 2 - 40}px`);
+            proj.style.setProperty('--shot-angle', `${Math.atan2(dy, dx)}rad`);
+            root.append(proj);
+            window.setTimeout(() => proj.remove(), 680);
+          }
+        }
+      }
+    } else if (event.type === 'fortification-regenerated') {
+      const half = root.querySelector<HTMLElement>(event.actor === 'ai' ? '#enemyHalf' : '#playerHalf');
+      const slot = half?.querySelector<HTMLElement>('.fortification-slot');
+      if (slot) {
+        slot.classList.add('fort-regen-flash');
+        const rect = slot.getBoundingClientRect();
+        const label = document.createElement('span');
+        label.className = 'fort-float-text fort-regen-float';
+        label.textContent = '+1 Obrony';
+        label.style.left = `${rect.left + rect.width / 2 - rootBounds.left}px`;
+        label.style.top = `${rect.top - rootBounds.top}px`;
+        root.append(label);
+        window.setTimeout(() => {
+          label.remove();
+          slot.classList.remove('fort-regen-flash');
+        }, reduced ? 450 : 750);
+      }
+    }
+  }
 }
 
 function animateLogisticsExplosion(
@@ -1068,8 +1344,9 @@ export function renderBattleScreen(
   const artilleryAiming = Boolean(
     artilleryStatus && artilleryStatus.reason !== 'invalid-source',
   );
+  const enemyInterceptAim = artilleryAiming && state.sides.ai.fortification !== null;
   const artilleryTargetBar = artilleryAiming
-    ? `<div class="artillery-target-bar" role="status"><strong>Wybierz cel</strong>${artilleryStatus && artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>`
+    ? `<div class="artillery-target-bar" role="status"><strong>${enemyInterceptAim ? 'Wybierz cel (mur przechwytuje)' : 'Wybierz cel'}</strong>${artilleryStatus && artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>`
     : '';
   const selectedCardForHighlight =
     selectedCardUid && selection && !selection.artillerySourceUid
@@ -1097,9 +1374,9 @@ export function renderBattleScreen(
     </header>
     <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
-      <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}</div>
+      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}" id="enemyHalf">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
       <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
-      <div class="board-half" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}</div>
+      <div class="board-half" id="playerHalf">${fortificationSlotMarkup(state, 'player')}${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
     </main>
     <footer class="player-console">
@@ -1108,6 +1385,7 @@ export function renderBattleScreen(
         <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
       ${mulliganMarkup(state, mulliganSelected)}
+      ${retaliationPanelMarkup(state)}
       ${orderSelectionMarkup(state)}
       ${confirmationMarkup(confirmation)}
       ${maneuverPanelMarkup(state)}
@@ -1185,9 +1463,11 @@ export function mountBattleScreen(
       targetRects: Map<string, DOMRect>;
       sourceSnapshot: HTMLElement | null;
     }> = [];
+    let dispatchedEvents: BattleEvent[] = [];
     try {
       const outcome = onAction(action);
       if ('state' in outcome && 'events' in outcome) {
+        dispatchedEvents = outcome.events;
         for (const event of outcome.events) {
           if (event.type !== 'logistics-exploded') continue;
           const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(event.cardUid)}"]`);
@@ -1218,6 +1498,9 @@ export function mountBattleScreen(
       errorMessage = error.message;
     }
     render();
+    if (dispatchedEvents.length > 0) {
+      animateFortificationEvents(root, dispatchedEvents);
+    }
     for (const visual of explosionVisuals) {
       animateLogisticsExplosion(root, visual.event, visual.sourceRect, visual.targetRects, visual.sourceSnapshot, action.type === 'FIRE_ARTILLERY' ? 480 : 0);
     }
@@ -1328,10 +1611,28 @@ export function mountBattleScreen(
         selection = null; render(); return;
       case 'choose-artillery-target':
         if (selection?.artillerySourceUid && control.dataset.cardUid && isBattleRow(control.dataset.row)) {
-          animateArtilleryShot(root, selection.artillerySourceUid, control.dataset.cardUid);
+          const intercepted = state.sides.ai.fortification !== null;
+          animateArtilleryShot(root, selection.artillerySourceUid, control.dataset.cardUid, { intercepted });
           const sourceCardUid = selection.artillerySourceUid;
           selection = null;
           dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', row: control.dataset.row, cardUid: control.dataset.cardUid });
+        }
+        return;
+      case 'choose-artillery-fortification':
+        if (selection?.artillerySourceUid && state.sides.ai.fortification) {
+          animateArtilleryShot(root, selection.artillerySourceUid, null, { directFortification: true });
+          const sourceCardUid = selection.artillerySourceUid;
+          selection = null;
+          dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', targetFortification: true });
+        }
+        return;
+      case 'choose-retaliation-target':
+        if (control.dataset.cardUid && state.pendingFortificationRetaliation?.chooser === 'player') {
+          dispatch({
+            type: 'RESOLVE_FORTIFICATION_RETALIATION',
+            actor: 'player',
+            targetCardUid: control.dataset.cardUid,
+          });
         }
         return;
       case 'select-card':

@@ -1736,5 +1736,20 @@ export const CARD_DATA = [
   },
   {
     "source": "historical", "faction": "neutral", "id": "hist_nt_woz_beczki_prochu", "name": "Wóz z beczkami prochu", "str": 2, "row": "siege", "poolGroup": "neutral", "ability": "logistics_nt", "logistics": true, "powderOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "neutral", "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Nie strzelać do wozu. Powtarzam: nie strzelać do wozu."
+  },
+  {
+    "source": "historical", "faction": "poland", "id": "hist_pl_jasna_gora", "name": "Jasna Góra", "str": 0, "row": "special", "special": true, "poolGroup": "poland", "ability": "fortification_pl", "fortification": true, "defense": 6, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "poland", "desc": "Umocnienie (Obrona 6): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu: morale Walki Wręcz właściciela +1.", "flavor": "Mur pękł. Ludzie — nie."
+  },
+  {
+    "source": "historical", "faction": "france", "id": "hist_fr_linie_vaubana", "name": "Linie Vaubana", "str": 0, "row": "special", "special": true, "poolGroup": "france", "ability": "fortification_fr", "fortification": true, "defense": 4, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "france", "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Od następnej rundy na starcie każdej rundy odzyskuje 1 Obrony (maks. 4).", "flavor": "Vauban nie budował murów. Budował geometrię, która strzela."
+  },
+  {
+    "source": "historical", "faction": "spain", "id": "hist_es_tercio_szyk", "name": "Tercio w szyku", "str": 0, "row": "special", "special": true, "poolGroup": "spain", "ability": "fortification_es", "fortification": true, "defense": 5, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "spain", "desc": "Umocnienie (Obrona 5): przechwytuje ostrzał, artylerię, wybuchy, efekty dystansowe oraz jako jedyne obrażenia z efektów wręcz w Walkę Wręcz; nie przechwytuje pogody, Pożogi, przejęcia, morale ani Prochu.", "flavor": "Piki w ziemię. Muszkiety na ramię. Czekać."
+  },
+  {
+    "source": "historical", "faction": "ottoman", "id": "hist_os_tabor_janczarski", "name": "Tabor janczarski", "str": 0, "row": "special", "special": true, "poolGroup": "ottoman", "ability": "fortification_os", "fortification": true, "defense": 5, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "ottoman", "desc": "Umocnienie (Obrona 5): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu zadaje 2 obrażenia najsilniejszej wrogiej jednostce Walki Wręcz.", "flavor": "Wozy płoną. Janczarzy strzelają dalej."
+  },
+  {
+    "source": "historical", "faction": "neutral", "id": "hist_nt_tabor_wojenny", "name": "Tabor wojenny", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "fortification_nt", "fortification": true, "defense": 4, "powderOnPlay": 1, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "neutral", "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Przy zagraniu +1 Proch (maks. 3).", "flavor": "Łańcuch, wozy w krąg i cisza przed szarżą."
   }
 ] as const;

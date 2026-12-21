@@ -1,5 +1,5 @@
 import type { CardDefinition } from '../content/cards';
-import type { BattleActionResult, BattleRow, BattleState, CardInstance, PlayerId } from './battle';
+import type { BattleActionResult, BattleRow, BattleState, CardInstance, DamageSource, PlayerId } from './battle';
 
 export interface CardEffectContext {
   state: BattleState;
@@ -15,6 +15,7 @@ export interface CardEffectContext {
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange' | 'skip';
+  retaliationTargetUid?: string;
   dealDamage: (
     state: BattleState,
     target: PlayerId,
@@ -22,6 +23,22 @@ export interface CardEffectContext {
     cardUid: string,
     amount: number,
     fromSiegeEffect?: boolean,
+    options?: {
+      source?: DamageSource;
+      bypassFortification?: boolean;
+    },
+  ) => BattleActionResult;
+  dealRowDamage: (
+    state: BattleState,
+    target: PlayerId,
+    row: BattleRow,
+    cardUids: readonly string[],
+    amount: number,
+    options?: {
+      source?: DamageSource;
+      fromSiegeEffect?: boolean;
+      bypassFortification?: boolean;
+    },
   ) => BattleActionResult;
   adjustMorale: (
     state: BattleState,

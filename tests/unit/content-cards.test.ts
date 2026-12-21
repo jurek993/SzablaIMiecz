@@ -19,6 +19,14 @@ const ARTILLERY_AND_LOGISTICS_IDS = [
   'hist_nt_woz_beczki_prochu',
 ] as const;
 
+const FORTIFICATION_IDS = [
+  'hist_pl_jasna_gora',
+  'hist_fr_linie_vaubana',
+  'hist_es_tercio_szyk',
+  'hist_os_tabor_janczarski',
+  'hist_nt_tabor_wojenny',
+] as const;
+
 function readWebpDimensions(buffer: Buffer): { width: number; height: number } {
   if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') {
     throw new Error('Not a valid WebP file');
@@ -61,6 +69,19 @@ describe('card definitions', () => {
   it('bundles 478x640 WebP art above 20 KB for each of the 10 artillery and logistics cards', () => {
     for (const id of ARTILLERY_AND_LOGISTICS_IDS) {
       expect(CARD_DEFINITIONS.some((card) => card.id === id)).toBe(true);
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+      const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
+      expect(existsSync(fileUrl)).toBe(true);
+      expect(statSync(fileUrl).size).toBeGreaterThan(20_000);
+      expect(readWebpDimensions(readFileSync(fileUrl))).toEqual({ width: 478, height: 640 });
+    }
+  });
+
+  it('bundles 478x640 WebP art above 20 KB for each of the 5 fortification cards', () => {
+    for (const id of FORTIFICATION_IDS) {
+      const def = CARD_DEFINITIONS.find((card) => card.id === id);
+      expect(def).toBeDefined();
+      expect(def?.fortification).toBe(true);
       expect(getOptionalGraphicUrl(id)).toBeDefined();
       const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
       expect(existsSync(fileUrl)).toBe(true);

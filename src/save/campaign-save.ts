@@ -35,9 +35,20 @@ function migrateBattleState(value: unknown): BattleState | undefined {
     const reserveSource = side.reserve && typeof side.reserve === 'object' ? side.reserve as Record<string, unknown> : null;
     const normalizedReserve = reserveSource ? normalizeCards([reserveSource.card]) : null;
     const reserve = reserveSource ? { ...reserveSource, card: Array.isArray(normalizedReserve) ? normalizedReserve[0] : reserveSource.card } : side.reserve;
-    return [id, { ...side, powder: typeof side.powder === 'number' ? side.powder : 1, artilleryShotUsedRound: side.artilleryShotUsedRound === true, hand: normalizeCards(side.hand), deck: normalizeCards(side.deck), grave: normalizeCards(side.grave), board, reserve }];
+    const fortSource = side.fortification && typeof side.fortification === 'object' ? side.fortification as Record<string, unknown> : null;
+    const fortification = fortSource && typeof fortSource.uid === 'string' && typeof fortSource.definitionId === 'string' && typeof fortSource.defense === 'number' && typeof fortSource.maxDefense === 'number'
+      ? {
+          uid: fortSource.uid,
+          definitionId: fortSource.definitionId,
+          defense: fortSource.defense,
+          maxDefense: fortSource.maxDefense,
+          playedRound: typeof fortSource.playedRound === 'number' ? fortSource.playedRound : 1,
+        }
+      : null;
+    const fortificationDestroyed = side.fortificationDestroyed === true;
+    return [id, { ...side, powder: typeof side.powder === 'number' ? side.powder : 1, artilleryShotUsedRound: side.artilleryShotUsedRound === true, hand: normalizeCards(side.hand), deck: normalizeCards(side.deck), grave: normalizeCards(side.grave), board, reserve, fortification, fortificationDestroyed }];
   }));
-  return { ...state, sides } as unknown as BattleState;
+  return { ...state, pendingFortificationRetaliation: state.pendingFortificationRetaliation ?? null, sides } as unknown as BattleState;
 }
 function migrateCampaign(savedAt: number, campaign: CampaignState, battleState?: unknown): CampaignSaveV5 {
   const hasHistoricalUnlocks = campaign.historicalUnlocks.faction.length > 0 || campaign.historicalUnlocks.neutral.length > 0;

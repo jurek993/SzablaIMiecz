@@ -13,6 +13,7 @@ export type PlayerId = 'player' | 'ai';
 export type BattleRow = 'close' | 'ranged' | 'siege';
 export type BattleSeason = 'spring' | 'summer' | 'autumn' | 'winter';
 export type BattleOrder = 'natarcie' | 'salwa' | 'manewr';
+export type DamageSource = 'artillery' | 'ranged' | 'melee' | 'explosion' | 'other';
 export type BattlePhase =
   | 'MULLIGAN'
   | 'PLAYER_TURN'
@@ -20,6 +21,24 @@ export type BattlePhase =
   | 'ROUND_PENDING'
   | 'ROUND_END'
   | 'MATCH_END';
+
+export interface ActiveFortification {
+  uid: string;
+  definitionId: string;
+  defense: number;
+  maxDefense: number;
+  playedRound: number;
+}
+
+export interface PendingFortificationRetaliation {
+  owner: PlayerId;
+  chooser: PlayerId;
+  targetSide: PlayerId;
+  row: 'close';
+  damage: number;
+  candidateUids: string[];
+  resumeActivePlayer: PlayerId;
+}
 
 export interface CardInstance {
   uid: string;
@@ -55,6 +74,8 @@ export interface BattleSideState {
   grave: CardInstance[];
   board: Record<BattleRow, CardInstance[]>;
   reserve: { card: CardInstance; row: 'close' | 'ranged' } | null;
+  fortification: ActiveFortification | null;
+  fortificationDestroyed: boolean;
 }
 
 export interface BattleRoundResult {
@@ -78,6 +99,7 @@ export interface BattleState {
     fog: boolean;
     rain: boolean;
   };
+  pendingFortificationRetaliation: PendingFortificationRetaliation | null;
   sides: Record<PlayerId, BattleSideState>;
 }
 
@@ -136,9 +158,24 @@ export type BattleAction = {
   row: BattleRow;
   cardUid: string;
   amount: number;
+  source?: DamageSource;
   fromSiegeEffect?: boolean;
   fromArtillery?: boolean;
   fromExplosion?: boolean;
+  bypassFortification?: boolean;
+  retaliationTargetUid?: string;
+} | {
+  type: 'DEAL_ROW_DAMAGE';
+  actor: PlayerId;
+  target: PlayerId;
+  row: BattleRow;
+  cardUids: readonly string[];
+  amount: number;
+  source?: DamageSource;
+  fromSiegeEffect?: boolean;
+  fromExplosion?: boolean;
+  bypassFortification?: boolean;
+  retaliationTargetUid?: string;
 } | {
   type: 'GAIN_POWDER';
   actor: PlayerId;
@@ -148,8 +185,14 @@ export type BattleAction = {
   actor: PlayerId;
   sourceCardUid: string;
   target: PlayerId;
-  row: BattleRow;
-  cardUid: string;
+  row?: BattleRow;
+  cardUid?: string;
+  targetFortification?: boolean;
+  retaliationTargetUid?: string;
+} | {
+  type: 'RESOLVE_FORTIFICATION_RETALIATION';
+  actor: PlayerId;
+  targetCardUid: string;
 } | {
   type: 'PLAY_CARD';
   actor: PlayerId;
@@ -165,6 +208,7 @@ export type BattleAction = {
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
   portChoice?: 'powder' | 'exchange' | 'skip';
+  retaliationTargetUid?: string;
 } | {
   type: 'END_ROUND';
 } | {
@@ -222,7 +266,58 @@ export type BattleEvent =
       delta: number;
       powder: number;
       overflow?: boolean;
-      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics';
+      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics' | 'fortification';
+    }
+  | {
+      type: 'fortification-played';
+      actor: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      defense: number;
+    }
+  | {
+      type: 'fortification-damaged';
+      actor: PlayerId;
+      target: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      amount: number;
+      defenseBefore: number;
+      defenseAfter: number;
+      maxDefense: number;
+      intercepted: boolean;
+      areaEffect?: boolean;
+      targetCardUid?: string;
+      targetRow?: BattleRow;
+    }
+  | {
+      type: 'fortification-destroyed';
+      actor: PlayerId;
+      target: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      intercepted: boolean;
+      targetCardUid?: string;
+      targetRow?: BattleRow;
+    }
+  | {
+      type: 'fortification-regenerated';
+      actor: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      defense: number;
+      maxDefense: number;
+    }
+  | {
+      type: 'fortification-retaliation-missed';
+      owner: PlayerId;
+      definitionId: string;
+    }
+  | {
+      type: 'fortification-retaliation-pending';
+      owner: PlayerId;
+      chooser: PlayerId;
+      candidateUids: string[];
     }
   | {
       type: 'card-swapped-with-deck';
@@ -400,7 +495,10 @@ export type BattleActionErrorCode =
   | 'ORDER_NOT_AVAILABLE'
   | 'LEADER_NOT_AVAILABLE'
   | 'INVALID_MANEUVER'
-  | 'CARD_NOT_IN_DECK';
+  | 'CARD_NOT_IN_DECK'
+  | 'FORTIFICATION_ALREADY_ACTIVE'
+  | 'FORTIFICATION_ALREADY_DESTROYED'
+  | 'INVALID_RETALIATION_TARGET';
 
 export class BattleActionError extends Error {
   constructor(
@@ -518,7 +616,22 @@ function createSideState(
     grave: [],
     board: { close: [], ranged: [], siege: [] },
     reserve: null,
+    fortification: null,
+    fortificationDestroyed: false,
   };
+}
+
+export function canFortificationIntercept(
+  fortificationId: string,
+  source: DamageSource,
+  row: BattleRow,
+  bypassFortification = false,
+): boolean {
+  if (bypassFortification) return false;
+  if (source === 'melee') {
+    return fortificationId === 'hist_es_tercio_szyk' && row === 'close';
+  }
+  return true;
 }
 
 export function createBattleState(input: CreateBattleStateInput): BattleState {
@@ -547,6 +660,7 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
     season: input.season ?? null,
     roundResult: null,
     weather: { frost: false, fog: false, rain: false },
+    pendingFortificationRetaliation: null,
     sides: { player, ai },
   };
 }
@@ -658,12 +772,31 @@ function findOwnedCard(
 
 function prepareSideForNextRound(
   side: BattleSideState,
-): { side: BattleSideState; drawnCardUid: string | null } {
+  nextRound: number,
+): {
+  side: BattleSideState;
+  drawnCardUid: string | null;
+  regeneratedFortification: ActiveFortification | null;
+} {
   const discarded = Object.values(side.board)
     .flat()
     .map((instance) => ({ ...instance, damage: 0, bonus: 0 }));
   const deck = [...side.deck];
   const nextCard = deck.pop();
+  let fortification = side.fortification ? { ...side.fortification } : null;
+  let regeneratedFortification: ActiveFortification | null = null;
+  if (
+    fortification &&
+    fortification.definitionId === 'hist_fr_linie_vaubana' &&
+    fortification.playedRound < nextRound &&
+    fortification.defense < fortification.maxDefense
+  ) {
+    fortification = {
+      ...fortification,
+      defense: Math.min(fortification.maxDefense, fortification.defense + 1),
+    };
+    regeneratedFortification = fortification;
+  }
 
   return {
     side: {
@@ -687,9 +820,550 @@ function prepareSideForNextRound(
       grave: [...side.grave, ...discarded],
       board: { close: [], ranged: [], siege: [] },
       reserve: null,
+      fortification,
     },
     drawnCardUid: nextCard?.uid ?? null,
+    regeneratedFortification,
   };
+}
+
+function resolveDamageSource(action: {
+  source?: DamageSource;
+  fromArtillery?: boolean;
+  fromExplosion?: boolean;
+  fromSiegeEffect?: boolean;
+}): DamageSource {
+  if (action.source) return action.source;
+  if (action.fromArtillery || action.fromSiegeEffect) return 'artillery';
+  if (action.fromExplosion) return 'explosion';
+  return 'other';
+}
+
+function applyDamageToFortification(
+  state: BattleState,
+  actor: PlayerId,
+  target: PlayerId,
+  amount: number,
+  options: {
+    intercepted: boolean;
+    areaEffect?: boolean;
+    targetCardUid?: string;
+    targetRow?: BattleRow;
+    retaliationTargetUid?: string;
+    resumeActivePlayer?: PlayerId;
+  },
+): BattleActionResult {
+  const targetSide = state.sides[target];
+  const fort = targetSide.fortification;
+  if (!fort || amount <= 0) return { state, events: [] };
+
+  const defenseBefore = fort.defense;
+  const defenseAfter = Math.max(0, defenseBefore - amount);
+  const destroyed = defenseAfter <= 0;
+  const reportedAmount = options.areaEffect && defenseBefore < amount ? defenseBefore : amount;
+  const events: BattleEvent[] = [
+    {
+      type: 'fortification-damaged',
+      actor,
+      target,
+      cardUid: fort.uid,
+      definitionId: fort.definitionId,
+      amount: reportedAmount,
+      defenseBefore,
+      defenseAfter,
+      maxDefense: fort.maxDefense,
+      intercepted: options.intercepted,
+      ...(options.areaEffect ? { areaEffect: true } : {}),
+      ...(options.targetCardUid ? { targetCardUid: options.targetCardUid } : {}),
+      ...(options.targetRow ? { targetRow: options.targetRow } : {}),
+    },
+  ];
+
+  let nextState: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [target]: {
+        ...targetSide,
+        fortification: destroyed ? null : { ...fort, defense: defenseAfter },
+        fortificationDestroyed: targetSide.fortificationDestroyed || destroyed,
+        grave: destroyed
+          ? [
+              ...targetSide.grave,
+              { uid: fort.uid, definitionId: fort.definitionId, damage: 0, bonus: 0 },
+            ]
+          : targetSide.grave,
+      },
+    },
+  };
+
+  if (!destroyed) {
+    return { state: nextState, events };
+  }
+
+  events.push({
+    type: 'fortification-destroyed',
+    actor,
+    target,
+    cardUid: fort.uid,
+    definitionId: fort.definitionId,
+    intercepted: options.intercepted,
+    ...(options.targetCardUid ? { targetCardUid: options.targetCardUid } : {}),
+    ...(options.targetRow ? { targetRow: options.targetRow } : {}),
+  });
+
+  if (fort.definitionId === 'hist_pl_jasna_gora') {
+    const ownerSide = nextState.sides[target];
+    const before = ownerSide.morale.close;
+    const morale = Math.max(-2, Math.min(2, before + 1));
+    const delta = morale - before;
+    if (delta !== 0) {
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [target]: {
+            ...ownerSide,
+            morale: { ...ownerSide.morale, close: morale },
+          },
+        },
+      };
+      events.push({
+        type: 'morale-changed',
+        actor: target,
+        target,
+        row: 'close',
+        delta,
+        morale,
+      });
+    }
+  } else if (fort.definitionId === 'hist_os_tabor_janczarski') {
+    const enemy: PlayerId = target === 'player' ? 'ai' : 'player';
+    const closeCandidates = nextState.sides[enemy].board.close.filter((instance) => {
+      const def = cardDefinitions.get(instance.definitionId);
+      return def && !def.hero && !def.special && !def.traitor;
+    });
+    if (closeCandidates.length === 0) {
+      events.push({
+        type: 'fortification-retaliation-missed',
+        owner: target,
+        definitionId: fort.definitionId,
+      });
+    } else {
+      const maxStr = Math.max(
+        ...closeCandidates.map((card) =>
+          scoreBattleCard(nextState, enemy, 'close', card),
+        ),
+      );
+      const tied = closeCandidates.filter(
+        (card) => scoreBattleCard(nextState, enemy, 'close', card) === maxStr,
+      );
+      const chosen =
+        tied.length === 1
+          ? tied[0]
+          : options.retaliationTargetUid
+            ? tied.find((card) => card.uid === options.retaliationTargetUid)
+            : undefined;
+      if (chosen) {
+        const retaliation = applyUnitDamageInternal(nextState, {
+          actor: target,
+          target: enemy,
+          row: 'close',
+          cardUid: chosen.uid,
+          amount: 2,
+          source: 'ranged',
+        });
+        nextState = retaliation.state;
+        events.push(...retaliation.events);
+      } else {
+        const candidateUids = tied.map((card) => card.uid);
+        const chooser = actor;
+        nextState = {
+          ...nextState,
+          pendingFortificationRetaliation: {
+            owner: target,
+            chooser,
+            targetSide: enemy,
+            row: 'close',
+            damage: 2,
+            candidateUids,
+            resumeActivePlayer: options.resumeActivePlayer ?? state.activePlayer ?? chooser,
+          },
+        };
+        events.push({
+          type: 'fortification-retaliation-pending',
+          owner: target,
+          chooser,
+          candidateUids,
+        });
+      }
+    }
+  }
+
+  return { state: nextState, events };
+}
+
+function applyUnitDamageInternal(
+  state: BattleState,
+  params: {
+    actor: PlayerId;
+    target: PlayerId;
+    row: BattleRow;
+    cardUid: string;
+    amount: number;
+    source?: DamageSource;
+    fromSiegeEffect?: boolean;
+    fromArtillery?: boolean;
+    fromExplosion?: boolean;
+    bypassFortification?: boolean;
+    retaliationTargetUid?: string;
+    resumeActivePlayer?: PlayerId;
+  },
+): BattleActionResult {
+  if (!Number.isFinite(params.amount)) {
+    throw new BattleActionError(
+      'INVALID_DAMAGE_AMOUNT',
+      `Damage amount must be finite: ${params.amount}`,
+    );
+  }
+  if (params.amount <= 0) return { state, events: [] };
+
+  const sides = { ...state.sides };
+  let targetState = sides[params.target];
+  const rowCards = targetState.board[params.row];
+  const cardIndex = rowCards.findIndex(
+    (instance) => instance.uid === params.cardUid,
+  );
+  if (cardIndex < 0) {
+    throw new BattleActionError(
+      'CARD_NOT_ON_BOARD',
+      `Card instance ${params.cardUid} is not in ${params.target}'s ${params.row} row`,
+    );
+  }
+
+  const targetCard = rowCards[cardIndex];
+  const definition = cardDefinitions.get(targetCard.definitionId);
+  if (!definition) {
+    throw new BattleActionError(
+      'INVALID_SETUP',
+      `Unknown card definition: ${targetCard.definitionId}`,
+    );
+  }
+  if (
+    (definition.hero && !params.fromArtillery && !params.fromExplosion) ||
+    definition.special ||
+    definition.traitor
+  ) {
+    return { state, events: [] };
+  }
+
+  const source = resolveDamageSource(params);
+  if (
+    targetState.fortification &&
+    canFortificationIntercept(
+      targetState.fortification.definitionId,
+      source,
+      params.row,
+      params.bypassFortification === true,
+    )
+  ) {
+    return applyDamageToFortification(state, params.actor, params.target, params.amount, {
+      intercepted: true,
+      targetCardUid: params.cardUid,
+      targetRow: params.row,
+      retaliationTargetUid: params.retaliationTargetUid,
+      resumeActivePlayer: params.resumeActivePlayer,
+    });
+  }
+
+  let amount = params.amount;
+  if (
+    params.fromSiegeEffect &&
+    state.terrainId === 'fortress' &&
+    !sides[params.actor].firstSiegeDmgReduced
+  ) {
+    amount = Math.max(0, amount - 1);
+    sides[params.actor] = {
+      ...sides[params.actor],
+      firstSiegeDmgReduced: true,
+    };
+  }
+
+  targetState = sides[params.target];
+  if (params.row === 'ranged') {
+    const hasScreen = targetState.board.close.some((instance) => {
+      const screenDefinition = cardDefinitions.get(instance.definitionId);
+      return screenDefinition?.subTags?.some((tag) =>
+        ['piechota', 'pikinierzy', 'oslona'].includes(tag),
+      );
+    });
+    if (hasScreen) amount = Math.max(0, amount - 1);
+    if (state.terrainId === 'forest') amount = Math.max(0, amount - 1);
+  }
+
+  if (
+    params.row === 'siege' &&
+    !targetState.vaubanShieldUsed &&
+    targetState.board.siege.some(
+      (instance) =>
+        cardDefinitions.get(instance.definitionId)?.ability === 'hist_vauban',
+    )
+  ) {
+    amount = Math.max(0, amount - 2);
+    targetState = { ...targetState, vaubanShieldUsed: true };
+    sides[params.target] = targetState;
+  }
+
+  const damage = targetCard.damage + amount;
+  if (!Number.isFinite(damage)) {
+    throw new BattleActionError(
+      'INVALID_DAMAGE_AMOUNT',
+      `Damage exceeds the supported range for ${params.cardUid}`,
+    );
+  }
+  const damagedCard = { ...targetCard, damage };
+  const bondCount =
+    definition.ability === 'bond' && definition.bondKey
+      ? rowCards.filter((instance) => {
+          const bondedDefinition = cardDefinitions.get(instance.definitionId);
+          return (
+            bondedDefinition?.ability === 'bond' &&
+            bondedDefinition.bondKey === definition.bondKey
+          );
+        }).length
+      : 0;
+  const baseStrength = definition.str * (bondCount > 1 ? bondCount : 1);
+  const killed =
+    baseStrength +
+      damagedCard.bonus +
+      (damagedCard.terrainPenalty ?? 0) -
+      damagedCard.damage <=
+    0;
+  const events: BattleEvent[] = [
+    {
+      type: 'damage-applied',
+      actor: params.actor,
+      target: params.target,
+      row: params.row,
+      cardUid: params.cardUid,
+      amount,
+    },
+  ];
+  let updatedRow: CardInstance[];
+  let grave = targetState.grave;
+
+  if (killed) {
+    targetState = { ...targetState, unitDiedThisRound: true };
+    const deceased = {
+      ...damagedCard,
+      damage: 0,
+      bonus: 0,
+      terrainPenalty: 0,
+    };
+    updatedRow = rowCards.filter((_, index) => index !== cardIndex);
+    grave = [...grave, deceased];
+    events.push({
+      type: 'unit-died',
+      target: params.target,
+      row: params.row,
+      cardUid: params.cardUid,
+    });
+    if (definition.ability === 'hist_kociol') {
+      let morale = targetState.morale;
+      for (const row of ['close', 'ranged'] as const) {
+        const current = morale[row];
+        const next = Math.max(-2, current - 1);
+        if (next === current) continue;
+
+        morale = { ...morale, [row]: next };
+        events.push({
+          type: 'morale-changed',
+          actor: params.actor,
+          target: params.target,
+          row,
+          delta: next - current,
+          morale: next,
+        });
+      }
+      targetState = { ...targetState, morale };
+    }
+  } else {
+    updatedRow = rowCards.map((instance, index) =>
+      index === cardIndex ? damagedCard : instance,
+    );
+  }
+
+  const damageState: BattleState = {
+    ...state,
+    sides: {
+      ...sides,
+      [params.target]: {
+        ...targetState,
+        grave,
+        board: { ...targetState.board, [params.row]: updatedRow },
+      },
+    },
+  };
+  if (killed && definition.logistics && definition.explosionDamage && !params.fromExplosion) {
+    const targets = damageState.sides[params.target].board[params.row]
+      .filter((candidate) => candidate.uid !== params.cardUid)
+      .map((candidate) => candidate.uid);
+    const explosionResult = applyRowDamageInternal(damageState, {
+      actor: params.actor,
+      target: params.target,
+      row: params.row,
+      cardUids: targets,
+      amount: definition.explosionDamage,
+      source: 'explosion',
+      fromExplosion: true,
+      retaliationTargetUid: params.retaliationTargetUid,
+      resumeActivePlayer: params.resumeActivePlayer,
+    });
+    let explodedState = explosionResult.state;
+    const explosionEvents = explosionResult.events;
+    const damagedTargets = explosionEvents
+      .filter((event): event is Extract<BattleEvent, { type: 'damage-applied' }> => event.type === 'damage-applied')
+      .map((event) => event.cardUid);
+    const owner = explodedState.sides[params.target];
+    const fireReset = definition.id === 'hist_os_cebeci' && owner.fireTokens > 0;
+    if (fireReset) {
+      explodedState = {
+        ...explodedState,
+        sides: {
+          ...explodedState.sides,
+          [params.target]: { ...owner, fireTokens: 0 },
+        },
+      };
+    }
+    return {
+      state: explodedState,
+      events: [
+        ...events,
+        {
+          type: 'logistics-exploded',
+          actor: params.target,
+          cardUid: params.cardUid,
+          damage: definition.explosionDamage,
+          targets: damagedTargets,
+          fireReset,
+        },
+        ...explosionEvents,
+        ...(fireReset
+          ? [
+              {
+                type: 'fire-changed' as const,
+                actor: params.target,
+                delta: -owner.fireTokens,
+                fireTokens: 0,
+                reason: 'logistics' as const,
+              },
+            ]
+          : []),
+      ],
+    };
+  }
+  return { state: damageState, events };
+}
+
+function applyRowDamageInternal(
+  state: BattleState,
+  params: {
+    actor: PlayerId;
+    target: PlayerId;
+    row: BattleRow;
+    cardUids: readonly string[];
+    amount: number;
+    source?: DamageSource;
+    fromSiegeEffect?: boolean;
+    fromExplosion?: boolean;
+    bypassFortification?: boolean;
+    retaliationTargetUid?: string;
+    resumeActivePlayer?: PlayerId;
+  },
+): BattleActionResult {
+  if (!Number.isFinite(params.amount)) {
+    throw new BattleActionError(
+      'INVALID_DAMAGE_AMOUNT',
+      `Damage amount must be finite: ${params.amount}`,
+    );
+  }
+  if (params.amount <= 0 || params.cardUids.length === 0) {
+    return { state, events: [] };
+  }
+
+  const validTargets = params.cardUids.filter((uid) => {
+    const card = state.sides[params.target].board[params.row].find(
+      (instance) => instance.uid === uid,
+    );
+    if (!card) return false;
+    const def = cardDefinitions.get(card.definitionId);
+    if (!def || def.special || def.traitor) return false;
+    if (def.hero && !params.fromExplosion) return false;
+    return true;
+  });
+  if (validTargets.length === 0) return { state, events: [] };
+
+  let nextState = state;
+  const events: BattleEvent[] = [];
+  const source = resolveDamageSource(params);
+  const targetSide = nextState.sides[params.target];
+
+  if (
+    targetSide.fortification &&
+    canFortificationIntercept(
+      targetSide.fortification.definitionId,
+      source,
+      params.row,
+      params.bypassFortification === true,
+    )
+  ) {
+    const wallAbsorbedAll = targetSide.fortification.defense >= params.amount;
+    const fortResult = applyDamageToFortification(
+      nextState,
+      params.actor,
+      params.target,
+      params.amount,
+      {
+        intercepted: true,
+        areaEffect: true,
+        targetRow: params.row,
+        retaliationTargetUid: params.retaliationTargetUid,
+        resumeActivePlayer: params.resumeActivePlayer,
+      },
+    );
+    nextState = fortResult.state;
+    events.push(...fortResult.events);
+    if (wallAbsorbedAll) {
+      return { state: nextState, events };
+    }
+  }
+
+  for (const uid of validTargets) {
+    if (
+      !nextState.sides[params.target].board[params.row].some(
+        (instance) => instance.uid === uid,
+      )
+    ) {
+      continue;
+    }
+    const result = applyUnitDamageInternal(nextState, {
+      actor: params.actor,
+      target: params.target,
+      row: params.row,
+      cardUid: uid,
+      amount: params.amount,
+      source: params.source,
+      fromSiegeEffect: params.fromSiegeEffect,
+      fromExplosion: params.fromExplosion,
+      bypassFortification: params.bypassFortification,
+      retaliationTargetUid: params.retaliationTargetUid,
+      resumeActivePlayer: params.resumeActivePlayer,
+    });
+    nextState = result.state;
+    events.push(...result.events);
+  }
+
+  return { state: nextState, events };
 }
 
 export function applyBattleAction(
@@ -947,14 +1621,30 @@ export function applyBattleAction(
 
     const starter: PlayerId =
       state.roundResult.winner === 'ai' ? 'ai' : 'player';
-    const playerReset = prepareSideForNextRound(state.sides.player);
-    const aiReset = prepareSideForNextRound(state.sides.ai);
+    const round = state.round + 1;
+    const playerReset = prepareSideForNextRound(state.sides.player, round);
+    const aiReset = prepareSideForNextRound(state.sides.ai, round);
     const sides: Record<PlayerId, BattleSideState> = {
       player: playerReset.side,
       ai: aiReset.side,
     };
 
-    const round = state.round + 1;
+    const regenEvents: BattleEvent[] = [];
+    for (const [actor, regen] of [
+      ['player', playerReset.regeneratedFortification],
+      ['ai', aiReset.regeneratedFortification],
+    ] as const) {
+      if (!regen) continue;
+      regenEvents.push({
+        type: 'fortification-regenerated',
+        actor,
+        cardUid: regen.uid,
+        definitionId: regen.definitionId,
+        defense: regen.defense,
+        maxDefense: regen.maxDefense,
+      });
+    }
+
     return {
       state: {
         ...state,
@@ -964,6 +1654,7 @@ export function applyBattleAction(
         nextStarter: starter,
         roundResult: null,
         weather: { frost: false, fog: false, rain: false },
+        pendingFortificationRetaliation: null,
         sides,
       },
       events: [
@@ -980,8 +1671,61 @@ export function applyBattleAction(
           const delta = sides[actor].powder - state.sides[actor].powder;
           return delta > 0 ? [{ type: 'powder-changed' as const, actor, delta, powder: sides[actor].powder, reason: 'round-start' as const }] : [];
         }),
+        ...regenEvents,
       ],
     };
+  }
+
+  if (action.type === 'RESOLVE_FORTIFICATION_RETALIATION') {
+    const pending = state.pendingFortificationRetaliation;
+    if (!pending) {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        'No pending fortification retaliation to resolve',
+      );
+    }
+    if (action.actor !== pending.chooser) {
+      throw new BattleActionError(
+        'NOT_ACTIVE_PLAYER',
+        `${action.actor} cannot resolve retaliation for ${pending.chooser}`,
+      );
+    }
+    if (!pending.candidateUids.includes(action.targetCardUid)) {
+      throw new BattleActionError(
+        'INVALID_RETALIATION_TARGET',
+        `Card ${action.targetCardUid} is not a tied retaliation target`,
+      );
+    }
+    const clearedState: BattleState = {
+      ...state,
+      pendingFortificationRetaliation: null,
+    };
+    const damageResult = applyUnitDamageInternal(clearedState, {
+      actor: pending.owner,
+      target: pending.targetSide,
+      row: pending.row,
+      cardUid: action.targetCardUid,
+      amount: pending.damage,
+      source: 'ranged',
+      resumeActivePlayer: pending.resumeActivePlayer,
+    });
+    const nextPending = damageResult.state.pendingFortificationRetaliation;
+    const nextActor = nextPending ? nextPending.chooser : pending.resumeActivePlayer;
+    return {
+      state: {
+        ...damageResult.state,
+        activePlayer: nextActor,
+        phase: turnPhase(nextActor),
+      },
+      events: damageResult.events,
+    };
+  }
+
+  if (state.pendingFortificationRetaliation) {
+    throw new BattleActionError(
+      'INVALID_PHASE',
+      'Pending fortification retaliation target must be selected first',
+    );
   }
 
   if (state.phase !== 'PLAYER_TURN' && state.phase !== 'AI_TURN') {
@@ -1087,13 +1831,13 @@ export function applyBattleAction(
         .slice(0, count);
       for (const { row, instance } of targets) {
         appendAction(
-          applyBattleAction(nextState, {
-            type: 'DEAL_DAMAGE',
+          applyUnitDamageInternal(nextState, {
             actor: action.actor,
             target: opponent,
             row,
             cardUid: instance.uid,
             amount,
+            source: onlyRow === 'close' ? 'melee' : 'ranged',
           }),
         );
       }
@@ -1207,6 +1951,21 @@ export function applyBattleAction(
     const nextActor: PlayerId = state.sides[opponent].passed
       ? action.actor
       : opponent;
+    if (nextState.pendingFortificationRetaliation) {
+      const pending = {
+        ...nextState.pendingFortificationRetaliation,
+        resumeActivePlayer: nextActor,
+      };
+      return {
+        state: {
+          ...nextState,
+          pendingFortificationRetaliation: pending,
+          activePlayer: pending.chooser,
+          phase: turnPhase(pending.chooser),
+        },
+        events,
+      };
+    }
     return {
       state: {
         ...nextState,
@@ -1482,20 +2241,46 @@ export function applyBattleAction(
     if (action.target === action.actor) {
       throw new BattleActionError('INVALID_POWDER_TARGET', 'Artillery must target the opposing side');
     }
-    const target = state.sides[action.target].board[action.row].find((card) => card.uid === action.cardUid);
-    const targetDefinition = target && cardDefinitions.get(target.definitionId);
-    if (!target || !targetDefinition || targetDefinition.special || targetDefinition.traitor) {
-      throw new BattleActionError('INVALID_POWDER_TARGET', `Card ${action.cardUid} is not a valid artillery target`);
-    }
     const closeSupport = sourceDefinition.id === 'hist_pl_dziala_koronne' && actorState.board.close.length > 0;
     const shot = sourceDefinition.shotDamage + (closeSupport ? 1 : 0);
-    const damageResult = applyBattleAction(state, {
-      type: 'DEAL_DAMAGE', actor: action.actor, target: action.target,
-      row: action.row, cardUid: action.cardUid,
-      amount: targetDefinition.hero ? Math.max(0, shot - 1) : shot,
-      fromSiegeEffect: true,
-      fromArtillery: true,
-    });
+
+    let damageResult: BattleActionResult;
+    if (action.targetFortification) {
+      if (!state.sides[action.target].fortification) {
+        throw new BattleActionError('INVALID_POWDER_TARGET', 'Target side has no active fortification');
+      }
+      damageResult = applyDamageToFortification(state, action.actor, action.target, shot, {
+        intercepted: false,
+        retaliationTargetUid: action.retaliationTargetUid,
+        resumeActivePlayer: action.actor,
+      });
+    } else {
+      if (!action.row || !action.cardUid) {
+        throw new BattleActionError('INVALID_POWDER_TARGET', 'Artillery target row and cardUid are required');
+      }
+      const target = state.sides[action.target].board[action.row].find((card) => card.uid === action.cardUid);
+      const targetDefinition = target && cardDefinitions.get(target.definitionId);
+      if (!target || !targetDefinition || targetDefinition.special || targetDefinition.traitor) {
+        throw new BattleActionError('INVALID_POWDER_TARGET', `Card ${action.cardUid} is not a valid artillery target`);
+      }
+      const targetFort = state.sides[action.target].fortification;
+      const interceptedByWall =
+        targetFort !== null &&
+        canFortificationIntercept(targetFort.definitionId, 'artillery', action.row);
+      damageResult = applyUnitDamageInternal(state, {
+        actor: action.actor,
+        target: action.target,
+        row: action.row,
+        cardUid: action.cardUid,
+        amount: targetDefinition.hero && !interceptedByWall ? Math.max(0, shot - 1) : shot,
+        source: 'artillery',
+        fromSiegeEffect: true,
+        fromArtillery: true,
+        retaliationTargetUid: action.retaliationTargetUid,
+        resumeActivePlayer: action.actor,
+      });
+    }
+
     const damagedActor = damageResult.state.sides[action.actor];
     const board = Object.fromEntries(Object.entries(damagedActor.board).map(([row, cards]) => [row, cards.map((card) => card.uid === source.uid ? { ...card, charges: (card.charges ?? 1) - 1 } : card)])) as BattleSideState['board'];
     const powder = damagedActor.powder - sourceDefinition.shotCost;
@@ -1504,8 +2289,24 @@ export function applyBattleAction(
       ? Math.max(-2, damagedActor.morale.siege - 1)
       : damagedActor.morale.siege;
     const moraleDelta = morale - damagedActor.morale.siege;
+    const pending = damageResult.state.pendingFortificationRetaliation;
+    const nextActor = pending ? pending.chooser : action.actor;
     return {
-      state: { ...damageResult.state, activePlayer: action.actor, phase: turnPhase(action.actor), sides: { ...damageResult.state.sides, [action.actor]: { ...damagedActor, board, powder, morale: { ...damagedActor.morale, siege: morale }, artilleryShotUsedRound: true } } },
+      state: {
+        ...damageResult.state,
+        activePlayer: nextActor,
+        phase: turnPhase(nextActor),
+        sides: {
+          ...damageResult.state.sides,
+          [action.actor]: {
+            ...damagedActor,
+            board,
+            powder,
+            morale: { ...damagedActor.morale, siege: morale },
+            artilleryShotUsedRound: true,
+          },
+        },
+      },
       events: [
         { type: 'powder-changed', actor: action.actor, delta: -sourceDefinition.shotCost, powder, reason: 'shot' },
         ...(moraleDelta ? [{ type: 'morale-changed' as const, actor: action.actor, target: action.actor, row: 'siege' as const, delta: moraleDelta, morale }] : []),
@@ -1515,191 +2316,35 @@ export function applyBattleAction(
   }
 
   if (action.type === 'DEAL_DAMAGE') {
-    if (!Number.isFinite(action.amount)) {
-      throw new BattleActionError(
-        'INVALID_DAMAGE_AMOUNT',
-        `Damage amount must be finite: ${action.amount}`,
-      );
-    }
-    if (action.amount <= 0) return { state, events: [] };
-
-    const sides = { ...state.sides };
-    let targetState = sides[action.target];
-    const rowCards = targetState.board[action.row];
-    const cardIndex = rowCards.findIndex(
-      (instance) => instance.uid === action.cardUid,
-    );
-    if (cardIndex < 0) {
-      throw new BattleActionError(
-        'CARD_NOT_ON_BOARD',
-        `Card instance ${action.cardUid} is not in ${action.target}'s ${action.row} row`,
-      );
-    }
-
-    const targetCard = rowCards[cardIndex];
-    const definition = cardDefinitions.get(targetCard.definitionId);
-    if (!definition) {
-      throw new BattleActionError(
-        'INVALID_SETUP',
-        `Unknown card definition: ${targetCard.definitionId}`,
-      );
-    }
-    if ((definition.hero && !action.fromArtillery && !action.fromExplosion) || definition.special || definition.traitor) {
-      return { state, events: [] };
-    }
-
-    let amount = action.amount;
-    if (
-      action.fromSiegeEffect &&
-      state.terrainId === 'fortress' &&
-      !sides[action.actor].firstSiegeDmgReduced
-    ) {
-      amount = Math.max(0, amount - 1);
-      sides[action.actor] = {
-        ...sides[action.actor],
-        firstSiegeDmgReduced: true,
-      };
-    }
-
-    targetState = sides[action.target];
-    if (action.row === 'ranged') {
-      const hasScreen = targetState.board.close.some((instance) => {
-        const screenDefinition = cardDefinitions.get(instance.definitionId);
-        return screenDefinition?.subTags?.some((tag) =>
-          ['piechota', 'pikinierzy', 'oslona'].includes(tag),
-        );
-      });
-      if (hasScreen) amount = Math.max(0, amount - 1);
-      if (state.terrainId === 'forest') amount = Math.max(0, amount - 1);
-    }
-
-    if (
-      action.row === 'siege' &&
-      !targetState.vaubanShieldUsed &&
-      targetState.board.siege.some(
-        (instance) =>
-          cardDefinitions.get(instance.definitionId)?.ability === 'hist_vauban',
-      )
-    ) {
-      amount = Math.max(0, amount - 2);
-      targetState = { ...targetState, vaubanShieldUsed: true };
-      sides[action.target] = targetState;
-    }
-
-    const damage = targetCard.damage + amount;
-    if (!Number.isFinite(damage)) {
-      throw new BattleActionError(
-        'INVALID_DAMAGE_AMOUNT',
-        `Damage exceeds the supported range for ${action.cardUid}`,
-      );
-    }
-    const damagedCard = { ...targetCard, damage };
-    const bondCount =
-      definition.ability === 'bond' && definition.bondKey
-        ? rowCards.filter((instance) => {
-            const bondedDefinition = cardDefinitions.get(instance.definitionId);
-            return (
-              bondedDefinition?.ability === 'bond' &&
-              bondedDefinition.bondKey === definition.bondKey
-            );
-          }).length
-        : 0;
-    const baseStrength = definition.str * (bondCount > 1 ? bondCount : 1);
-    const killed =
-      baseStrength +
-        damagedCard.bonus +
-        (damagedCard.terrainPenalty ?? 0) -
-        damagedCard.damage <=
-      0;
-    const events: BattleEvent[] = [
-      {
-        type: 'damage-applied',
-        actor: action.actor,
-        target: action.target,
-        row: action.row,
-        cardUid: action.cardUid,
-        amount,
-      },
-    ];
-    let updatedRow: CardInstance[];
-    let grave = targetState.grave;
-
-    if (killed) {
-      targetState = { ...targetState, unitDiedThisRound: true };
-      const deceased = {
-        ...damagedCard,
-        damage: 0,
-        bonus: 0,
-        terrainPenalty: 0,
-      };
-      updatedRow = rowCards.filter((_, index) => index !== cardIndex);
-      grave = [...grave, deceased];
-      events.push({
-        type: 'unit-died',
-        target: action.target,
-        row: action.row,
-        cardUid: action.cardUid,
-      });
-      if (definition.ability === 'hist_kociol') {
-        let morale = targetState.morale;
-        for (const row of ['close', 'ranged'] as const) {
-          const current = morale[row];
-          const next = Math.max(-2, current - 1);
-          if (next === current) continue;
-
-          morale = { ...morale, [row]: next };
-          events.push({
-            type: 'morale-changed',
-            actor: action.actor,
-            target: action.target,
-            row,
-            delta: next - current,
-            morale: next,
-          });
-        }
-        targetState = { ...targetState, morale };
-      }
-    } else {
-      updatedRow = rowCards.map((instance, index) =>
-        index === cardIndex ? damagedCard : instance,
-      );
-    }
-
-    const damageState: BattleState = {
-      ...state,
-      sides: {
-        ...sides,
-        [action.target]: {
-          ...targetState,
-          grave,
-          board: { ...targetState.board, [action.row]: updatedRow },
+    const result = applyUnitDamageInternal(state, action);
+    if (result.state.pendingFortificationRetaliation) {
+      const pending = result.state.pendingFortificationRetaliation;
+      return {
+        state: {
+          ...result.state,
+          activePlayer: pending.chooser,
+          phase: turnPhase(pending.chooser),
         },
-      },
-    };
-    if (killed && definition.logistics && definition.explosionDamage && !action.fromExplosion) {
-      let explodedState = damageState;
-      const targets = damageState.sides[action.target].board[action.row]
-        .filter((candidate) => candidate.uid !== action.cardUid)
-        .map((candidate) => candidate.uid);
-      const explosionEvents: BattleEvent[] = [];
-      for (const uid of targets) {
-        const result = applyBattleAction(explodedState, {
-          type: 'DEAL_DAMAGE', actor: action.actor, target: action.target,
-          row: action.row, cardUid: uid, amount: definition.explosionDamage,
-          fromExplosion: true,
-        });
-        explodedState = result.state;
-        explosionEvents.push(...result.events);
-      }
-      const damagedTargets = explosionEvents
-        .filter((event): event is Extract<BattleEvent, { type: 'damage-applied' }> => event.type === 'damage-applied')
-        .map((event) => event.cardUid);
-      const owner = explodedState.sides[action.target];
-      const fireReset = definition.id === 'hist_os_cebeci' && owner.fireTokens > 0;
-      if (fireReset) explodedState = { ...explodedState, sides: { ...explodedState.sides, [action.target]: { ...owner, fireTokens: 0 } } };
-      return { state: explodedState, events: [...events, { type: 'logistics-exploded', actor: action.target, cardUid: action.cardUid, damage: definition.explosionDamage, targets: damagedTargets, fireReset }, ...explosionEvents, ...(fireReset ? [{ type: 'fire-changed' as const, actor: action.target, delta: -owner.fireTokens, fireTokens: 0, reason: 'logistics' as const }] : [])] };
+        events: result.events,
+      };
     }
-    return { state: damageState, events };
+    return result;
+  }
+
+  if (action.type === 'DEAL_ROW_DAMAGE') {
+    const result = applyRowDamageInternal(state, action);
+    if (result.state.pendingFortificationRetaliation) {
+      const pending = result.state.pendingFortificationRetaliation;
+      return {
+        state: {
+          ...result.state,
+          activePlayer: pending.chooser,
+          phase: turnPhase(pending.chooser),
+        },
+        events: result.events,
+      };
+    }
+    return result;
   }
 
   const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';
@@ -1722,6 +2367,74 @@ export function applyBattleAction(
         `Unknown card definition: ${instance.definitionId}`,
       );
     }
+    if (definition.fortification) {
+      if (actorState.fortification) {
+        throw new BattleActionError(
+          'FORTIFICATION_ALREADY_ACTIVE',
+          'Umocnienie już stoi',
+        );
+      }
+      if (actorState.fortificationDestroyed) {
+        throw new BattleActionError(
+          'FORTIFICATION_ALREADY_DESTROYED',
+          'Umocnienie zniszczone w tej bitwie',
+        );
+      }
+      const defense = definition.defense ?? 4;
+      const hand = [...actorState.hand];
+      hand.splice(handIndex, 1);
+      const powderGain = definition.powderOnPlay ?? 0;
+      const powderAfter = Math.min(3, actorState.powder + powderGain);
+      const powderDelta = powderAfter - actorState.powder;
+      const powderOverflow = powderGain > 0 && actorState.powder + powderGain > 3;
+      const remainsActive = state.sides[opponent].passed;
+      const nextActor = remainsActive ? action.actor : opponent;
+      const events: BattleEvent[] = [
+        {
+          type: 'fortification-played',
+          actor: action.actor,
+          cardUid: instance.uid,
+          definitionId: definition.id,
+          defense,
+        },
+        ...(powderGain > 0
+          ? [
+              {
+                type: 'powder-changed' as const,
+                actor: action.actor,
+                delta: powderDelta,
+                powder: powderAfter,
+                ...(powderOverflow ? { overflow: true } : {}),
+                reason: 'fortification' as const,
+              },
+            ]
+          : []),
+      ];
+      return {
+        state: {
+          ...state,
+          phase: turnPhase(nextActor),
+          activePlayer: nextActor,
+          sides: {
+            ...state.sides,
+            [action.actor]: {
+              ...actorState,
+              hand,
+              powder: powderAfter,
+              fortification: {
+                uid: instance.uid,
+                definitionId: definition.id,
+                defense,
+                maxDefense: defense,
+                playedRound: state.round,
+              },
+            },
+          },
+        },
+        events,
+      };
+    }
+
     if (definition.special || definition.traitor || definition.ability === 'spy') {
       if (definition.ability === 'spy' && definition.row !== action.row) {
         throw new BattleActionError(
@@ -1730,6 +2443,8 @@ export function applyBattleAction(
         );
       }
 
+      const remainsActive = state.sides[opponent].passed;
+      const resumeActivePlayer = remainsActive ? action.actor : opponent;
       const effectResult = resolveCardEffect(definition.ability, {
         state,
         actor: action.actor,
@@ -1744,6 +2459,7 @@ export function applyBattleAction(
         swapHandCardUid: action.swapHandCardUid,
         marketChoice: action.marketChoice,
         portChoice: action.portChoice,
+        retaliationTargetUid: action.retaliationTargetUid,
         dealDamage: (
           currentState,
           target,
@@ -1751,15 +2467,39 @@ export function applyBattleAction(
           cardUid,
           amount,
           fromSiegeEffect,
+          options,
         ) =>
-          applyBattleAction(currentState, {
-            type: 'DEAL_DAMAGE',
+          applyUnitDamageInternal(currentState, {
             actor: action.actor,
             target,
             row,
             cardUid,
             amount,
             fromSiegeEffect,
+            source: options?.source,
+            bypassFortification: options?.bypassFortification,
+            retaliationTargetUid: action.retaliationTargetUid,
+            resumeActivePlayer,
+          }),
+        dealRowDamage: (
+          currentState,
+          target,
+          row,
+          cardUids,
+          amount,
+          options,
+        ) =>
+          applyRowDamageInternal(currentState, {
+            actor: action.actor,
+            target,
+            row,
+            cardUids,
+            amount,
+            source: options?.source,
+            fromSiegeEffect: options?.fromSiegeEffect,
+            bypassFortification: options?.bypassFortification,
+            retaliationTargetUid: action.retaliationTargetUid,
+            resumeActivePlayer,
           }),
         adjustMorale: (currentState, target, row, delta) =>
           applyBattleAction(currentState, {
@@ -1777,12 +2517,21 @@ export function applyBattleAction(
         );
       }
 
-      const remainsActive = state.sides[opponent].passed;
+      const pending = effectResult.state.pendingFortificationRetaliation;
+      const nextActor = pending ? pending.chooser : resumeActivePlayer;
       return {
         state: {
           ...effectResult.state,
-          phase: turnPhase(remainsActive ? action.actor : opponent),
-          activePlayer: remainsActive ? action.actor : opponent,
+          ...(pending
+            ? {
+                pendingFortificationRetaliation: {
+                  ...pending,
+                  resumeActivePlayer,
+                },
+              }
+            : {}),
+          phase: turnPhase(nextActor),
+          activePlayer: nextActor,
         },
         events: effectResult.events,
       };
@@ -1858,13 +2607,15 @@ export function applyBattleAction(
         );
       }
       if (selectedTarget) {
-        salwaDamageResult = applyBattleAction(state, {
-          type: 'DEAL_DAMAGE',
+        salwaDamageResult = applyUnitDamageInternal(state, {
           actor: action.actor,
           target: opponent,
           row: selectedTarget.row,
           cardUid: selectedTarget.target.uid,
           amount: 2,
+          source: 'ranged',
+          retaliationTargetUid: action.retaliationTargetUid,
+          resumeActivePlayer: state.sides[opponent].passed ? action.actor : opponent,
         });
       }
     }
@@ -1940,6 +2691,7 @@ export function applyBattleAction(
         [action.actor]: actorStateAfterPlay,
       },
     };
+    const resumeActivePlayer = remainsActive ? action.actor : opponent;
     const effectResult = resolveCardEffect(definition.ability, {
       state: stateBeforeNextTurn,
       actor: action.actor,
@@ -1954,6 +2706,7 @@ export function applyBattleAction(
       swapHandCardUid: action.swapHandCardUid,
       marketChoice: action.marketChoice,
       portChoice: action.portChoice,
+      retaliationTargetUid: action.retaliationTargetUid,
       dealDamage: (
         currentState,
         target,
@@ -1961,15 +2714,39 @@ export function applyBattleAction(
         cardUid,
         amount,
         fromSiegeEffect,
+        options,
       ) =>
-        applyBattleAction(currentState, {
-          type: 'DEAL_DAMAGE',
+        applyUnitDamageInternal(currentState, {
           actor: action.actor,
           target,
           row,
           cardUid,
           amount,
           fromSiegeEffect,
+          source: options?.source,
+          bypassFortification: options?.bypassFortification,
+          retaliationTargetUid: action.retaliationTargetUid,
+          resumeActivePlayer,
+        }),
+      dealRowDamage: (
+        currentState,
+        target,
+        row,
+        cardUids,
+        amount,
+        options,
+      ) =>
+        applyRowDamageInternal(currentState, {
+          actor: action.actor,
+          target,
+          row,
+          cardUids,
+          amount,
+          source: options?.source,
+          fromSiegeEffect: options?.fromSiegeEffect,
+          bypassFortification: options?.bypassFortification,
+          retaliationTargetUid: action.retaliationTargetUid,
+          resumeActivePlayer,
         }),
       adjustMorale: (currentState, target, row, delta) =>
         applyBattleAction(currentState, {
@@ -1980,11 +2757,22 @@ export function applyBattleAction(
           delta,
         }),
     });
+    const finalState = effectResult?.state ?? stateBeforeNextTurn;
+    const pending = finalState.pendingFortificationRetaliation;
+    const nextActor = pending ? pending.chooser : resumeActivePlayer;
     return {
       state: {
-        ...(effectResult?.state ?? stateBeforeNextTurn),
-        phase: turnPhase(remainsActive ? action.actor : opponent),
-        activePlayer: remainsActive ? action.actor : opponent,
+        ...finalState,
+        ...(pending
+          ? {
+              pendingFortificationRetaliation: {
+                ...pending,
+                resumeActivePlayer,
+              },
+            }
+          : {}),
+        phase: turnPhase(nextActor),
+        activePlayer: nextActor,
       },
       events: [
         {

@@ -207,6 +207,8 @@ export const chargeEffect: CardEffectHandler = ({
       target.row,
       target.instance.uid,
       2,
+      false,
+      { source: 'melee' },
     );
     nextState = result.state;
     events.push(...result.events);
@@ -257,6 +259,7 @@ export const artilleryEffect: CardEffectHandler = ({
     target.instance.uid,
     definition.ability === 'siege_dmg_3' ? 3 : 2,
     definition.row === 'siege',
+    { source: 'artillery' },
   );
 };
 
@@ -294,6 +297,7 @@ export const volleyEffect: CardEffectHandler = ({
       hit.instance.uid,
       2,
       definition.row === 'siege',
+      { source: 'ranged' },
     );
     nextState = result.state;
     events.push(...result.events);

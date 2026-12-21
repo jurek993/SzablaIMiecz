@@ -83,6 +83,9 @@ function cardNamesByUid(state: BattleState): Map<string, string> {
       ...side.grave,
       ...Object.values(side.board).flat(),
       ...(side.reserve ? [side.reserve.card] : []),
+      ...(side.fortification
+        ? [{ uid: side.fortification.uid, definitionId: side.fortification.definitionId }]
+        : []),
     ];
     for (const card of cards) {
       const definition = cardDefinitions.get(card.definitionId);
@@ -135,7 +138,21 @@ function describeEvent(
     case 'powder-changed':
       return event.overflow
         ? `${playerName(event.actor)}: Proch na suficie, nadwyżka przepada (${event.powder}/3).`
-        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : ''}, ma ${event.powder}/3.`;
+        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : event.reason === 'fortification' ? ' (Umocnienie)' : ''}, ma ${event.powder}/3.`;
+    case 'fortification-played':
+      return `${playerName(event.actor)} zagrywa ${definitionName(event.definitionId)} (Obrona ${event.defense}/${event.defense}).`;
+    case 'fortification-damaged':
+      return event.intercepted
+        ? `${definitionName(event.definitionId)} przechwytuje ${event.amount} obrażeń, Obrona ${event.defenseAfter}/${event.maxDefense}.`
+        : `${definitionName(event.definitionId)} otrzymuje ${event.amount} obrażeń, Obrona ${event.defenseAfter}/${event.maxDefense}.`;
+    case 'fortification-destroyed':
+      return `${definitionName(event.definitionId)} pada.`;
+    case 'fortification-regenerated':
+      return `${definitionName(event.definitionId)} odzyskują 1 Obrony, ${event.defense}/${event.maxDefense}.`;
+    case 'fortification-retaliation-missed':
+      return `${definitionName(event.definitionId)}: brak wrogiej Walki Wręcz — odwet przepada.`;
+    case 'fortification-retaliation-pending':
+      return `Tabor janczarski: remis siły — ${playerName(event.chooser)} wybiera cel odwetu.`;
     case 'card-swapped-with-deck':
       return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
     case 'order-selected':

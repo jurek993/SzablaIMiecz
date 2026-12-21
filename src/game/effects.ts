@@ -100,6 +100,7 @@ const galeonEffect: CardEffectHandler = (context) => {
       targetCardUid,
       2,
       definition.row === 'siege',
+      { source: 'artillery' },
     );
     nextState = damageResult.state;
     events.push(...damageResult.events);
@@ -250,6 +251,8 @@ const condeEffect: CardEffectHandler = ({
     'close',
     target.uid,
     2,
+    false,
+    { source: 'melee' },
   );
   return {
     state: damageResult.state,
@@ -676,6 +679,8 @@ function weatherEffect(
           seasonalBoost.row,
           cardUid,
           2,
+          false,
+          { source: 'other', bypassFortification: true },
         );
         updatedState = result.state;
         events.push(...result.events);
@@ -923,6 +928,8 @@ const barbarianAmbushEffect: CardEffectHandler = (context) => {
       target.row,
       target.card.uid,
       2,
+      false,
+      { source: 'ranged' },
     );
     nextState = result.state;
     events.push(...result.events);
@@ -940,17 +947,16 @@ const kebabEffect: CardEffectHandler = (context) => {
   let nextState = consumed.state;
   const events = [...consumed.events];
 
-  for (const target of targets) {
-    const result = context.dealDamage(
-      nextState,
-      opponent,
-      'close',
-      target.uid,
-      1,
-    );
-    nextState = result.state;
-    events.push(...result.events);
-  }
+  const rowResult = context.dealRowDamage(
+    nextState,
+    opponent,
+    'close',
+    targets.map((target) => target.uid),
+    1,
+    { source: 'melee' },
+  );
+  nextState = rowResult.state;
+  events.push(...rowResult.events);
 
   const moraleResult = context.adjustMorale(nextState, opponent, 'close', -1);
   return {
@@ -990,17 +996,16 @@ const liberumVetoEffect: CardEffectHandler = (context) => {
   const targets = state.sides[opponent].board.ranged.filter(
     (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
   );
-  for (const target of targets) {
-    const result = context.dealDamage(
-      nextState,
-      opponent,
-      'ranged',
-      target.uid,
-      1,
-    );
-    nextState = result.state;
-    events.push(...result.events);
-  }
+  const rowResult = context.dealRowDamage(
+    nextState,
+    opponent,
+    'ranged',
+    targets.map((target) => target.uid),
+    1,
+    { source: 'ranged' },
+  );
+  nextState = rowResult.state;
+  events.push(...rowResult.events);
 
   return { state: nextState, events };
 };
@@ -1197,6 +1202,8 @@ const scorchEffect: CardEffectHandler = (context) => {
           secondVictim.row,
           secondVictim.card.uid,
           2,
+          false,
+          { source: 'other', bypassFortification: true },
         );
         state = damaged.state;
         events.push(...damaged.events);
@@ -1316,7 +1323,7 @@ const lisowczycyEffect: CardEffectHandler = (context) => {
   if (!selected) return { state, events: [] };
   const { opponent, target } = selected;
 
-  const damageResult = dealDamage(state, opponent, 'ranged', target.uid, 1);
+  const damageResult = dealDamage(state, opponent, 'ranged', target.uid, 1, false, { source: 'ranged' });
   const wasKilled = damageResult.events.some(
     (event) =>
       event.type === 'unit-died' &&
@@ -1377,6 +1384,8 @@ const tatarzyEffect: CardEffectHandler = (context) => {
     'ranged',
     selected.target.uid,
     1,
+    false,
+    { source: 'ranged' },
   );
   const wasKilled = damageResult.events.some(
     (event) =>
@@ -1416,6 +1425,8 @@ const delilerEffect: CardEffectHandler = (context) => {
     'close',
     target.uid,
     2,
+    false,
+    { source: 'melee' },
   );
   return {
     state: damageResult.state,
@@ -1454,6 +1465,8 @@ const humbaraciEffect: CardEffectHandler = (context) => {
     target.row,
     target.card.uid,
     2,
+    false,
+    { source: 'explosion' },
   );
   if (
     !neighbor ||
@@ -1470,6 +1483,8 @@ const humbaraciEffect: CardEffectHandler = (context) => {
     target.row,
     neighbor.uid,
     1,
+    false,
+    { source: 'explosion' },
   );
   return {
     state: secondary.state,
@@ -1836,17 +1851,33 @@ const traitorEffect: CardEffectHandler = (context) => {
               .slice(0, 2)
           : targets;
       const amount = definition.ability === 'traitor_es' ? 1 : 2;
+      const source = definition.ability === 'traitor_es' ? 'ranged' : 'other';
 
-      for (const target of orderedTargets) {
-        const result = context.dealDamage(
+      if (definition.ability === 'traitor_br') {
+        for (const target of orderedTargets) {
+          const result = context.dealDamage(
+            nextState,
+            opponent,
+            row,
+            target.uid,
+            amount,
+            false,
+            { source },
+          );
+          nextState = result.state;
+          events.push(...result.events);
+        }
+      } else {
+        const rowResult = context.dealRowDamage(
           nextState,
           opponent,
           row,
-          target.uid,
+          orderedTargets.map((target) => target.uid),
           amount,
+          { source },
         );
-        nextState = result.state;
-        events.push(...result.events);
+        nextState = rowResult.state;
+        events.push(...rowResult.events);
       }
     }
 
@@ -1904,6 +1935,8 @@ const traitorEffect: CardEffectHandler = (context) => {
           target.row,
           target.card.uid,
           5,
+          false,
+          { source: 'other' },
         );
         nextState = result.state;
         events.push(...result.events);
