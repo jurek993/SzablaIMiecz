@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
+import { TERRAIN_DEFINITIONS } from '../../src/content/terrains';
 import {
   applyBattleAction,
   createBattleState,
 } from '../../src/game/battle';
+import { createStandardBattleState } from '../../src/game/battle-setup';
+import { battleEventsToLog } from '../../src/game/log';
+import { previewBattleAction } from '../../src/game/preview';
 import { chooseAiAction, simulateAIBattle } from '../../src/ai/engine-ai';
 import { scoreBattleSide } from '../../src/game/scoring';
 
@@ -407,6 +411,221 @@ describe('engine-based AI', () => {
       expect(resolved.state.sides[actor].artilleryShotUsedRound).toBe(true);
       expect(resolved.state.sides[actor].powder).toBe(1);
       expect(resolved.state.sides[opponent].board.close).toHaveLength(0);
+    }
+  });
+
+  it('selects valid targets when playing Decoy and White Flag', () => {
+    const decoy = CARD_DEFINITIONS.find((card) => card.ability === 'decoy');
+    const whiteFlag = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'sp_white_flag',
+    );
+    const lowUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable &&
+        card.str <= 5,
+    );
+    const highUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor &&
+        !card.immovable &&
+        card.str >= 6,
+    );
+    if (!decoy || !whiteFlag || !lowUnit || !highUnit) {
+      throw new Error('Expected decoy, white flag, and two movable close units');
+    }
+
+    const base = createBattleState({
+      seed: 914,
+      terrainId: 'plain',
+      starter: 'ai',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    const decoyState = {
+      ...base,
+      sides: {
+        ...base.sides,
+        ai: {
+          ...base.sides.ai,
+          hand: [{ uid: 'ai-decoy', definitionId: decoy.id, damage: 0, bonus: 0 }],
+          board: {
+            ...base.sides.ai.board,
+            close: [
+              { uid: 'ai-high', definitionId: highUnit.id, damage: 0, bonus: 0 },
+              { uid: 'ai-low', definitionId: lowUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    const decoyAction = chooseAiAction(decoyState, 'ai');
+    expect(decoyAction).toMatchObject({
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-decoy',
+      targetCardUid: 'ai-low',
+    });
+    const afterDecoy = applyBattleAction(decoyState, decoyAction);
+    expect(afterDecoy.state.sides.ai.hand.map((c) => c.uid)).toContain('ai-low');
+
+    const flagState = {
+      ...base,
+      sides: {
+        ...base.sides,
+        ai: {
+          ...base.sides.ai,
+          hand: [
+            { uid: 'ai-flag', definitionId: whiteFlag.id, damage: 0, bonus: 0 },
+          ],
+          board: {
+            ...base.sides.ai.board,
+            close: [
+              { uid: 'ai-high', definitionId: highUnit.id, damage: 0, bonus: 0 },
+              { uid: 'ai-low', definitionId: lowUnit.id, damage: 0, bonus: 0 },
+            ],
+          },
+        },
+      },
+    };
+    const flagAction = chooseAiAction(flagState, 'ai');
+    expect(flagAction).toMatchObject({
+      type: 'PLAY_CARD',
+      actor: 'ai',
+      cardUid: 'ai-flag',
+      targetCardUids: ['ai-low', 'ai-high'],
+    });
+    const afterFlag = applyBattleAction(flagState, flagAction);
+    expect(afterFlag.state.sides.ai.hand.map((c) => c.uid)).toEqual(
+      expect.arrayContaining(['ai-low', 'ai-high']),
+    );
+  });
+
+  it('plays every card definition cleanly through the AI across terrains', () => {
+    const closeUnit = CARD_DEFINITIONS.find(
+      (c) => c.row === 'close' && !c.hero && !c.special && !c.traitor && !c.immovable,
+    )!;
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (c) => c.row === 'ranged' && !c.hero && !c.special && !c.traitor && !c.immovable,
+    )!;
+    const siegeUnit = CARD_DEFINITIONS.find(
+      (c) => c.row === 'siege' && !c.hero && !c.special && !c.traitor && !c.immovable,
+    )!;
+
+    for (const terrain of TERRAIN_DEFINITIONS) {
+      for (const card of CARD_DEFINITIONS) {
+        for (const scenario of ['empty', 'populated'] as const) {
+          const created = createBattleState({
+            seed: 42,
+            terrainId: terrain.id,
+            starter: 'ai',
+            player: {
+              factionId: 'poland',
+              leaderId: 'pl_l1',
+              hand: [{ uid: 'p-h1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+              deck: [{ uid: 'p-d1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+            },
+            ai: {
+              factionId: 'france',
+              leaderId: 'fr_l1',
+              hand: [
+                { uid: 'ai-card', definitionId: card.id, damage: 0, bonus: 0 },
+                { uid: 'ai-h2', definitionId: closeUnit.id, damage: 0, bonus: 0 },
+              ],
+              deck: [
+                { uid: 'ai-d1', definitionId: closeUnit.id, damage: 0, bonus: 0 },
+                { uid: 'ai-d2', definitionId: rangedUnit.id, damage: 0, bonus: 0 },
+              ],
+            },
+          });
+          const state =
+            scenario === 'empty'
+              ? created
+              : {
+                  ...created,
+                  sides: {
+                    ...created.sides,
+                    player: {
+                      ...created.sides.player,
+                      morale: { close: -1, ranged: 0, siege: 0 },
+                      board: {
+                        close: [{ uid: 'p-c1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+                        ranged: [{ uid: 'p-r1', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
+                        siege: [{ uid: 'p-s1', definitionId: siegeUnit.id, damage: 0, bonus: 0 }],
+                      },
+                    },
+                    ai: {
+                      ...created.sides.ai,
+                      fireTokens: 2,
+                      powder: 3,
+                      board: {
+                        close: [{ uid: 'a-c1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+                        ranged: [{ uid: 'a-r1', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
+                        siege: [{ uid: 'a-s1', definitionId: siegeUnit.id, damage: 0, bonus: 0 }],
+                      },
+                    },
+                  },
+                };
+          const action = chooseAiAction(state, 'ai');
+          const result = applyBattleAction(state, action);
+          expect(() => battleEventsToLog(result.events, result.state)).not.toThrow();
+        }
+      }
+    }
+  });
+
+  it('completes multi-round AI battles cleanly with previews and battle log', () => {
+    const matchups = [
+      ['poland', 'france', 'plain', 'spring'],
+      ['france', 'spain', 'port', 'summer'],
+      ['spain', 'ottoman', 'fortress', 'autumn'],
+      ['ottoman', 'poland', 'forest', 'winter'],
+    ] as const;
+
+    for (const [index, [playerFactionId, aiFactionId, terrainId, season]] of matchups.entries()) {
+      let state = createStandardBattleState(2026 + index, {
+        playerFactionId,
+        aiFactionId,
+        terrainId,
+        season,
+      });
+      let steps = 0;
+      while (state.phase !== 'MATCH_END' && steps < 400) {
+        steps += 1;
+        if (state.phase === 'MULLIGAN') {
+          const result = applyBattleAction(state, {
+            type: 'FINISH_MULLIGAN',
+            actor: 'player',
+            swapHandCardUids: [],
+          });
+          battleEventsToLog(result.events, result.state);
+          state = result.state;
+        } else if (state.phase === 'ROUND_PENDING') {
+          const result = applyBattleAction(state, { type: 'END_ROUND' });
+          battleEventsToLog(result.events, result.state);
+          state = result.state;
+        } else if (state.phase === 'ROUND_END') {
+          const result = applyBattleAction(state, { type: 'START_NEXT_ROUND' });
+          battleEventsToLog(result.events, result.state);
+          state = result.state;
+        } else if (state.activePlayer) {
+          const action = chooseAiAction(state, state.activePlayer);
+          previewBattleAction(state, action);
+          const result = applyBattleAction(state, action);
+          battleEventsToLog(result.events, result.state);
+          state = result.state;
+        } else {
+          throw new Error(`No active player during ${state.phase}`);
+        }
+      }
+      expect(state.phase).toBe('MATCH_END');
     }
   });
 });

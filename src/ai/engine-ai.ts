@@ -319,6 +319,26 @@ function playAction(
       }
     }
   }
+  if (definition.ability === 'decoy') {
+    const target = [...getCardTargetCandidates(state, actor, definition)].sort(
+      (left, right) =>
+        scoreBattleCard(state, actor, left.row, left.card) -
+        scoreBattleCard(state, actor, right.row, right.card),
+    )[0];
+    if (target) action.targetCardUid = target.uid;
+  }
+  if (definition.ability === 'sp_white_flag') {
+    const targets = [...getCardTargetCandidates(state, actor, definition)]
+      .sort(
+        (left, right) =>
+          scoreBattleCard(state, actor, left.row, left.card) -
+          scoreBattleCard(state, actor, right.row, right.card),
+      )
+      .slice(0, 2);
+    if (targets.length > 0) {
+      action.targetCardUids = targets.map(({ uid }) => uid);
+    }
+  }
   if (
     definition.ability === 'hist_conde' ||
     definition.ability === 'hist_galeon' ||

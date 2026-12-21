@@ -1559,7 +1559,12 @@ export function mountBattleScreen(
     selectedCardUid = cardUid;
     selection = dropSelection;
     errorMessage = '';
-    if (isPlaySelectionComplete(state, 'player', cardUid, dropSelection)) {
+    const hasPendingTargets =
+      getCardTargetCandidates(state, 'player', definition).length > 0;
+    if (
+      !hasPendingTargets &&
+      isPlaySelectionComplete(state, 'player', cardUid, dropSelection)
+    ) {
       dispatch(playCardAction(cardUid, dropSelection));
       return;
     }

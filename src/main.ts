@@ -542,27 +542,33 @@ function startBattle(
     root,
     state,
     (action) => {
+      const previousState = state;
       const events: BattleEvent[] = [];
-      let result = applyBattleAction(state, action);
-      state = result.state;
+      let nextState = state;
+      try {
+        let result = applyBattleAction(nextState, action);
+        nextState = result.state;
+        events.push(...result.events);
+        let aiActions = 0;
+        while (nextState.activePlayer === 'ai' && nextState.phase === 'AI_TURN') {
+          if (aiActions >= 256) {
+            throw new RangeError('AI turn exceeded 256 actions');
+          }
+          aiActions++;
+          result = applyBattleAction(
+            nextState,
+            chooseAiAction(nextState, 'ai'),
+          );
+          nextState = result.state;
+          events.push(...result.events);
+        }
+      } catch (error) {
+        state = previousState;
+        throw error;
+      }
+      state = nextState;
       saveBattleState(localStorage, state);
       if (campaignState) saveCampaign(localStorage, campaignState, Date.now(), state);
-      events.push(...result.events);
-      let aiActions = 0;
-      while (state.activePlayer === 'ai' && state.phase === 'AI_TURN') {
-        if (aiActions >= 256) {
-          throw new RangeError('AI turn exceeded 256 actions');
-        }
-        aiActions++;
-        result = applyBattleAction(
-          state,
-          chooseAiAction(state, 'ai'),
-        );
-        state = result.state;
-        saveBattleState(localStorage, state);
-        if (campaignState) saveCampaign(localStorage, campaignState, Date.now(), state);
-        events.push(...result.events);
-      }
       return { state, events };
     },
     (finalState) => {
