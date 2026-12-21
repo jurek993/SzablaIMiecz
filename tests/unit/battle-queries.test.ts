@@ -7,6 +7,8 @@ import {
   getArtilleryFireStatus,
   getCardTargetCandidates,
   getCountermarchPositions,
+  getGraveTargetCandidates,
+  getHandDiscardCandidates,
   getHerreruelosPositions,
   getPlayableRows,
   isPlaySelectionComplete,
@@ -695,5 +697,81 @@ describe('battle-queries: isPlaySelectionComplete and describeLogisticsPlay', ()
     expect(cebeci?.fireGain).toBe(1);
     expect(cebeci?.fireAfter).toBe(2);
     expect(cebeci?.lines).toContain('+1 Ogień, będziesz mieć 2/3');
+  });
+
+  it('requires explicit discard and graveyard choices for Pasek, Tatarzy krymscy, and Chirurg polowy', () => {
+    const created = createBattleState({
+      seed: 91,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          makeInstance('pasek', 'hist_pl_pasek'),
+          makeInstance('tatarzy', 'hist_nt_tatarzy_kr'),
+          makeInstance('chirurg', 'hist_nt_chirurg'),
+          makeInstance('keep', 'pl_szlachcic'),
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...created,
+      sides: {
+        ...created.sides,
+        player: {
+          ...created.sides.player,
+          grave: [
+            makeInstance('grave-ok', 'pl_husaria'),
+            makeInstance('grave-hero', 'pl_jan_iii_sobieski'),
+            makeInstance('grave-too-strong', 'pl_hetman'),
+            makeInstance('grave-special', 'sp_horn'),
+          ],
+        },
+      },
+    };
+
+    expect(
+      getHandDiscardCandidates(state, 'player', 'pasek').map((c) => c.uid),
+    ).toEqual(['tatarzy', 'chirurg', 'keep']);
+    expect(
+      isPlaySelectionComplete(state, 'player', 'pasek', { row: 'ranged' }),
+    ).toBe(false);
+    expect(
+      isPlaySelectionComplete(state, 'player', 'pasek', {
+        row: 'ranged',
+        discardCardUid: 'keep',
+      }),
+    ).toBe(true);
+
+    expect(
+      isPlaySelectionComplete(state, 'player', 'tatarzy', {
+        row: 'close',
+        discardCardUid: 'missing',
+      }),
+    ).toBe(false);
+    expect(
+      isPlaySelectionComplete(state, 'player', 'tatarzy', {
+        row: 'close',
+        discardCardUid: 'keep',
+      }),
+    ).toBe(true);
+
+    expect(
+      getGraveTargetCandidates(
+        state,
+        'player',
+        cardById('hist_nt_chirurg'),
+      ).map((c) => c.uid),
+    ).toEqual(['grave-ok']);
+    expect(
+      isPlaySelectionComplete(state, 'player', 'chirurg', { row: 'ranged' }),
+    ).toBe(false);
+    expect(
+      isPlaySelectionComplete(state, 'player', 'chirurg', {
+        row: 'ranged',
+        targetCardUid: 'grave-ok',
+      }),
+    ).toBe(true);
   });
 });

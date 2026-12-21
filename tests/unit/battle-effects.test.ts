@@ -3163,6 +3163,51 @@ describe('registered weather card effects', () => {
     ).toThrow('Galeon exchange requires a hand card choice');
   });
 
+  it('allows explicitly skipping the Galeon Port bonus even when hand and deck are non-empty', () => {
+    const galeon = CARD_DEFINITIONS.find(
+      (card) => card.ability === 'hist_galeon',
+    );
+    const other = CARD_DEFINITIONS.find((card) => card.id !== galeon?.id);
+    if (!galeon || !other) {
+      throw new Error('Expected Galeon and another card definition');
+    }
+
+    const initial = createBattleState({
+      seed: 912,
+      terrainId: 'port',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'galeon', definitionId: galeon.id, damage: 0, bonus: 0 },
+          { uid: 'keep', definitionId: other.id, damage: 0, bonus: 0 },
+        ],
+        deck: [{ uid: 'draw', definitionId: other.id, damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const result = applyBattleAction(initial, {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'galeon',
+      row: 'siege',
+      portChoice: 'skip',
+    });
+
+    expect(result.state.sides.player.hand.map((card) => card.uid)).toEqual([
+      'keep',
+    ]);
+    expect(result.state.sides.player.deck.map((card) => card.uid)).toEqual([
+      'draw',
+    ]);
+    expect(result.events).not.toContainEqual(
+      expect.objectContaining({ type: 'card-swapped-with-deck' }),
+    );
+    expect(result.events).not.toContainEqual(
+      expect.objectContaining({ type: 'powder-changed' }),
+    );
+  });
+
   it('skips the Galeon exchange when no hand or deck card is available', () => {
     const galeon = CARD_DEFINITIONS.find(
       (card) => card.ability === 'hist_galeon',

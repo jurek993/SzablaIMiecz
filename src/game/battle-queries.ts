@@ -230,6 +230,48 @@ export function getHandExchangeCandidates(
   return side.hand.filter((instance) => instance.uid !== playedCardUid);
 }
 
+export function getHandDiscardCandidates(
+  state: BattleState,
+  actor: PlayerId,
+  playedCardUid: string,
+): CardInstance[] {
+  return state.sides[actor].hand.filter(
+    (instance) => instance.uid !== playedCardUid,
+  );
+}
+
+export function getGraveTargetCandidates(
+  state: BattleState,
+  actor: PlayerId,
+  definition?: CardDefinition,
+): BattleTargetCandidate[] {
+  if (definition?.ability !== 'hist_chirurg') return [];
+  return state.sides[actor].grave.flatMap((card) => {
+    const targetDefinition = getCardDefinition(card);
+    if (
+      targetDefinition.hero ||
+      targetDefinition.special ||
+      targetDefinition.traitor ||
+      targetDefinition.str > 6
+    ) {
+      return [];
+    }
+    const row: BattleRow =
+      targetDefinition.row === 'ranged' || targetDefinition.row === 'siege'
+        ? targetDefinition.row
+        : 'close';
+    return [
+      {
+        uid: card.uid,
+        owner: actor,
+        row,
+        card,
+        definition: targetDefinition,
+      },
+    ];
+  });
+}
+
 export function getCardTargetCandidates(
   state: BattleState,
   actor: PlayerId,
@@ -543,6 +585,40 @@ export function isPlaySelectionComplete(
   }
 
   const exchangeCandidates = getHandExchangeCandidates(state, actor, cardUid);
+  const discardCandidates = getHandDiscardCandidates(state, actor, cardUid);
+  const graveCandidates = getGraveTargetCandidates(state, actor, definition);
+
+  if (
+    ability === 'hist_pasek' &&
+    discardCandidates.length > 0 &&
+    (!selection.discardCardUid ||
+      !discardCandidates.some(
+        (candidate) => candidate.uid === selection.discardCardUid,
+      ))
+  ) {
+    return false;
+  }
+
+  if (
+    ability === 'hist_tatarzy_kr' &&
+    selection.discardCardUid !== undefined &&
+    !discardCandidates.some(
+      (candidate) => candidate.uid === selection.discardCardUid,
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    ability === 'hist_chirurg' &&
+    graveCandidates.length > 0 &&
+    (!selection.targetCardUid ||
+      !graveCandidates.some(
+        (candidate) => candidate.uid === selection.targetCardUid,
+      ))
+  ) {
+    return false;
+  }
 
   if (ability === 'hist_galeon') {
     if (state.terrainId === 'port') {

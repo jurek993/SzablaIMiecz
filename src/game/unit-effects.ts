@@ -35,8 +35,11 @@ export const logisticsEffect: CardEffectHandler = ({ state, actor, definition, a
   if ((definition.fireOnPlay ?? 0) > 0) {
     const updated = nextState.sides[actor];
     const fireTokens = Math.min(3, updated.fireTokens + (definition.fireOnPlay ?? 0));
-    nextState = { ...nextState, sides: { ...nextState.sides, [actor]: { ...updated, fireTokens } } };
-    events.push({ type: 'fire-changed', actor, delta: fireTokens - updated.fireTokens, fireTokens, reason: 'logistics' });
+    const delta = fireTokens - updated.fireTokens;
+    if (delta > 0) {
+      nextState = { ...nextState, sides: { ...nextState.sides, [actor]: { ...updated, fireTokens } } };
+      events.push({ type: 'fire-changed', actor, delta, fireTokens, reason: 'logistics' });
+    }
   }
   if (definition.id === 'hist_es_magazyn_antwerpia') {
     const result = adjustMorale(nextState, actor, 'siege', -1);

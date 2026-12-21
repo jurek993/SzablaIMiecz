@@ -205,11 +205,15 @@ body {
   z-index: -2;
   inset: 0;
   background-image: var(--choice-art);
-  background-position: center;
+  background-position: center 20%;
   background-size: cover;
   content: "";
   opacity: .63;
   transition: transform .3s ease, opacity .3s ease;
+}
+
+.setup-faction-choice[data-setup-faction="france"]::before {
+  background-position: center 8%;
 }
 
 .setup-choice::after {
@@ -438,7 +442,7 @@ body {
 }
 
 #gameScreen .top-hud {
-  overflow: hidden;
+  overflow: visible;
 }
 
 #gameScreen .hud-enemy {
@@ -1247,20 +1251,19 @@ body {
 }
 
 .campaign-turn-status {
-  position: absolute;
+  position: relative;
   z-index: 8;
-  right: 12px;
-  bottom: 12px;
-  display: grid;
-  max-width: min(440px, calc(100% - 24px));
-  gap: 4px;
-  padding: 9px 12px;
-  border: 1px solid rgba(247, 218, 140, .82);
-  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  width: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  border-top: 1px solid rgba(247, 218, 140, .65);
   color: #fff4d8;
-  background: rgba(12, 8, 5, .92);
-  box-shadow: 0 5px 22px rgba(0, 0, 0, .68), 0 0 16px rgba(247, 218, 140, .25);
-  font-size: 12px;
+  background: rgba(12, 8, 5, .94);
+  font-size: 11px;
   pointer-events: none;
 }
 
@@ -1771,7 +1774,7 @@ body {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: var(--hud-h) 1fr var(--console-h);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   background-color: #140d09;
   background-image:
@@ -1795,8 +1798,9 @@ body {
 }
 
 .top-hud {
+  min-height: 48px;
   gap: 6px;
-  padding: 0 8px;
+  padding: 6px 10px;
   border-bottom: 1px solid rgba(217, 177, 95, .38);
 }
 
@@ -2009,8 +2013,14 @@ body {
 .board-card {
   width: auto;
   height: calc(100% - 4px);
-  max-height: 76px;
+  min-width: 68px;
+  max-height: 82px;
   aspect-ratio: 3 / 4;
+}
+
+.board-card .card-name {
+  font-size: 8px;
+  line-height: 1.05;
 }
 
 .board-card.just-landed {
@@ -2211,6 +2221,7 @@ body {
   position: relative;
   min-width: 0;
   overflow: hidden;
+  padding-bottom: 24px;
   border-color: var(--campaign-accent, rgba(217, 177, 95, .6));
   background: #22261c;
 }
@@ -2366,7 +2377,9 @@ body {
 }
 
 .campaign-active .campaign-province.is-reachable {
-  box-shadow: 0 0 0 2px rgba(242, 208, 119, .38), 0 2px 6px rgba(0, 0, 0, .6);
+  z-index: 6;
+  border: 2px solid #fde047;
+  box-shadow: 0 0 0 3px rgba(253, 224, 71, .6), 0 0 14px rgba(253, 224, 71, .8), 0 2px 6px rgba(0, 0, 0, .75);
 }
 
 .campaign-active .campaign-province-name {
@@ -2454,11 +2467,11 @@ body {
 }
 
 #gameScreen .order-panel {
-  min-height: 72px;
-  max-height: 126px;
+  min-height: 0;
+  max-height: none;
   flex-wrap: wrap;
-  padding: 5px 8px;
-  overflow: auto;
+  padding: 6px 10px;
+  overflow: visible;
 }
 
 #gameScreen .order-panel > strong {
@@ -2506,7 +2519,41 @@ body {
 }
 
 #gameScreen .selection-panel:not(.order-panel) {
-  max-height: 62px;
+  max-height: 150px;
+  padding: 6px 10px;
+}
+
+.selection-meta {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: rgba(239, 225, 196, .92);
+}
+
+.selection-target-row {
+  color: var(--gold-bright);
+  white-space: nowrap;
+}
+
+.selection-card-desc {
+  flex: 1 1 240px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: rgba(239, 225, 196, .84);
+}
+
+.lane.lane-target-highlight {
+  outline: 2px solid rgba(247, 218, 140, .85);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 18px rgba(247, 218, 140, .28);
+}
+
+.lane.enemy-lane.lane-target-highlight {
+  outline-color: rgba(248, 113, 113, .92);
+  box-shadow: inset 0 0 18px rgba(239, 68, 68, .32);
 }
 
 #gameScreen .player-console {
@@ -2521,8 +2568,9 @@ body {
 }
 
 #gameScreen .player-bar {
-  min-height: 40px;
-  overflow: hidden;
+  min-height: 46px;
+  padding: 6px 10px;
+  overflow: visible;
 }
 
 #gameScreen .hand-dock {
@@ -2572,6 +2620,7 @@ body {
 .mulligan-count { color:var(--gold-bright); font-size:13px; white-space:nowrap; }
 .mulligan-hint { margin:12px 0; color:rgba(239,225,196,.88); font-size:13px; }
 .mulligan-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); align-content:start; justify-items:center; gap:12px; min-height:0; padding:8px 4px 14px; overflow:auto; }
+@media (min-width:720px) { .mulligan-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } }
 .mulligan-grid .mulligan-card { width:100%; max-width:142px; height:auto; aspect-ratio:3/4; padding:0; transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease; }
 .mulligan-grid .mulligan-card:hover { transform:translateY(-3px); }
 .mulligan-grid .mulligan-card.mulligan-picked { border-color:#fde047; box-shadow:0 0 16px rgba(253,224,71,.75),inset 0 0 10px rgba(253,224,71,.3); transform:translateY(-4px) scale(1.035); }

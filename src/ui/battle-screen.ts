@@ -26,6 +26,8 @@ import {
   getAvailableOrders,
   getCardTargetCandidates,
   getCountermarchPositions,
+  getGraveTargetCandidates,
+  getHandDiscardCandidates,
   getHandExchangeCandidates,
   getHerreruelosPositions,
   getPlayableRows,
@@ -223,6 +225,7 @@ function laneMarkup(
   player: PlayerId,
   row: BattleRow,
   artillerySourceUid?: string,
+  highlightedTarget?: { side: PlayerId; row: BattleRow } | null,
 ): string {
   const side = state.sides[player];
   const rowInfo = rows.find((item) => item.id === row);
@@ -275,8 +278,14 @@ function laneMarkup(
       return cardMarkup(state, player, row, instance, null, artillerySourceUid) + button;
     })
     .join('');
-  const rowClass =
-    player === 'ai' ? 'lane enemy-lane' : 'lane player-lane';
+  const isHighlightedTarget =
+    highlightedTarget?.side === player && highlightedTarget?.row === row;
+  const rowClass = [
+    player === 'ai' ? 'lane enemy-lane' : 'lane player-lane',
+    isHighlightedTarget ? 'lane-target-highlight' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const actionAttributes =
     player === 'player'
       ? 'data-action="play-row" role="button" tabindex="0"'
@@ -358,12 +367,7 @@ function playCardAction(
       ? { marketChoice: selection.marketChoice }
       : {}),
     ...(selection.portChoice
-      ? {
-          portChoice:
-            selection.portChoice === 'skip'
-              ? 'exchange'
-              : selection.portChoice,
-        }
+      ? { portChoice: selection.portChoice }
       : {}),
     ...(selection.spendFireBoost ? { spendFireBoost: true } : {}),
   };
@@ -614,6 +618,46 @@ function playSelectionMarkup(
     );
   }
 
+  const graveTargets = getGraveTargetCandidates(state, 'player', definition);
+  if (graveTargets.length > 0) {
+    controls.push(
+      `<div class="selection-group" aria-label="Wybierz jednostkę z cmentarza">${graveTargets
+        .map((target) =>
+          selectionButton(
+            'choose-target',
+            `${target.definition.name} (cmentarz, ${target.definition.str})`,
+            target.uid,
+            selection.targetCardUid === target.uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
+  const discardCandidates = getHandDiscardCandidates(
+    state,
+    'player',
+    selectedCardUid,
+  );
+  if (
+    discardCandidates.length > 0 &&
+    (ability === 'hist_pasek' ||
+      (ability === 'hist_tatarzy_kr' && effectTargets.length > 0))
+  ) {
+    controls.push(
+      `<div class="selection-group" aria-label="${ability === 'hist_tatarzy_kr' ? 'Jeśli cel zginie — odrzuć kartę z ręki' : 'Wybierz kartę do odrzucenia'}">${discardCandidates
+        .map((instance) =>
+          selectionButton(
+            'choose-discard',
+            cardDefinition(instance).name,
+            instance.uid,
+            selection.discardCardUid === instance.uid,
+          ),
+        )
+        .join('')}</div>`,
+    );
+  }
+
   if (ability === 'hist_herreruelos' && selection.targetCardUid) {
     const positions = getHerreruelosPositions(
       state,
@@ -754,8 +798,11 @@ function playSelectionMarkup(
     selectedCardUid,
     selection,
   );
+  const isSpy = definition.ability === 'spy';
+  const targetSideLabel = isSpy ? `${rowName(selection.row)} wroga` : rowName(selection.row);
+  const metaMarkup = `<div class="selection-meta"><span class="selection-target-row">${isSpy ? '🎯' : '📍'} Rząd: <b>${escapeHtml(targetSideLabel)}</b></span>${definition.desc ? `<span class="selection-card-desc">${escapeHtml(definition.desc)}</span>` : ''}</div>`;
   controls.push(
-    `<div class="selection-group">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}</div>`,
+    `<div class="selection-group selection-actions">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}${selectionButton('cancel-selection', 'Anuluj', undefined, false)}</div>`,
   );
 
   const previewMarkup = canPlay
@@ -783,7 +830,7 @@ function playSelectionMarkup(
       })()
     : '';
 
-  return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${controls.join('')}${previewMarkup}</div>`;
+  return `<div class="selection-panel" aria-label="Opcje zagrania"><strong>${escapeHtml(definition.name)}</strong>${metaMarkup}${controls.join('')}${previewMarkup}</div>`;
 }
 
 function animateArtilleryShot(root: HTMLElement, sourceUid: string, targetUid: string): void {
@@ -1024,6 +1071,23 @@ export function renderBattleScreen(
   const artilleryTargetBar = artilleryAiming
     ? `<div class="artillery-target-bar" role="status"><strong>Wybierz cel</strong>${artilleryStatus && artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>`
     : '';
+  const selectedCardForHighlight =
+    selectedCardUid && selection && !selection.artillerySourceUid
+      ? state.sides.player.hand.find((instance) => instance.uid === selectedCardUid)
+      : undefined;
+  const selectedDefForHighlight = selectedCardForHighlight
+    ? cardDefinition(selectedCardForHighlight)
+    : undefined;
+  const highlightedTarget: { side: PlayerId; row: BattleRow } | null =
+    selectedDefForHighlight &&
+    selection &&
+    !selectedDefForHighlight.special &&
+    !selectedDefForHighlight.traitor
+      ? {
+          side: selectedDefForHighlight.ability === 'spy' ? 'ai' : 'player',
+          row: selection.row,
+        }
+      : null;
   return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
     <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
     <div class="music-status" role="status" aria-live="polite"></div>
@@ -1033,9 +1097,9 @@ export function renderBattleScreen(
     </header>
     <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
-      <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid)}</div>
+      <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}</div>
       <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
-      <div class="board-half" id="playerHalf">${laneMarkup(state, 'player', 'close')}${laneMarkup(state, 'player', 'ranged')}${laneMarkup(state, 'player', 'siege')}</div>
+      <div class="board-half" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}</div>
       ${weatherEffectMarkup}
     </main>
     <footer class="player-console">

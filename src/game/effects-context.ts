@@ -14,7 +14,7 @@ export interface CardEffectContext {
   discardCardUid?: string;
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
-  portChoice?: 'powder' | 'exchange';
+  portChoice?: 'powder' | 'exchange' | 'skip';
   dealDamage: (
     state: BattleState,
     target: PlayerId,

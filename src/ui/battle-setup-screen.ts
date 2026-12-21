@@ -159,7 +159,7 @@ export function mountBattleSetupScreen(
       .map(
         (title, index) => `<button type="button" class="${index === step ? 'active' : ''}" data-setup-step="${index}" aria-current="${index === step ? 'step' : 'false'}"><span>${index + 1}</span><span>${escapeHtml(setupStepLabels[title])}</span></button>`,
       )
-      .join('')}</nav><main class="battle-setup-stage">${stageContent[step]}</main><footer class="battle-setup-footer"><button type="button" class="setup-nav-btn" data-setup-action="previous">${step === 0 ? '← Menu' : '◀ Wstecz'}</button><span>${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)} · ${escapeHtml(currentBoard.name)}</span><button type="button" class="setup-nav-btn primary" data-setup-action="${step === setupSteps.length - 1 ? 'start' : 'next'}">${step === setupSteps.length - 1 ? '⚔️ Rozpocznij bitwę' : ['Dalej: Stół ▶', 'Dalej: Bohater ▶', 'Dalej: Wróg ▶'][step]}</button></footer></section>`;
+      .join('')}</nav><main class="battle-setup-stage">${stageContent[step]}</main><footer class="battle-setup-footer">${step === 0 ? '<span class="setup-footer-spacer"></span>' : '<button type="button" class="setup-nav-btn" data-setup-action="previous">◀ Wstecz</button>'}<span>${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)} · ${escapeHtml(currentBoard.name)}</span><button type="button" class="setup-nav-btn primary" data-setup-action="${step === setupSteps.length - 1 ? 'start' : 'next'}">${step === setupSteps.length - 1 ? '⚔️ Rozpocznij bitwę' : ['Dalej: Stół ▶', 'Dalej: Bohater ▶', 'Dalej: Wróg ▶'][step]}</button></footer></section>`;
   };
 
   const handleClick = (event: MouseEvent): void => {

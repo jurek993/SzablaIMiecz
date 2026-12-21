@@ -164,7 +164,7 @@ export type BattleAction = {
   discardCardUid?: string;
   swapHandCardUid?: string;
   marketChoice?: 'powder' | 'scout';
-  portChoice?: 'powder' | 'exchange';
+  portChoice?: 'powder' | 'exchange' | 'skip';
 } | {
   type: 'END_ROUND';
 } | {

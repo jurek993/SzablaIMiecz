@@ -128,7 +128,7 @@ const galeonEffect: CardEffectHandler = (context) => {
           powder,
         });
       }
-    } else {
+    } else if (portChoice === 'exchange') {
       const side = nextState.sides[actor];
       if (side.hand.length > 0 && side.deck.length > 0) {
         if (!discardCardUid) {
@@ -142,6 +142,8 @@ const galeonEffect: CardEffectHandler = (context) => {
         nextState = exchangeResult.state;
         events.push(...exchangeResult.events);
       }
+    } else if (portChoice !== 'skip') {
+      throw new RangeError(`Unknown Galeon Port choice: ${String(portChoice)}`);
     }
   } else if (portChoice) {
     throw new RangeError('Galeon Port bonuses are only available at Port');

@@ -27,6 +27,17 @@ describe('logistics cards', () => {
     expect(result.events.some((event) => event.type === 'powder-changed' && event.overflow)).toBe(true);
   });
 
+  it('does not emit fire-changed when fire tokens are already capped at three', () => {
+    const result = applyBattleAction(state('hist_os_cebeci', 'plain', 1, 3), {
+      type: 'PLAY_CARD',
+      actor: 'player',
+      cardUid: 'wagon',
+      row: 'siege',
+    });
+    expect(result.state.sides.player.fireTokens).toBe(3);
+    expect(result.events.filter((event) => event.type === 'fire-changed')).toHaveLength(0);
+  });
+
   it('adds Cebeci fire up to three and explodes through shared damage without chaining', () => {
     const base = state('hist_os_cebeci', 'plain', 1, 3);
     const populated = { ...base, sides: {

@@ -8,7 +8,7 @@ export const CARD_DATA = [
     "row": "close",
     "hero": true,
     "ability": "rozkaz_close_2",
-    "desc": "Bohater (Walka Wręcz, pełna odporność). Rozkaz bohatera: +1 siły wszystkim innym nie-bohaterskim sojusznikom w Walce Wręcz i +1 morale Walki Wręcz.",
+    "desc": "Bohater (Walka Wręcz, pełna odporność). Rozkaz bohatera: +2 siły wszystkim innym nie-bohaterskim sojusznikom w Walce Wręcz i +1 siły w pozostałych rzędach.",
     "armTag": "Oficer / Jazda",
     "subTags": [
       "oficer",
@@ -107,7 +107,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "close",
     "ability": "volley_2",
-    "desc": "Walka Wręcz: zadaje po 1 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (działają Osłona strzelców, Las i Vauban).",
+    "desc": "Walka Wręcz: zadaje po 2 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (działają Osłona strzelców, Las i Vauban).",
     "armTag": "Jazda",
     "subTags": [
       "jazda"
@@ -207,7 +207,7 @@ export const CARD_DATA = [
     "row": "close",
     "hero": true,
     "ability": "rozkaz_wszyscy_2",
-    "desc": "Bohater (Walka Wręcz, pełna odporność). Rozkaz bohatera: +1 siły wszystkim nie-bohaterskim sojusznikom na całym stole.",
+    "desc": "Bohater (Walka Wręcz, pełna odporność). Rozkaz bohatera: +2 siły wszystkim nie-bohaterskim sojusznikom na całym stole.",
     "armTag": "Oficer",
     "subTags": [
       "oficer"
@@ -341,7 +341,7 @@ export const CARD_DATA = [
     "str": 7,
     "row": "siege",
     "ability": "siege_dmg_3",
-    "desc": "Oblężenie: zadaje 2 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
+    "desc": "Oblężenie: zadaje 3 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
     "armTag": "Artyleria",
     "subTags": [
       "artyleria"
@@ -410,7 +410,7 @@ export const CARD_DATA = [
     "row": "ranged",
     "hero": true,
     "ability": "rozkaz_ranged_2",
-    "desc": "Bohater (Dystans, pełna odporność). Rozkaz bohatera: +1 siły wszystkim innym nie-bohaterskim sojusznikom w Dystansie i +1 morale Dystansu.",
+    "desc": "Bohater (Dystans, pełna odporność). Rozkaz bohatera: +2 siły wszystkim innym nie-bohaterskim sojusznikom w Dystansie i +1 siły w pozostałych rzędach.",
     "armTag": "Oficer",
     "subTags": [
       "oficer"
@@ -462,7 +462,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "siege_dmg_3",
-    "desc": "Dystans: zadaje 2 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (działają Osłona/Las/Vauban).",
+    "desc": "Dystans: zadaje 3 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (działają Osłona/Las/Vauban).",
     "armTag": "Artyleria",
     "subTags": [
       "artyleria",
@@ -479,7 +479,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "volley_2",
-    "desc": "Dystans: zadaje po 1 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (działają Osłona/Las/Vauban).",
+    "desc": "Dystans: zadaje po 2 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (działają Osłona/Las/Vauban).",
     "armTag": "Piechota",
     "subTags": [
       "piechota",
@@ -613,7 +613,7 @@ export const CARD_DATA = [
     "row": "siege",
     "hero": true,
     "ability": "rozkaz_siege_2",
-    "desc": "Bohater (Oblężenie, pełna odporność). Rozkaz bohatera: +1 siły wszystkim innym nie-bohaterskim sojusznikom w Oblężeniu i +1 morale Oblężenia.",
+    "desc": "Bohater (Oblężenie, pełna odporność). Rozkaz bohatera: +2 siły wszystkim innym nie-bohaterskim sojusznikom w Oblężeniu i +1 siły w pozostałych rzędach.",
     "armTag": "Oficer",
     "subTags": [
       "oficer"
@@ -662,7 +662,7 @@ export const CARD_DATA = [
     "str": 7,
     "row": "siege",
     "ability": "siege_dmg_3",
-    "desc": "Oblężenie: zadaje 2 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
+    "desc": "Oblężenie: zadaje 3 obr. najsilniejszemu nie-bohaterskiemu wrogowi na stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
     "armTag": "Artyleria",
     "subTags": [
       "artyleria"
@@ -678,7 +678,7 @@ export const CARD_DATA = [
     "str": 6,
     "row": "siege",
     "ability": "volley_2",
-    "desc": "Oblężenie: zadaje po 1 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
+    "desc": "Oblężenie: zadaje po 2 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (w Twierdzy 1. Oblężenie w rundzie zadaje -1 obr.).",
     "armTag": "Artyleria",
     "subTags": [
       "artyleria"
