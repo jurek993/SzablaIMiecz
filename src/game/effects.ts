@@ -910,6 +910,13 @@ const barbarianAmbushEffect: CardEffectHandler = (context) => {
   let nextState = consumed.state;
   const events = [...consumed.events];
   for (const target of targets) {
+    if (
+      !nextState.sides[opponent].board[target.row].some(
+        (instance) => instance.uid === target.card.uid,
+      )
+    ) {
+      continue;
+    }
     const result = context.dealDamage(
       nextState,
       opponent,

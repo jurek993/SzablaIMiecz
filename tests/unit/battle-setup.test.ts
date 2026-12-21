@@ -9,12 +9,20 @@ import { applyBattleAction, getMulliganLimit } from '../../src/game/battle';
 const playableFactions = ['poland', 'france', 'spain', 'ottoman'] as const;
 
 describe('standard battle setup', () => {
-  it('includes faction artillery and neutral artillery in quick battles', () => {
+  it('includes faction and neutral artillery and logistics cards in quick battles', () => {
     for (const faction of playableFactions) {
-      const state = createStandardBattleState(101, { playerFactionId: faction, aiFactionId: playableFactions[(playableFactions.indexOf(faction) + 1) % playableFactions.length], terrainId: 'plain' });
+      const aiFaction = playableFactions[(playableFactions.indexOf(faction) + 1) % playableFactions.length];
+      const state = createStandardBattleState(101, { playerFactionId: faction, aiFactionId: aiFaction, terrainId: 'plain' });
       const playerIds = [...state.sides.player.hand, ...state.sides.player.deck].map((card) => card.definitionId);
+      const aiIds = [...state.sides.ai.hand, ...state.sides.ai.deck].map((card) => card.definitionId);
       expect(playerIds.some((id) => CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup === faction && CARD_DEFINITIONS.find((card) => card.id === id)?.artillery)).toBe(true);
+      expect(playerIds.some((id) => CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup === faction && CARD_DEFINITIONS.find((card) => card.id === id)?.logistics)).toBe(true);
       expect(playerIds).toContain('hist_nt_artyl_polowa');
+      expect(playerIds).toContain('hist_nt_woz_beczki_prochu');
+      expect(aiIds.some((id) => CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup === aiFaction && CARD_DEFINITIONS.find((card) => card.id === id)?.artillery)).toBe(true);
+      expect(aiIds.some((id) => CARD_DEFINITIONS.find((card) => card.id === id)?.poolGroup === aiFaction && CARD_DEFINITIONS.find((card) => card.id === id)?.logistics)).toBe(true);
+      expect(aiIds).toContain('hist_nt_artyl_polowa');
+      expect(aiIds).toContain('hist_nt_woz_beczki_prochu');
     }
   });
 

@@ -27,6 +27,30 @@ const SPECIAL_CARD_IDS = [
   'sp_decoy',
 ];
 
+const DEFAULT_FACTION_ARTILLERY: Record<string, string> = {
+  poland: 'hist_pl_dziala_koronne',
+  france: 'hist_fr_bateria_krolewska',
+  spain: 'hist_es_dziala_mediolanu',
+  ottoman: 'hist_os_wielka_bombarda',
+};
+
+const DEFAULT_FACTION_LOGISTICS: Record<string, string> = {
+  poland: 'hist_pl_wozy_amunicyjne',
+  france: 'hist_fr_konwoj_prochowy',
+  spain: 'hist_es_magazyn_antwerpia',
+  ottoman: 'hist_os_cebeci',
+};
+
+function defaultHistoricalSwaps(factionId: string): HistoricalCardSwaps {
+  return {
+    faction: [
+      DEFAULT_FACTION_ARTILLERY[factionId] ?? 'hist_pl_dziala_koronne',
+      DEFAULT_FACTION_LOGISTICS[factionId] ?? 'hist_pl_wozy_amunicyjne',
+    ],
+    neutral: ['hist_nt_artyl_polowa', 'hist_nt_woz_beczki_prochu'],
+  };
+}
+
 export interface StandardBattleOptions {
   playerFactionId?: string;
   aiFactionId?: string;
@@ -409,7 +433,7 @@ export function createStandardBattleState(
     playerDeckSize,
     options.season,
     options.playerNoHeroes ?? false,
-    options.playerHistoricalSwaps ?? { faction: [({ poland: 'hist_pl_dziala_koronne', france: 'hist_fr_bateria_krolewska', spain: 'hist_es_dziala_mediolanu', ottoman: 'hist_os_wielka_bombarda' } as Record<string, string>)[playerFaction.id] ?? 'hist_pl_dziala_koronne'], neutral: ['hist_nt_artyl_polowa'] },
+    options.playerHistoricalSwaps ?? defaultHistoricalSwaps(playerFaction.id),
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -420,7 +444,7 @@ export function createStandardBattleState(
     aiDeckSize,
     options.season,
     options.aiNoHeroes ?? false,
-    { faction: [({ poland: 'hist_pl_dziala_koronne', france: 'hist_fr_bateria_krolewska', spain: 'hist_es_dziala_mediolanu', ottoman: 'hist_os_wielka_bombarda' } as Record<string, string>)[aiFaction.id] ?? 'hist_pl_dziala_koronne'], neutral: ['hist_nt_artyl_polowa'] },
+    defaultHistoricalSwaps(aiFaction.id),
   );
   rngState = ai.nextState;
 
