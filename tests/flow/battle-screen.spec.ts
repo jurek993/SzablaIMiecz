@@ -860,3 +860,130 @@ test('battle screen ends the match and invokes the menu exit callback', async ({
     'true',
   );
 });
+
+test('renders distinct commander banner and FX without duplicate toasts, horizontal overflow, or leftover DOM', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ applyBattleAction, createBattleState }, { CARD_DEFINITIONS }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/content/cards')>(
+          `${window.location.origin}/src/content/cards.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const closeUnit = CARD_DEFINITIONS.find(
+      (c) => c.row === 'close' && !c.hero && !c.special && !c.traitor && c.str >= 4,
+    )!;
+    const rangedUnit = CARD_DEFINITIONS.find(
+      (c) => c.row === 'ranged' && !c.hero && !c.special && !c.traitor && c.str >= 4,
+    )!;
+    const initial = createBattleState({
+      seed: 42,
+      terrainId: 'plain',
+      player: {
+        factionId: 'france',
+        leaderId: 'fr_l1',
+        deck: [{ uid: 'p-draw', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
+      },
+      ai: {
+        factionId: 'ottoman',
+        leaderId: 'os_l2',
+      },
+    });
+    let state = {
+      ...initial,
+      sides: {
+        ...initial.sides,
+        player: {
+          ...initial.sides.player,
+          board: {
+            ...initial.sides.player.board,
+            close: [{ uid: 'p-c1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+          },
+        },
+        ai: {
+          ...initial.sides.ai,
+          board: {
+            ...initial.sides.ai.board,
+            close: [{ uid: 'ai-c1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],
+            ranged: [{ uid: 'ai-r1', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    const ctrl = mountBattleScreen(
+      document.querySelector<HTMLElement>('#app')!,
+      state,
+      (action) => {
+        const result = applyBattleAction(state, action);
+        state = result.state;
+        return result;
+      },
+    );
+    Reflect.set(window, '__triggerAiLeader', () => {
+      const result = applyBattleAction(state, { type: 'USE_LEADER', actor: 'ai' });
+      state = result.state;
+      ctrl.applyOutcome(result, { type: 'USE_LEADER', actor: 'ai' });
+    });
+  });
+
+  await page.locator('[data-action="use-leader"]').click();
+  await page.locator('[data-action="confirm-selection"]').click();
+
+  const banner = page.locator('.leader-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveAttribute('data-leader-id', 'fr_l1');
+  await expect(banner).toContainText('⚜️');
+  await expect(banner).toContainText('Kardynał Richelieu — Sieć Szpiegów');
+  await expect(page.locator('.battle-action-toast')).toHaveCount(0);
+  await expect(page.locator('.leader-fx-layer .leader-slash-fx.slash-intrigue')).toHaveCount(2);
+
+  const layoutCheck = await page.evaluate(() => {
+    const app = document.querySelector<HTMLElement>('#app')!;
+    const b = document.querySelector<HTMLElement>('.leader-banner')!;
+    const hand = document.querySelector<HTMLElement>('#playerHand')!;
+    const bStyle = getComputedStyle(b);
+    const bRect = b.getBoundingClientRect();
+    const handRect = hand.getBoundingClientRect();
+    return {
+      scrollWidth: app.scrollWidth,
+      clientWidth: app.clientWidth,
+      pointerEvents: bStyle.pointerEvents,
+      zIndex: Number(bStyle.zIndex),
+      overlapsHand: bRect.bottom > handRect.top,
+    };
+  });
+  expect(layoutCheck.scrollWidth).toBeLessThanOrEqual(layoutCheck.clientWidth);
+  expect(layoutCheck.pointerEvents).toBe('none');
+  expect(layoutCheck.zIndex).toBeGreaterThanOrEqual(840);
+  expect(layoutCheck.zIndex).toBeLessThanOrEqual(880);
+  expect(layoutCheck.overlapsHand).toBe(false);
+
+  // Wait 1s and verify all temporary overlays are cleaned from DOM
+  await page.waitForTimeout(950);
+  await expect(page.locator('.leader-banner')).toHaveCount(0);
+  await expect(page.locator('.leader-fx-layer')).toHaveCount(0);
+
+  // Trigger AI commander ability and verify crimson AI banner + artillery barrage FX
+  await page.evaluate(() => {
+    (Reflect.get(window, '__triggerAiLeader') as () => void)();
+  });
+  await expect(page.locator('.leader-banner.leader-actor-ai')).toContainText(
+    'Kara Mustafa — Nawała Artyleryjska',
+  );
+  await expect(page.locator('.battle-action-toast')).toHaveCount(0);
+  await expect(page.locator('.leader-fx-layer .leader-artillery-puff')).toHaveCount(1);
+  await page.waitForTimeout(950);
+  await expect(page.locator('.leader-banner')).toHaveCount(0);
+  await expect(page.locator('.leader-fx-layer')).toHaveCount(0);
+});

@@ -55,6 +55,7 @@ import {
 } from '../game/scoring';
 import { isMusicEnabled } from '../audio/music';
 import { getGraphicUrl, getOptionalGraphicUrl } from './artwork';
+import { animateLeaderEvents } from './leader-animations';
 
 const rows: readonly {
   id: BattleRow;
@@ -1267,7 +1268,9 @@ function showBattleActionToast(
   icon: string,
   text: string,
 ): void {
-  root.querySelectorAll('.battle-action-toast').forEach((node) => node.remove());
+  root
+    .querySelectorAll('.battle-action-toast, .leader-banner')
+    .forEach((node) => node.remove());
   const battlefield = root.querySelector<HTMLElement>('.battlefield');
   if (!battlefield) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1366,17 +1369,21 @@ function animateTableEvents(
   const rootBounds = root.getBoundingClientRect();
   const isArtilleryAction = action?.type === 'FIRE_ARTILLERY';
   const hasLogisticsExplosion = events.some((e) => e.type === 'logistics-exploded');
-
-  // 1. Tactical callout banner for AI moves & key global events
-  const primaryToastEntry = newEntries.find(({ event }) =>
-    (event.type === 'card-played' && event.actor === 'ai') ||
-    (event.type === 'fortification-played' && event.actor === 'ai') ||
-    (event.type === 'order-selected' && event.actor === 'ai') ||
-    (event.type === 'leader-used' && event.actor === 'ai') ||
-    (event.type === 'side-passed' && event.actor === 'ai') ||
-    (event.type === 'powder-changed' && event.reason === 'shot' && event.actor === 'ai') ||
-    event.type === 'weather-changed',
+  const leaderUsedEvent = events.find(
+    (e): e is Extract<BattleEvent, { type: 'leader-used' }> => e.type === 'leader-used',
   );
+
+  // 1. Tactical callout banner for AI moves & key global events (leader-used uses dedicated Commander banner)
+  const primaryToastEntry = leaderUsedEvent
+    ? undefined
+    : newEntries.find(({ event }) =>
+        (event.type === 'card-played' && event.actor === 'ai') ||
+        (event.type === 'fortification-played' && event.actor === 'ai') ||
+        (event.type === 'order-selected' && event.actor === 'ai') ||
+        (event.type === 'side-passed' && event.actor === 'ai') ||
+        (event.type === 'powder-changed' && event.reason === 'shot' && event.actor === 'ai') ||
+        event.type === 'weather-changed',
+      );
   if (primaryToastEntry) {
     const { event, text } = primaryToastEntry;
     const { icon } = classifyBattleEvent(event);
@@ -1433,7 +1440,9 @@ function animateTableEvents(
       const hitDelay = isArtilleryAction ? 420 : damageOffsetIndex * 80;
       damageOffsetIndex += 1;
 
-      if (!isArtilleryAction) {
+      const isLeaderOwnDamage =
+        leaderUsedEvent !== undefined && event.actor === leaderUsedEvent.actor;
+      if (!isArtilleryAction && !isLeaderOwnDamage) {
         const origin = resolveActorOrigin(event.actor);
         if (origin) {
           window.setTimeout(
@@ -2027,6 +2036,7 @@ export function mountBattleScreen(
         snapshot.preBoardClones,
         action,
       );
+      animateLeaderEvents(root, dispatchedEvents, snapshot.preBoardRects);
     }
     for (const visual of explosionVisuals) {
       animateLogisticsExplosion(
