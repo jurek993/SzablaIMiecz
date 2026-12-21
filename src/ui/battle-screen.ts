@@ -95,6 +95,7 @@ function cardMarkup(
   instance: CardInstance,
   selectedCardUid: string | null,
   artillerySourceUid?: string,
+  mulliganSelected = false,
 ): string {
   const definition = cardDefinition(instance);
   const faction = factionDefinitions.get(definition.faction);
@@ -102,7 +103,7 @@ function cardMarkup(
   const classes = [
     'card',
     row ? 'board-card' : 'hand-card',
-    row === null && instance.uid === selectedCardUid ? 'selected' : '',
+    row === null && (instance.uid === selectedCardUid || mulliganSelected) ? 'selected' : '',
     definition.hero ? 'hero-card' : '',
     definition.traitor ? 'traitor-card' : '',
     definition.special ? 'special-card' : '',
@@ -153,6 +154,10 @@ function cardMarkup(
     </div>`;
 
   if (row === null) {
+    if (mulliganSelected || state.phase === 'MULLIGAN') {
+      const selected = mulliganSelected;
+      return `<button type="button" class="${classes} mulligan-card${selected ? ' mulligan-picked' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wymień kartę ${escapeHtml(definition.name)}" aria-pressed="${selected}">${contents}</button>`;
+    }
     const canDrag =
       player === 'player' &&
       state.phase === 'PLAYER_TURN' &&
@@ -515,11 +520,9 @@ function mulliganMarkup(state: BattleState, selected: ReadonlySet<string>): stri
   if (state.phase !== 'MULLIGAN') return '';
   const limit = getMulliganLimit(state);
   const cards = state.sides.player.hand.map((card) => {
-    const definition = cardDefinition(card);
-    const isSelected = selected.has(card.uid);
-    return `<button type="button" class="action-pill selection-option${isSelected ? ' selected-option' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(card.uid)}" aria-pressed="${isSelected}">${escapeHtml(definition.name)}</button>`;
+    return cardMarkup(state, 'player', null, card, null, undefined, selected.has(card.uid));
   }).join('');
-  return `<div class="selection-panel mulligan-panel" aria-label="Wymiana kart"><strong>Wymiana kart przed rundą 1</strong><span>Zaznacz do ${limit} kart. Zamienniki pochodzą z Twojej talii.</span><div class="selection-group">${cards}</div><button type="button" class="action-pill round-btn" data-action="finish-mulligan">${selected.size ? `Wymień zaznaczone (${selected.size}/${limit})` : 'Bez wymiany — rozpocznij rundę'}</button></div>`;
+  return `<div class="mulligan-modal-backdrop"><section class="mulligan-modal" role="dialog" aria-modal="true" aria-label="Wymiana kart"><header class="mulligan-modal-head"><h2>Wymiana kart — Runda ${state.round}</h2><span class="mulligan-count">Zaznaczono: ${selected.size} / ${limit}</span></header><p class="mulligan-hint">Zaznacz do ${limit} kart do wymiany. Zamienniki pochodzą z Twojej talii. Przytrzymaj kartę, aby zobaczyć szczegóły.</p><div class="mulligan-grid">${cards}</div><footer class="mulligan-modal-foot"><button type="button" class="action-pill round-btn" data-action="finish-mulligan">${selected.size ? `🔄 Wymień zaznaczone (${selected.size}/${limit}) i walcz!` : `⚔️ Bez wymiany — walcz! (Runda ${state.round})`}</button></footer></section></div>`;
 }
 
 function targetCandidates(

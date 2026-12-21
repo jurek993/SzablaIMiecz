@@ -2565,3 +2565,17 @@ body {
 .artillery-target-warning { position:absolute; z-index:11; bottom:-16px; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:9px; color:#ffd06f; }
 @keyframes artillery-target-pulse { from { box-shadow:0 0 2px 1px rgba(239,58,43,.45); } to { box-shadow:0 0 13px 4px rgba(255,60,44,.95); } }
 @media (prefers-reduced-motion: reduce) { .artillery-target-card { animation:none; } }
+.mulligan-modal-backdrop { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:16px; background:rgba(5,4,3,.78); backdrop-filter:blur(3px); }
+.mulligan-modal { display:flex; flex-direction:column; width:min(920px,100%); max-height:min(88dvh,760px); padding:18px; border:1px solid rgba(217,177,95,.65); border-radius:12px; background:linear-gradient(145deg,#24180e,#100b08 72%); box-shadow:0 20px 60px rgba(0,0,0,.8),inset 0 0 24px rgba(217,177,95,.08); }
+.mulligan-modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; border-bottom:1px solid rgba(217,177,95,.35); }
+.mulligan-modal-head h2 { margin:0; color:var(--gold-bright); font:700 clamp(18px,3vw,26px) var(--font-serif); }
+.mulligan-count { color:var(--gold-bright); font-size:13px; white-space:nowrap; }
+.mulligan-hint { margin:12px 0; color:rgba(239,225,196,.88); font-size:13px; }
+.mulligan-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); align-content:start; justify-items:center; gap:12px; min-height:0; padding:8px 4px 14px; overflow:auto; }
+.mulligan-grid .mulligan-card { width:100%; max-width:142px; height:auto; aspect-ratio:3/4; padding:0; transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease; }
+.mulligan-grid .mulligan-card:hover { transform:translateY(-3px); }
+.mulligan-grid .mulligan-card.mulligan-picked { border-color:#fde047; box-shadow:0 0 16px rgba(253,224,71,.75),inset 0 0 10px rgba(253,224,71,.3); transform:translateY(-4px) scale(1.035); }
+.mulligan-grid .mulligan-card.mulligan-picked::after { content:'↻'; position:absolute; inset:0; z-index:6; display:grid; place-items:center; color:#fef08a; font-size:34px; font-weight:900; background:rgba(14,10,4,.4); }
+.mulligan-modal-foot { padding-top:10px; border-top:1px solid rgba(217,177,95,.35); }
+.mulligan-modal-foot .round-btn { width:100%; min-height:44px; }
+@media (max-width:560px) { .mulligan-modal { padding:12px; } .mulligan-grid { grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:8px; } .mulligan-grid .mulligan-card { max-width:112px; } .mulligan-hint { font-size:11px; } }
