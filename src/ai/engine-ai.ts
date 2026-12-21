@@ -1,4 +1,4 @@
-import { CARD_DEFINITIONS } from '../content/cards';
+import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import {
   applyBattleAction,
   availableManeuverActions,
@@ -8,6 +8,18 @@ import {
   type BattleState,
   type PlayerId,
 } from '../game/battle';
+import {
+  doesPlayTriggerSalwa,
+  getArtilleryFireStatus,
+  getAvailableOrders,
+  getCardTargetCandidates,
+  getCountermarchPositions,
+  getHandExchangeCandidates,
+  getHerreruelosPositions,
+  getPlayableRows,
+  type BattleTargetCandidate,
+  type TargetCandidateOptions,
+} from '../game/battle-queries';
 import { previewBattleAction } from '../game/preview';
 import {
   getBattleWinner,
@@ -19,7 +31,6 @@ import {
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
 );
-const rows: readonly BattleRow[] = ['close', 'ranged', 'siege'];
 
 export interface AIBattleResult {
   seed: number;
@@ -36,8 +47,12 @@ function definitionFor(definitionId: string) {
   return definition;
 }
 
-function rowWithHighestScore(state: BattleState, player: PlayerId): BattleRow {
-  return rows.reduce((best, row) =>
+function rowWithHighestScore(
+  state: BattleState,
+  player: PlayerId,
+  candidateRows: readonly BattleRow[],
+): BattleRow {
+  return candidateRows.reduce((best, row) =>
     scoreBattleRow(state, player, row).total >
     scoreBattleRow(state, player, best).total
       ? row
@@ -51,10 +66,15 @@ function getPlayRow(
   definitionId: string,
 ): BattleRow {
   const definition = definitionFor(definitionId);
-  if (definition.row === 'close' || definition.row === 'ranged' || definition.row === 'siege') {
-    return definition.row;
+  const playableRows = getPlayableRows(definition);
+  if (playableRows.length === 1) {
+    return playableRows[0]!;
   }
-  if (definition.row === 'agile') {
+  if (
+    playableRows.includes('close') &&
+    playableRows.includes('ranged') &&
+    !playableRows.includes('siege')
+  ) {
     if (state.sides[actor].activeOrder === 'natarcie') return 'close';
     const closeScore = scoreBattleRow(state, actor, 'close').total;
     const rangedScore = scoreBattleRow(state, actor, 'ranged').total;
@@ -62,37 +82,25 @@ function getPlayRow(
   }
   if (definition.ability === 'hist_tyfus') {
     const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-    return rowWithHighestScore(state, opponent);
+    return rowWithHighestScore(state, opponent, playableRows);
   }
-  return rowWithHighestScore(state, actor);
+  return rowWithHighestScore(state, actor, playableRows);
 }
 
 function bestEnemyTarget(
   state: BattleState,
   actor: PlayerId,
-  targetRow?: BattleRow,
-  normalOnly = false,
-): { uid: string; row: BattleRow } | undefined {
+  definition?: CardDefinition,
+  options?: TargetCandidateOptions,
+): BattleTargetCandidate | undefined {
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-  return rows
-    .filter((row) => targetRow === undefined || row === targetRow)
-    .flatMap((row) =>
-      state.sides[opponent].board[row]
-        .filter((card) => {
-          const definition = definitionFor(card.definitionId);
-          return (
-            !definition.hero &&
-            (!normalOnly || (!definition.special && !definition.traitor))
-          );
-        })
-        .map((card) => ({ card, row })),
-    )
+  return getCardTargetCandidates(state, actor, definition, options)
+    .filter((candidate) => candidate.owner === opponent)
     .sort(
       (left, right) =>
         scoreBattleCard(state, opponent, right.row, right.card) -
         scoreBattleCard(state, opponent, left.row, left.card),
-    )
-    .map(({ card, row }) => ({ uid: card.uid, row }))[0];
+    )[0];
 }
 
 function chooseArtilleryShot(
@@ -100,50 +108,31 @@ function chooseArtilleryShot(
   actor: PlayerId,
 ): BattleAction | undefined {
   const side = state.sides[actor];
-  if (side.artilleryShotUsedRound) return undefined;
-
-  const artillery = side.board.siege
-    .filter((card) => (card.charges ?? 0) > 0)
-    .map((card) => ({ card, definition: cardDefinitions.get(card.definitionId) }))
-    .filter(
-      ({ definition }) =>
-        definition?.artillery &&
-        definition.shotCost !== undefined &&
-        definition.shotDamage !== undefined &&
-        side.powder >= definition.shotCost,
-    );
-  const gun = artillery[0];
-  if (!gun?.definition) return undefined;
+  const gun = side.board.siege
+    .map((card) => ({
+      card,
+      definition: definitionFor(card.definitionId),
+      status: getArtilleryFireStatus(state, actor, card.uid),
+    }))
+    .find(({ status }) => status.canFire);
+  if (!gun) return undefined;
 
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
   const opponentPassed = state.sides[opponent].passed;
-  const closeSupport =
-    gun.definition.id === 'hist_pl_dziala_koronne' &&
-    side.board.close.length > 0;
-  const shot = (gun.definition.shotDamage ?? 0) + (closeSupport ? 1 : 0);
 
-  const candidates = rows
-    .flatMap((row) =>
-      state.sides[opponent].board[row].flatMap((card) => {
-        const definition = cardDefinitions.get(card.definitionId);
-        if (!definition || definition.special || definition.traitor) return [];
-        const damage = definition.hero ? Math.max(0, shot - 1) : shot;
-        const remaining =
-          definition.str +
-          card.bonus +
-          (card.terrainPenalty ?? 0) -
-          card.damage;
-        return [
-          {
-            row,
-            card,
-            definition,
-            remaining,
-            killable: damage >= remaining,
-          },
-        ];
-      }),
-    )
+  const candidates = gun.status.targets
+    .map((target) => {
+      const remaining =
+        target.definition.str +
+        target.card.bonus +
+        (target.card.terrainPenalty ?? 0) -
+        target.card.damage;
+      return {
+        ...target,
+        remaining,
+        killable: target.shotDamage >= remaining,
+      };
+    })
     .filter(({ killable }) => opponentPassed || killable)
     .sort((a, b) => b.remaining - a.remaining);
 
@@ -154,14 +143,12 @@ function chooseArtilleryShot(
   }
 
   const causesPanic =
-    gun.definition.id === 'hist_os_wielka_bombarda' && side.morale.siege <= -1;
+    gun.status.ownSiegeMoraleDelta < 0 && side.morale.siege <= -1;
   const killsHero = target.definition.hero === true && target.killable;
   const strongerHandPlay =
     gun.definition.id === 'hist_es_dziala_mediolanu' &&
-    side.hand.some(
-      (card) => (cardDefinitions.get(card.definitionId)?.str ?? 0) > 5,
-    ) &&
-    side.powder - 2 <= 0;
+    side.hand.some((card) => definitionFor(card.definitionId).str > 5) &&
+    side.powder - gun.status.shotCost <= 0;
 
   if (strongerHandPlay || (causesPanic && !killsHero)) {
     return undefined;
@@ -173,7 +160,7 @@ function chooseArtilleryShot(
     sourceCardUid: gun.card.uid,
     target: opponent,
     row: target.row,
-    cardUid: target.card.uid,
+    cardUid: target.uid,
   };
 }
 
@@ -214,48 +201,37 @@ function orderAction(
   state: BattleState,
   actor: PlayerId,
 ): BattleAction | undefined {
-  const side = state.sides[actor];
-  if (
-    side.activeOrder !== null ||
-    Object.values(side.board).some((boardRow) => boardRow.length > 0)
-  ) {
+  const availableOrders = getAvailableOrders(state, actor);
+  if (availableOrders.length === 0) {
     return undefined;
   }
-  const handDefinitions = side.hand.map((card) => definitionFor(card.definitionId));
+  const side = state.sides[actor];
+  const handDefinitions = side.hand.map((card) =>
+    definitionFor(card.definitionId),
+  );
   const hasCloseUnit = handDefinitions.some(
     (definition) =>
-      (definition.row === 'close' || definition.row === 'agile') &&
-      !definition.hero,
+      !definition.special &&
+      !definition.traitor &&
+      !definition.hero &&
+      getPlayableRows(definition).includes('close'),
   );
-  if (!side.ordersUsed.natarcie && hasCloseUnit) {
+  if (availableOrders.includes('natarcie') && hasCloseUnit) {
     return { type: 'CHOOSE_ORDER', actor, order: 'natarcie' };
   }
-  const hasSalwaUnit = handDefinitions.some(
-    (definition) => definition.row === 'ranged' || definition.row === 'siege',
-  );
-  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-  const hasSalwaTarget = rows.some((row) =>
-    state.sides[opponent].board[row].some(
-      (card) => !definitionFor(card.definitionId).hero,
+  const hasSalwaUnit = handDefinitions.some((definition) =>
+    getPlayableRows(definition).every(
+      (row) => row === 'ranged' || row === 'siege',
     ),
   );
-  if (!side.ordersUsed.salwa && hasSalwaUnit && hasSalwaTarget) {
+  const hasSalwaTarget =
+    getCardTargetCandidates(state, actor, undefined, { salwa: true }).length >
+    0;
+  if (availableOrders.includes('salwa') && hasSalwaUnit && hasSalwaTarget) {
     return { type: 'CHOOSE_ORDER', actor, order: 'salwa' };
   }
   const canExchange = side.hand.length > 0 && side.deck.length > 0;
-  const canMove = rows.some((row) =>
-    side.board[row].some((card) => {
-      const definition = definitionFor(card.definitionId);
-      return (
-        !definition.hero &&
-        !definition.special &&
-        !definition.traitor &&
-        !definition.immovable &&
-        !(definition.row === 'agile' && row === 'siege')
-      );
-    }),
-  );
-  if (!side.ordersUsed.manewr && (canExchange || canMove)) {
+  if (availableOrders.includes('manewr') && canExchange) {
     return { type: 'CHOOSE_ORDER', actor, order: 'manewr' };
   }
   return undefined;
@@ -276,60 +252,43 @@ function playAction(
     cardUid,
     row: getPlayRow(state, actor, definition.id),
   };
-  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
 
   if (definition.ability === 'hist_markietanka') {
     action.marketChoice = side.powder < 3 ? 'powder' : 'scout';
   }
-  if (
-    definition.ability === 'hist_cabinet_noir' &&
-    side.deck.length > 0
-  ) {
-    const exchange = side.hand
-      .filter((instance) => instance.uid !== card.uid)
-      .sort(
-        (left, right) =>
-          definitionFor(left.definitionId).str -
-          definitionFor(right.definitionId).str,
-      )[0];
+  if (definition.ability === 'hist_cabinet_noir') {
+    const exchange = [...getHandExchangeCandidates(state, actor, card.uid)].sort(
+      (left, right) =>
+        definitionFor(left.definitionId).str -
+        definitionFor(right.definitionId).str,
+    )[0];
     if (exchange) action.swapHandCardUid = exchange.uid;
   }
   if (definition.ability === 'hist_kontrmarsz') {
-    const targets = rows
-      .flatMap((row) =>
-        side.board[row]
-          .filter((instance) => {
-            const target = definitionFor(instance.definitionId);
-            return !target.hero && !target.immovable;
-          })
-          .map((instance) => ({ row, instance })),
-      )
-      .slice(0, 2);
-    const workingBoards: Record<BattleRow, typeof side.board.close> = {
-      close: [...side.board.close],
-      ranged: [...side.board.ranged],
-      siege: [...side.board.siege],
-    };
-    action.targetCardUids = targets.map(({ instance }) => instance.uid);
-    action.targetPositions = [];
-    for (const { row, instance } of targets) {
-      const rowCards = workingBoards[row];
-      const index = rowCards.findIndex(
-        (candidate) => candidate.uid === instance.uid,
+    const targets = getCardTargetCandidates(state, actor, definition).slice(
+      0,
+      2,
+    );
+    action.targetCardUids = targets.map(({ uid }) => uid);
+    const chosenPositions: number[] = [];
+    for (let index = 0; index < action.targetCardUids.length; index += 1) {
+      const positions = getCountermarchPositions(
+        state,
+        actor,
+        action.targetCardUids.slice(0, index + 1),
+        chosenPositions,
       );
-      const [target] = rowCards.splice(index, 1);
-      if (!target) continue;
-      const anchorIndex = rowCards.findIndex((candidate) => {
-        const targetDefinition = definitionFor(candidate.definitionId);
-        return (
-          targetDefinition.ability === 'hist_tabor' ||
-          targetDefinition.ability === 'hist_kociol'
-        );
-      });
-      const position = anchorIndex >= 0 ? anchorIndex + 1 : rowCards.length;
-      action.targetPositions.push(position);
-      rowCards.splice(position, 0, target);
+      const anchorPosition = positions.find(
+        ({ leftNeighborDefinition }) =>
+          leftNeighborDefinition?.ability === 'hist_tabor' ||
+          leftNeighborDefinition?.ability === 'hist_kociol',
+      );
+      const fallbackPosition = positions[positions.length - 1];
+      const selectedPosition = anchorPosition ?? fallbackPosition;
+      if (!selectedPosition) break;
+      chosenPositions.push(selectedPosition.position);
     }
+    action.targetPositions = chosenPositions;
   }
   if (
     definition.ability === 'hist_galeon' &&
@@ -338,52 +297,40 @@ function playAction(
     action.portChoice =
       side.powder < 3 || side.deck.length === 0 ? 'powder' : 'exchange';
     if (action.portChoice === 'exchange') {
-      const exchange = side.hand
-        .filter((instance) => instance.uid !== card.uid)
-        .sort(
-          (left, right) =>
-            definitionFor(left.definitionId).str -
-            definitionFor(right.definitionId).str,
-        )[0];
+      const exchange = [...getHandExchangeCandidates(state, actor, card.uid)].sort(
+        (left, right) =>
+          definitionFor(left.definitionId).str -
+          definitionFor(right.definitionId).str,
+      )[0];
       if (exchange) action.discardCardUid = exchange.uid;
     }
   }
   if (definition.ability === 'hist_herreruelos') {
-    const ranged = side.board.ranged;
-    const index = ranged.findIndex((instance) => {
-      const target = definitionFor(instance.definitionId);
-      return !target.hero && !target.immovable;
-    });
-    if (index >= 0) {
-      action.targetCardUid = ranged[index]?.uid;
-      action.targetPosition = index;
+    const target = getCardTargetCandidates(state, actor, definition)[0];
+    if (target) {
+      const currentPosition = getHerreruelosPositions(
+        state,
+        actor,
+        target.uid,
+      ).find((position) => position.isCurrentPosition);
+      if (currentPosition) {
+        action.targetCardUid = target.uid;
+        action.targetPosition = currentPosition.position;
+      }
     }
   }
-  if (definition.ability === 'hist_conde' && side.fireTokens > 0) {
-    action.targetCardUid = bestEnemyTarget(state, actor, 'close')?.uid;
-  }
   if (
+    definition.ability === 'hist_conde' ||
     definition.ability === 'hist_galeon' ||
-    definition.ability === 'hist_humbaraci'
+    definition.ability === 'hist_humbaraci' ||
+    definition.ability === 'hist_deliler'
   ) {
-    action.targetCardUid = bestEnemyTarget(state, actor)?.uid;
+    action.targetCardUid = bestEnemyTarget(state, actor, definition)?.uid;
   }
-  if (definition.ability === 'hist_deliler') {
-    const enemy = state.sides[opponent];
-    if (enemy.morale.close <= 0) {
-      action.targetCardUid = bestEnemyTarget(state, actor, 'close')?.uid;
-    }
-  }
-  if (
-    side.activeOrder === 'salwa' &&
-    (action.row === 'ranged' || action.row === 'siege')
-  ) {
-    action.salwaTargetUid = bestEnemyTarget(
-      state,
-      actor,
-      undefined,
-      true,
-    )?.uid;
+  if (doesPlayTriggerSalwa(state, actor, definition, action.row)) {
+    action.salwaTargetUid = bestEnemyTarget(state, actor, definition, {
+      salwa: true,
+    })?.uid;
   }
 
   return action;

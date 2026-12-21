@@ -17,6 +17,24 @@ import type {
   PlayerId,
 } from '../game/battle';
 import { BattleActionError } from '../game/battle';
+import {
+  canPlayToReserve,
+  canSpendFireBoost,
+  describeLogisticsPlay,
+  doesPlayTriggerSalwa,
+  getArtilleryFireStatus,
+  getAvailableOrders,
+  getCardTargetCandidates,
+  getCountermarchPositions,
+  getHandExchangeCandidates,
+  getHerreruelosPositions,
+  getPlayableRows,
+  isMultiTargetCard,
+  isPlaySelectionComplete,
+  type ArtilleryBlockReason,
+  type BattlePlaySelection,
+  type RowInsertionPosition,
+} from '../game/battle-queries';
 import { battleEventsToLog, type BattleLogEntry } from '../game/log';
 import { previewBattleAction } from '../game/preview';
 import {
@@ -169,15 +187,32 @@ function cardMarkup(
       : '';
     return `<button type="button" class="${classes}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}" aria-pressed="${instance.uid === selectedCardUid}" ${artilleryDetails}>${contents}</button>`;
   }
-  if (player === 'ai' && artillerySourceUid && !definition.special && !definition.traitor) {
-    const source = state.sides.player.board.siege.find((card) => card.uid === artillerySourceUid);
-    if (source) {
-      const sourceDefinition = cardDefinition(source);
-      const preview = previewBattleAction(state, { type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid: source.uid, target: 'ai', row, cardUid: instance.uid });
-      const after = preview.state.sides.ai.board[row].find((candidate) => candidate.uid === instance.uid);
+  if (player === 'ai' && artillerySourceUid) {
+    const artilleryStatus = getArtilleryFireStatus(
+      state,
+      'player',
+      artillerySourceUid,
+    );
+    const isTarget =
+      artilleryStatus.canFire &&
+      artilleryStatus.targets.some((target) => target.uid === instance.uid);
+    if (isTarget) {
+      const preview = previewBattleAction(state, {
+        type: 'FIRE_ARTILLERY',
+        actor: 'player',
+        sourceCardUid: artillerySourceUid,
+        target: 'ai',
+        row,
+        cardUid: instance.uid,
+      });
+      const after = preview.state.sides.ai.board[row].find(
+        (candidate) => candidate.uid === instance.uid,
+      );
       const beforeStrength = scoreBattleCard(state, 'ai', row, instance);
-      const afterStrength = after ? scoreBattleCard(preview.state, 'ai', row, after) : 0;
-      return `<button type="button" class="${classes} artillery-target-card" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}, ${beforeStrength} do ${afterStrength}${after ? '' : ', zejdzie ze stołu'}"><span class="artillery-target-preview">${beforeStrength} → ${afterStrength}${!after ? ' · zniszczenie' : ''}</span>${contents}${sourceDefinition.id === 'hist_os_wielka_bombarda' ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
+      const afterStrength = after
+        ? scoreBattleCard(preview.state, 'ai', row, after)
+        : 0;
+      return `<button type="button" class="${classes} artillery-target-card" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}, ${beforeStrength} do ${afterStrength}${after ? '' : ', zejdzie ze stołu'}"><span class="artillery-target-preview">${beforeStrength} → ${afterStrength}${!after ? ' · zniszczenie' : ''}</span>${contents}${artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
     }
   }
   return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name)}">${contents}</div>`;
@@ -230,9 +265,12 @@ function laneMarkup(
   const cards = side.board[row]
     .map((instance) => {
       const def = cardDefinition(instance);
-      const hasArtilleryTarget = state.sides.ai.board.close.concat(state.sides.ai.board.ranged, state.sides.ai.board.siege).some((candidate) => !cardDefinition(candidate).special && !cardDefinition(candidate).traitor);
-      const button = player === 'player' && def.artillery
-        ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${state.activePlayer !== 'player' ? 'Nie Twoja tura' : side.passed ? 'Po pasie niedostępny' : (instance.charges ?? 0) <= 0 ? 'Brak ładunków' : side.powder < (def.shotCost ?? 1) ? 'Za mało Prochu' : side.artilleryShotUsedRound ? 'Strzał oddany w tej rundzie' : !hasArtilleryTarget ? 'Brak celu' : 'Wybierz cel'}" ${state.activePlayer !== 'player' || side.passed || (instance.charges ?? 0) <= 0 || side.powder < (def.shotCost ?? 1) || side.artilleryShotUsedRound || !hasArtilleryTarget ? 'disabled' : ''}>🎯 Celuj</button>`
+      const artilleryStatus =
+        player === 'player' && def.artillery
+          ? getArtilleryFireStatus(state, 'player', instance.uid)
+          : null;
+      const button = artilleryStatus
+        ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(artilleryButtonTitle(artilleryStatus.reason))}" ${artilleryStatus.canFire ? '' : 'disabled'}>🎯 Celuj</button>`
         : '';
       return cardMarkup(state, player, row, instance, null, artillerySourceUid) + button;
     })
@@ -276,18 +314,9 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
   </div>`;
 }
 
-interface PlaySelection {
-  row: BattleRow;
-  targetCardUid?: string;
+interface PlaySelection extends BattlePlaySelection {
   targetCardUids?: string[];
-  targetPosition?: number;
   targetPositions?: number[];
-  salwaTargetUid?: string;
-  discardCardUid?: string;
-  swapHandCardUid?: string;
-  marketChoice?: 'powder' | 'scout';
-  portChoice?: 'powder' | 'exchange' | 'skip';
-  spendFireBoost?: boolean;
   artillerySourceUid?: string;
 }
 
@@ -340,45 +369,49 @@ function playCardAction(
   };
 }
 
-const rowChoiceAbilities = new Set([
-  'horn',
-  'hist_tyfus',
-  'hist_cabinet_noir',
-  'hist_kontrmarsz',
-]);
-
-const targetAbilities = new Set([
-  'decoy',
-  'hist_conde',
-  'hist_deliler',
-  'hist_galeon',
-  'hist_herreruelos',
-  'hist_humbaraci',
-  'hist_lisowczycy',
-  'hist_potosi',
-  'hist_tatarzy_kr',
-  'hist_kontrmarsz',
-  'sp_white_flag',
-  'sp_aztec_gold',
-]);
-
 function isBattleRow(value: string | undefined): value is BattleRow {
   return value === 'close' || value === 'ranged' || value === 'siege';
 }
 
-function cardRows(definition: ReturnType<typeof cardDefinition>): BattleRow[] {
-  if (definition.row === 'agile') return ['close', 'ranged'];
-  if (rowChoiceAbilities.has(definition.ability)) {
-    return ['close', 'ranged', 'siege'];
+function rowName(row: BattleRow): string {
+  return rows.find((item) => item.id === row)?.name ?? row;
+}
+
+function artilleryButtonTitle(reason: ArtilleryBlockReason | null): string {
+  switch (reason) {
+    case 'not-active-turn':
+      return 'Nie Twoja tura';
+    case 'passed':
+      return 'Po pasie niedostępny';
+    case 'no-charges':
+      return 'Brak ładunków';
+    case 'insufficient-powder':
+      return 'Za mało Prochu';
+    case 'already-fired':
+      return 'Strzał oddany w tej rundzie';
+    case 'no-target':
+      return 'Brak celu';
+    case 'invalid-source':
+      return 'Niedostępny';
+    case null:
+      return 'Wybierz cel';
   }
+}
+
+function formatInsertionPositionLabel(position: RowInsertionPosition): string {
   if (
-    definition.row === 'close' ||
-    definition.row === 'ranged' ||
-    definition.row === 'siege'
+    !position.leftNeighborDefinition &&
+    !position.rightNeighborDefinition
   ) {
-    return [definition.row];
+    return 'Jedyna karta';
   }
-  return ['close'];
+  if (!position.leftNeighborDefinition && position.rightNeighborDefinition) {
+    return `Początek — przed ${position.rightNeighborDefinition.name}`;
+  }
+  if (position.leftNeighborDefinition && !position.rightNeighborDefinition) {
+    return `Koniec — za ${position.leftNeighborDefinition.name}`;
+  }
+  return `Między ${position.leftNeighborDefinition?.name ?? ''} i ${position.rightNeighborDefinition?.name ?? ''}`;
 }
 
 function selectionButton(
@@ -420,27 +453,11 @@ const orderDescriptions: Record<
 };
 
 function orderSelectionMarkup(state: BattleState): string {
-  const side = state.sides.player;
-  if (
-    state.activePlayer !== 'player' ||
-    state.phase !== 'PLAYER_TURN' ||
-    side.passed ||
-    side.activeOrder !== null ||
-    Object.values(side.board).some((row) => row.length > 0)
-  ) {
-    return '';
-  }
-
-  const orders: Array<{ id: BattleOrder; label: string }> = [
-    { id: 'natarcie', label: '📯 Natarcie' },
-    { id: 'salwa', label: '🏹 Salwa' },
-    { id: 'manewr', label: '⇄ Manewr' },
-  ];
-  const available = orders.filter((order) => !side.ordersUsed[order.id]);
+  const available = getAvailableOrders(state, 'player');
   if (available.length === 0) return '';
 
   return `<div class="selection-panel order-panel" aria-label="Wybór rozkazu"><strong>Wybierz rozkaz na tę rundę (każdy dostępny raz na bitwę)</strong><div class="selection-group">${available
-    .map(({ id }) => {
+    .map((id) => {
       const { icon, label, description } = orderDescriptions[id];
       return `<button type="button" class="action-pill selection-option order-option" data-action="choose-order" data-value="${id}"><span class="order-option-title">${icon} ${label}</span><span class="order-description">${escapeHtml(description)}</span></button>`;
     })
@@ -527,132 +544,6 @@ function mulliganMarkup(state: BattleState, selected: ReadonlySet<string>): stri
   return `<div class="mulligan-modal-backdrop"><section class="mulligan-modal" role="dialog" aria-modal="true" aria-label="Wymiana kart"><header class="mulligan-modal-head"><h2>Wymiana kart — Runda ${state.round}</h2><span class="mulligan-count">Zaznaczono: ${selected.size} / ${limit}</span></header><p class="mulligan-hint">Zaznacz do ${limit} kart do wymiany. Zamienniki pochodzą z Twojej talii. Przytrzymaj kartę, aby zobaczyć szczegóły.</p><div class="mulligan-grid">${cards}</div><footer class="mulligan-modal-foot"><button type="button" class="action-pill round-btn" data-action="finish-mulligan">${selected.size ? `🔄 Wymień zaznaczone (${selected.size}/${limit}) i walcz!` : `⚔️ Bez wymiany — walcz! (Runda ${state.round})`}</button></footer></section></div>`;
 }
 
-function targetCandidates(
-  state: BattleState,
-  ability: string,
-  salwa = false,
-): Array<{ uid: string; label: string }> {
-  if (!salwa && !targetAbilities.has(ability)) return [];
-  if (
-    !salwa &&
-    ability === 'hist_conde' &&
-    (state.sides.player.fireTokens <= 0 ||
-      state.sides.ai.board.close.every(
-        (instance) => cardDefinition(instance).hero,
-      ))
-  ) {
-    return [];
-  }
-  if (
-    !salwa &&
-    ability === 'hist_deliler' &&
-    (state.sides.ai.morale.close > 0 ||
-      state.sides.ai.board.close.every(
-        (instance) => cardDefinition(instance).hero,
-      ))
-  ) {
-    return [];
-  }
-  const opposingSide = state.sides.ai;
-  const ownSide = state.sides.player;
-  const targetRows: BattleRow[] = salwa
-    ? ['close', 'ranged', 'siege']
-    : ability === 'hist_herreruelos'
-      ? ['ranged']
-      : ability === 'decoy' || ability === 'sp_white_flag'
-        ? ['close', 'ranged', 'siege']
-        : ability === 'hist_kontrmarsz'
-          ? ['close', 'ranged', 'siege']
-      : ability === 'hist_conde' || ability === 'hist_deliler'
-        ? ['close']
-        : ability === 'hist_lisowczycy' || ability === 'hist_tatarzy_kr'
-          ? ['ranged']
-          : ['close', 'ranged', 'siege'];
-  const owner =
-    !salwa &&
-    (ability === 'hist_herreruelos' ||
-      ability === 'decoy' ||
-    ability === 'sp_white_flag' ||
-    ability === 'hist_kontrmarsz')
-      ? ownSide
-      : opposingSide;
-
-  return targetRows.flatMap((row) =>
-    owner.board[row]
-      .filter((instance) => {
-        const definition = cardDefinition(instance);
-        if (definition.hero) return false;
-        if (salwa) return !definition.special && !definition.traitor;
-        if (
-          ability === 'hist_herreruelos' ||
-          ability === 'decoy' ||
-          ability === 'sp_white_flag' ||
-          ability === 'hist_kontrmarsz'
-        ) {
-          return !definition.immovable;
-        }
-        if (
-          ability === 'hist_potosi' ||
-          ability === 'sp_aztec_gold'
-        ) {
-          return (
-            row === 'ranged' &&
-            !definition.immovable &&
-            scoreBattleCard(state, 'ai', row, instance) <= 6
-          );
-        }
-        return true;
-      })
-      .map((instance) => ({
-        uid: instance.uid,
-        label: `${cardDefinition(instance).name} — ${rows.find((item) => item.id === row)?.name ?? row}`,
-      })),
-  );
-}
-
-function nextCountermarchPositions(
-  state: BattleState,
-  selection: PlaySelection,
-): Array<{ position: number; label: string }> | null {
-  const targets = selection.targetCardUids ?? [];
-  const boards: Record<BattleRow, CardInstance[]> = {
-    close: [...state.sides.player.board.close],
-    ranged: [...state.sides.player.board.ranged],
-    siege: [...state.sides.player.board.siege],
-  };
-
-  for (const [index, targetUid] of targets.entries()) {
-    const targetRow = (['close', 'ranged', 'siege'] as const).find((row) =>
-      boards[row].some((instance) => instance.uid === targetUid),
-    );
-    if (!targetRow) return null;
-    const rowCards = boards[targetRow];
-    const targetIndex = rowCards.findIndex(
-      (instance) => instance.uid === targetUid,
-    );
-    const [target] = rowCards.splice(targetIndex, 1);
-    if (!target) return null;
-
-    const chosenPosition = selection.targetPositions?.[index];
-    if (chosenPosition === undefined) {
-      return Array.from({ length: rowCards.length + 1 }, (_, position) => {
-        const label =
-          rowCards.length === 0
-            ? 'Jedyna karta'
-            : position === 0
-              ? `Początek — przed ${cardDefinition(rowCards[0]).name}`
-              : position === rowCards.length
-                ? `Koniec — za ${cardDefinition(rowCards[position - 1]).name}`
-                : `Między ${cardDefinition(rowCards[position - 1]).name} i ${cardDefinition(rowCards[position]).name}`;
-        return { position, label };
-      });
-    }
-    if (chosenPosition < 0 || chosenPosition > rowCards.length) return null;
-    rowCards.splice(chosenPosition, 0, target);
-  }
-  return null;
-}
-
 function playSelectionMarkup(
   state: BattleState,
   selectedCardUid: string | null,
@@ -668,14 +559,14 @@ function playSelectionMarkup(
   const ability = definition.ability;
   const controls: string[] = [];
 
-  const availableRows = cardRows(definition);
+  const availableRows = getPlayableRows(definition);
   if (availableRows.length > 1) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz rząd">${availableRows
         .map((row) =>
           selectionButton(
             'choose-row',
-            rows.find((item) => item.id === row)?.name ?? row,
+            rowName(row),
             row,
             selection.row === row,
           ),
@@ -689,29 +580,34 @@ function playSelectionMarkup(
       `<div class="selection-group" aria-label="Wybierz wsparcie">${selectionButton('choose-market', '💥 +1 Proch', 'powder', selection.marketChoice === 'powder', state.sides.player.powder >= 3)}${selectionButton('choose-market', '🕶️ Podejrzyj odwód', 'scout', selection.marketChoice === 'scout')}</div>`,
     );
   }
+
+  const exchangeCandidates = getHandExchangeCandidates(
+    state,
+    'player',
+    selectedCardUid,
+  );
+
   if (ability === 'hist_galeon' && state.terrainId === 'port') {
-    const hasExchange =
-      state.sides.player.hand.length > 1 &&
-      state.sides.player.deck.length > 0;
-    const noPortOption =
-      state.sides.player.powder >= 3 && !hasExchange;
+    const hasExchange = exchangeCandidates.length > 0;
+    const noPortOption = state.sides.player.powder >= 3 && !hasExchange;
     controls.push(
       `<div class="selection-group" aria-label="Premia Portu">${selectionButton('choose-port', '💥 +1 Proch', 'powder', selection.portChoice === 'powder', state.sides.player.powder >= 3)}${selectionButton('choose-port', '🃏 Wymień kartę', 'exchange', selection.portChoice === 'exchange', !hasExchange)}${noPortOption ? selectionButton('choose-port', '✓ Pomiń', 'skip', selection.portChoice === 'skip') : ''}</div>`,
     );
   }
 
-  const effectTargets = targetCandidates(state, ability);
+  const effectTargets = getCardTargetCandidates(state, 'player', definition);
   if (effectTargets.length > 0) {
+    const multiTarget = isMultiTargetCard(definition);
     controls.push(
       `<div class="selection-group" aria-label="${ability === 'sp_white_flag' ? 'Wybierz do dwóch jednostek' : 'Wybierz cel'}">${effectTargets
-        .map(({ uid, label }) =>
+        .map((target) =>
           selectionButton(
             'choose-target',
-            label,
-            uid,
-            ability === 'sp_white_flag' || ability === 'hist_kontrmarsz'
-              ? selection.targetCardUids?.includes(uid) ?? false
-              : selection.targetCardUid === uid,
+            `${target.definition.name} — ${rowName(target.row)}`,
+            target.uid,
+            multiTarget
+              ? selection.targetCardUids?.includes(target.uid) ?? false
+              : selection.targetCardUid === target.uid,
           ),
         )
         .join('')}</div>`,
@@ -719,44 +615,52 @@ function playSelectionMarkup(
   }
 
   if (ability === 'hist_herreruelos' && selection.targetCardUid) {
-    const ranged = state.sides.player.board.ranged.filter(
-      (instance) => instance.uid !== selection.targetCardUid,
+    const positions = getHerreruelosPositions(
+      state,
+      'player',
+      selection.targetCardUid,
     );
-    const positions = Array.from({ length: ranged.length + 1 }, (_, index) => {
-      const label =
-        ranged.length === 0
-          ? 'Jedyna karta'
-          : index === 0
-            ? `Początek — przed ${cardDefinition(ranged[0]).name}`
-            : index === ranged.length
-              ? `Koniec — za ${cardDefinition(ranged[index - 1]).name}`
-              : `Między ${cardDefinition(ranged[index - 1]).name} i ${cardDefinition(ranged[index]).name}`;
-      return selectionButton(
-        'choose-position',
-        label,
-        index,
-        selection.targetPosition === index,
+    if (positions.length > 0) {
+      controls.push(
+        `<div class="selection-group" aria-label="Wybierz pozycję">${positions
+          .map((position) =>
+            selectionButton(
+              'choose-position',
+              formatInsertionPositionLabel(position),
+              position.position,
+              selection.targetPosition === position.position,
+            ),
+          )
+          .join('')}</div>`,
       );
-    });
-    controls.push(
-      `<div class="selection-group" aria-label="Wybierz pozycję">${positions.join('')}</div>`,
-    );
+    }
   }
 
   if (
     ability === 'hist_kontrmarsz' &&
     (selection.targetCardUids?.length ?? 0) > 0
   ) {
-    const positions = nextCountermarchPositions(state, selection);
-    if (positions) {
-      const positionIndex = selection.targetPositions?.length ?? 0;
+    const positions = getCountermarchPositions(
+      state,
+      'player',
+      selection.targetCardUids ?? [],
+      selection.targetPositions,
+    );
+    if (positions.length > 0) {
+      const missingIndex = (selection.targetPositions ?? []).findIndex(
+        (pos) => pos === undefined,
+      );
+      const positionIndex =
+        missingIndex >= 0
+          ? missingIndex
+          : (selection.targetPositions?.length ?? 0);
       controls.push(
         `<div class="selection-group" aria-label="Wybierz pozycję kontrmarszu">${positions
-          .map(({ position, label }) =>
+          .map((position) =>
             selectionButton(
               'choose-countermarch-position',
-              label,
-              position,
+              formatInsertionPositionLabel(position),
+              position.position,
               false,
               false,
               positionIndex,
@@ -770,12 +674,10 @@ function playSelectionMarkup(
   if (
     ability === 'hist_galeon' &&
     selection.portChoice === 'exchange' &&
-    state.sides.player.hand.length > 1 &&
-    state.sides.player.deck.length > 0
+    exchangeCandidates.length > 0
   ) {
     controls.push(
-      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${state.sides.player.hand
-        .filter((instance) => instance.uid !== selectedCardUid)
+      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${exchangeCandidates
         .map((instance) =>
           selectionButton(
             'choose-discard',
@@ -788,14 +690,9 @@ function playSelectionMarkup(
     );
   }
 
-  if (
-    ability === 'hist_cabinet_noir' &&
-    state.sides.player.hand.length > 1 &&
-    state.sides.player.deck.length > 0
-  ) {
+  if (ability === 'hist_cabinet_noir' && exchangeCandidates.length > 0) {
     controls.push(
-      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${state.sides.player.hand
-        .filter((instance) => instance.uid !== selectedCardUid)
+      `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${exchangeCandidates
         .map((instance) =>
           selectionButton(
             'choose-swap',
@@ -808,22 +705,23 @@ function playSelectionMarkup(
     );
   }
 
-  const salwaIsActive =
-    state.sides.player.activeOrder === 'salwa' &&
-    !state.sides.player.orderTriggered &&
-    (selection.row === 'ranged' || selection.row === 'siege');
-  const salwaTargets = salwaIsActive
-    ? targetCandidates(state, ability, true)
+  const salwaTargets = doesPlayTriggerSalwa(
+    state,
+    'player',
+    definition,
+    selection.row,
+  )
+    ? getCardTargetCandidates(state, 'player', definition, { salwa: true })
     : [];
   if (salwaTargets.length > 1) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz cel Salwy">${salwaTargets
-        .map(({ uid, label }) =>
+        .map((target) =>
           selectionButton(
             'choose-salwa-target',
-            label,
-            uid,
-            selection.salwaTargetUid === uid,
+            `${target.definition.name} — ${rowName(target.row)}`,
+            target.uid,
+            selection.salwaTargetUid === target.uid,
           ),
         )
         .join('')}</div>`,
@@ -831,67 +729,31 @@ function playSelectionMarkup(
   }
 
   if (
-    selection.row === 'close' &&
-    selection.targetCardUid !== 'RESERVE' &&
-    definition.row !== 'special' &&
-    !definition.hero &&
-    !definition.special &&
-    !definition.traitor &&
-    ability !== 'spy' &&
-    ability !== 'hist_conde' &&
-    state.sides.player.fireTokens > 0
+    canSpendFireBoost(
+      state,
+      'player',
+      definition,
+      selection.row,
+      selection.targetCardUid === 'RESERVE',
+    )
   ) {
     controls.push(
       `<div class="selection-group">${selectionButton('toggle-fire', selection.spendFireBoost ? '🔥 Ogień: WŁ. (+2)' : '🔥 Ogień: WYŁ.', undefined, selection.spendFireBoost === true)}</div>`,
     );
   }
 
-  if (definition.canReserve && !state.sides.player.reserve) {
+  if (canPlayToReserve(state, 'player', definition)) {
     controls.push(
       `<div class="selection-group">${selectionButton('choose-reserve', '🕶️ Odwód → Walka Wręcz', 'close', selection.targetCardUid === 'RESERVE' && selection.row === 'close')}${selectionButton('choose-reserve', '🕶️ Odwód → Dystans', 'ranged', selection.targetCardUid === 'RESERVE' && selection.row === 'ranged')}</div>`,
     );
   }
 
-  const needsMarketChoice = ability === 'hist_markietanka';
-  const needsPortChoice = ability === 'hist_galeon' && state.terrainId === 'port';
-  const needsSwap =
-    ability === 'hist_cabinet_noir' &&
-    state.sides.player.hand.length > 1 &&
-    state.sides.player.deck.length > 0;
-  const needsDiscard =
-    ability === 'hist_galeon' &&
-    selection.portChoice === 'exchange' &&
-    state.sides.player.hand.length > 1 &&
-    state.sides.player.deck.length > 0;
-  const needsPosition =
-    ability === 'hist_herreruelos' &&
-    selection.targetCardUid !== undefined &&
-    selection.targetCardUid !== 'RESERVE';
-  const needsDecoyTarget =
-    ability === 'decoy' &&
-    effectTargets.length > 0 &&
-    !selection.targetCardUid;
-  const needsSalwaTarget =
-    salwaTargets.length > 1 && selection.salwaTargetUid === undefined;
-  const needsWhiteFlagTarget =
-    ability === 'sp_white_flag' &&
-    effectTargets.length > 0 &&
-    (selection.targetCardUids?.length ?? 0) === 0;
-  const needsCountermarchPositions =
-    ability === 'hist_kontrmarsz' &&
-    (selection.targetCardUids ?? []).some(
-      (_, index) => selection.targetPositions?.[index] === undefined,
-    );
-  const canPlay =
-    (!needsMarketChoice || selection.marketChoice !== undefined) &&
-    (!needsPortChoice || selection.portChoice !== undefined) &&
-    (!needsSwap || selection.swapHandCardUid !== undefined) &&
-    (!needsDiscard || selection.discardCardUid !== undefined) &&
-    !needsSalwaTarget &&
-    !needsDecoyTarget &&
-    !needsWhiteFlagTarget &&
-    !needsCountermarchPositions &&
-    (!needsPosition || selection.targetPosition !== undefined);
+  const canPlay = isPlaySelectionComplete(
+    state,
+    'player',
+    selectedCardUid,
+    selection,
+  );
   controls.push(
     `<div class="selection-group">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}</div>`,
   );
@@ -907,21 +769,16 @@ function playSelectionMarkup(
         const events = preview.log
           .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
           .join('');
-        const logistics = definition.logistics ? (() => {
-          const gain = (definition.powderOnPlay ?? 0) + (definition.id === 'hist_pl_wozy_amunicyjne' && state.terrainId === 'plain' ? 1 : 0);
-          const after = Math.min(3, state.sides.player.powder + gain);
-          const lines = [`+${gain} Proch, będziesz mieć ${after}/3`, ...(state.sides.player.powder + gain > 3 ? ['Uwaga: nadwyżka Prochu przepadnie'] : [])];
-          if (definition.id === 'hist_pl_wozy_amunicyjne') lines.push(state.terrainId === 'plain' ? 'Równina: +2 Prochu' : 'Na Równinie +2 Prochu');
-          if (definition.id === 'hist_es_magazyn_antwerpia') lines.push('Morale Oblężenia -1');
-          if ((definition.fireOnPlay ?? 0) > 0) lines.push(`+1 Ogień, będziesz mieć ${Math.min(3, state.sides.player.fireTokens + 1)}/3`);
-          const targets = state.sides.player.board.siege;
-          const affected = targets.map((target) => {
-            const result = previewBattleAction(state, { type: 'DEAL_DAMAGE', actor: 'player', target: 'player', row: 'siege', cardUid: target.uid, amount: definition.explosionDamage ?? 0, fromExplosion: true });
-            return `${cardDefinition(target).name} ${scoreBattleCard(state, 'player', 'siege', target)} → ${scoreBattleCard(result.state, 'player', 'siege', target)}`;
-          });
-          lines.push(`Wybuch po zniszczeniu obrażeniami: ${definition.explosionDamage} obrażeń Twoim jednostkom w tym rzędzie${affected.length ? ` (${affected.join(', ')})` : ''}`);
-          return lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('');
-        })() : '';
+        const logisticsDescription = describeLogisticsPlay(
+          state,
+          'player',
+          definition,
+        );
+        const logistics = logisticsDescription
+          ? logisticsDescription.lines
+              .map((line) => `<li>${escapeHtml(line)}</li>`)
+              .join('')
+          : '';
         return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events || logistics ? `<ul>${events}${logistics}</ul>` : ''}</div>`;
       })()
     : '';
@@ -1158,9 +1015,15 @@ export function renderBattleScreen(
   };
 
   const artilleryTargetSourceUid = selection?.artillerySourceUid;
-  const artillerySource = artilleryTargetSourceUid ? state.sides.player.board.siege.find((card) => card.uid === artilleryTargetSourceUid) : undefined;
-  const artilleryDefinition = artillerySource ? cardDefinition(artillerySource) : undefined;
-  const artilleryTargetBar = artilleryDefinition ? `<div class="artillery-target-bar" role="status"><strong>Wybierz cel</strong>${artilleryDefinition.id === 'hist_os_wielka_bombarda' ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>` : '';
+  const artilleryStatus = artilleryTargetSourceUid
+    ? getArtilleryFireStatus(state, 'player', artilleryTargetSourceUid)
+    : undefined;
+  const artilleryAiming = Boolean(
+    artilleryStatus && artilleryStatus.reason !== 'invalid-source',
+  );
+  const artilleryTargetBar = artilleryAiming
+    ? `<div class="artillery-target-bar" role="status"><strong>Wybierz cel</strong>${artilleryStatus && artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>`
+    : '';
   return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
     <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
     <div class="music-status" role="status" aria-live="polite"></div>
@@ -1168,7 +1031,7 @@ export function renderBattleScreen(
       ${sideHeaderMarkup(state, 'ai')}
       <div class="hud-controls"><span class="round-badge" id="roundBadge">R${state.round}</span><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button><span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span></div>
     </header>
-    <main class="battlefield${artilleryDefinition ? ' artillery-aiming' : ''}">
+    <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
       <div class="board-half" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid)}</div>
       <div class="center-strip"><span class="ticker-text">${battleContext ? `⚔️ ${escapeHtml(battleContext)}` : `📜 Runda ${state.round}`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
@@ -1385,7 +1248,17 @@ export function mountBattleScreen(
         }
         return;
       case 'fire-artillery':
-        if (control.dataset.cardUid) { selection = { row: 'siege', artillerySourceUid: control.dataset.cardUid }; render(); }
+        if (
+          control.dataset.cardUid &&
+          getArtilleryFireStatus(state, 'player', control.dataset.cardUid)
+            .canFire
+        ) {
+          selection = {
+            row: 'siege',
+            artillerySourceUid: control.dataset.cardUid,
+          };
+          render();
+        }
         return;
       case 'cancel-artillery':
         selection = null; render(); return;
@@ -1420,7 +1293,7 @@ export function mountBattleScreen(
           if (!instance) return;
           const definition = cardDefinition(instance);
           selection = {
-            row: cardRows(definition)[0],
+            row: getPlayableRows(definition)[0],
           };
         } else {
           selection = null;
@@ -1446,12 +1319,9 @@ export function mountBattleScreen(
           const selectedInstance = state.sides.player.hand.find(
             (instance) => instance.uid === selectedCardUid,
           );
-          const ability = selectedInstance
-            ? cardDefinition(selectedInstance).ability
-            : '';
           if (
-            ability === 'sp_white_flag' ||
-            ability === 'hist_kontrmarsz'
+            selectedInstance &&
+            isMultiTargetCard(cardDefinition(selectedInstance))
           ) {
             const selectedTargets = selection.targetCardUids ?? [];
             const alreadySelected = selectedTargets.includes(
@@ -1594,7 +1464,7 @@ export function mountBattleScreen(
           selection &&
           selectedCard &&
           isBattleRow(row) &&
-          cardRows(cardDefinition(selectedCard)).includes(row)
+          getPlayableRows(cardDefinition(selectedCard)).includes(row)
         ) {
           selection = {
             ...selection,
@@ -1679,22 +1549,21 @@ export function mountBattleScreen(
       return;
     }
     const definition = cardDefinition(card);
-    if (!cardRows(definition).includes(row)) {
+    if (!getPlayableRows(definition).includes(row)) {
       errorMessage = 'Ta karta nie może być zagrana w wybranym rzędzie.';
       render();
       return;
     }
 
-    const dropSelection = { row };
+    const dropSelection: PlaySelection = { row };
     selectedCardUid = cardUid;
     selection = dropSelection;
     errorMessage = '';
-    render();
-    const playButton =
-      root.querySelector<HTMLButtonElement>('[data-action="play-selected"]');
-    if (playButton && !playButton.disabled) {
+    if (isPlaySelectionComplete(state, 'player', cardUid, dropSelection)) {
       dispatch(playCardAction(cardUid, dropSelection));
+      return;
     }
+    render();
   };
 
   const handleImageError = (event: Event): void => {
