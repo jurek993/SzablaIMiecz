@@ -4,7 +4,44 @@ import {
   CardDefinitionsSchema,
 } from '../../src/content/cards';
 import { getOptionalGraphicUrl } from '../../src/ui/artwork';
-import { statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+
+const ARTILLERY_AND_LOGISTICS_IDS = [
+  'hist_pl_dziala_koronne',
+  'hist_fr_bateria_krolewska',
+  'hist_es_dziala_mediolanu',
+  'hist_os_wielka_bombarda',
+  'hist_nt_artyl_polowa',
+  'hist_pl_wozy_amunicyjne',
+  'hist_fr_konwoj_prochowy',
+  'hist_es_magazyn_antwerpia',
+  'hist_os_cebeci',
+  'hist_nt_woz_beczki_prochu',
+] as const;
+
+function readWebpDimensions(buffer: Buffer): { width: number; height: number } {
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new Error('Not a valid WebP file');
+  }
+  const chunk = buffer.toString('ascii', 12, 16);
+  if (chunk === 'VP8X') {
+    const width = 1 + buffer.readUIntLE(24, 3);
+    const height = 1 + buffer.readUIntLE(27, 3);
+    return { width, height };
+  }
+  if (chunk === 'VP8 ') {
+    const width = buffer.readUInt16LE(26) & 0x3fff;
+    const height = buffer.readUInt16LE(28) & 0x3fff;
+    return { width, height };
+  }
+  if (chunk === 'VP8L') {
+    const bits = buffer.readUInt32LE(21);
+    const width = (bits & 0x3fff) + 1;
+    const height = ((bits >> 14) & 0x3fff) + 1;
+    return { width, height };
+  }
+  throw new Error(`Unsupported WebP chunk: ${chunk}`);
+}
 
 describe('card definitions', () => {
   it('contains valid cards with unique ids', () => {
@@ -21,7 +58,18 @@ describe('card definitions', () => {
     expect(CardDefinitionsSchema.parse(CARD_DEFINITIONS)).toEqual(CARD_DEFINITIONS);
   });
 
-  it('resolves bundled artwork for each new artillery card', () => {
+  it('bundles 478x640 WebP art above 20 KB for each of the 10 artillery and logistics cards', () => {
+    for (const id of ARTILLERY_AND_LOGISTICS_IDS) {
+      expect(CARD_DEFINITIONS.some((card) => card.id === id)).toBe(true);
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+      const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
+      expect(existsSync(fileUrl)).toBe(true);
+      expect(statSync(fileUrl).size).toBeGreaterThan(20_000);
+      expect(readWebpDimensions(readFileSync(fileUrl))).toEqual({ width: 478, height: 640 });
+    }
+  });
+
+  it('removes legacy JPG engravings replaced by WebP artillery art', () => {
     for (const id of [
       'hist_pl_dziala_koronne',
       'hist_fr_bateria_krolewska',
@@ -29,14 +77,7 @@ describe('card definitions', () => {
       'hist_os_wielka_bombarda',
       'hist_nt_artyl_polowa',
     ]) {
-      expect(getOptionalGraphicUrl(id)).toBeDefined();
-    }
-  });
-
-  it('bundles a real image above 10 KB for every logistics card', () => {
-    for (const id of CARD_DEFINITIONS.filter((card) => card.logistics).map((card) => card.id)) {
-      expect(getOptionalGraphicUrl(id)).toBeDefined();
-      expect(statSync(new URL(`../../assets/graphics/${id}.webp`, import.meta.url)).size).toBeGreaterThan(10_000);
+      expect(existsSync(new URL(`../../assets/graphics/${id}.jpg`, import.meta.url))).toBe(false);
     }
   });
 });
