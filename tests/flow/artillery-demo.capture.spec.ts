@@ -8,10 +8,10 @@ test('capture targeted artillery shot demo', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
   await page.evaluate(async () => {
-    const loadModule = new Function('path', 'return import(path)') as (path: string) => Promise<any>;
-    const game: typeof import('../../src/game/battle') = await loadModule('/src/game/battle.ts');
-    const { CARD_DEFINITIONS }: typeof import('../../src/content/cards') = await loadModule('/src/content/cards.ts');
-    const { mountBattleScreen }: typeof import('../../src/ui/battle-screen') = await loadModule('/src/ui/battle-screen.ts');
+    const loadModule = new Function('path', 'return import(path)') as <T>(path: string) => Promise<T>;
+    const game = await loadModule<typeof import('../../src/game/battle')>('/src/game/battle.ts');
+    const { CARD_DEFINITIONS } = await loadModule<typeof import('../../src/content/cards')>('/src/content/cards.ts');
+    const { mountBattleScreen } = await loadModule<typeof import('../../src/ui/battle-screen')>('/src/ui/battle-screen.ts');
     const gun = CARD_DEFINITIONS.find((card) => card.id === 'hist_pl_dziala_koronne')!;
     const target = CARD_DEFINITIONS.find((card) => card.id === 'fr_dartagnan')!;
     const base = game.createBattleState({ seed: 9912, terrainId: 'plain', player: { factionId: 'poland', leaderId: 'pl_l1' }, ai: { factionId: 'france', leaderId: 'fr_l1' } });
@@ -24,7 +24,7 @@ test('capture targeted artillery shot demo', async ({ page }) => {
     });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addStyleTag({ content: '#gameScreen .battlefield { display:flex; flex-direction:column; justify-content:center; gap:14px; padding:60px 20px 20px; } #gameScreen .board-half { display:flex; flex:0 0 auto; } #gameScreen .lane { height:230px; overflow:visible; } #gameScreen .lane-cards { overflow:visible; } #enemyHalf .lane:not([data-row=\"close\"]), #playerHalf .lane:not([data-row=\"siege\"]) { display:none; } #cards-player-siege .board-card { width:160px !important; height:214px !important; max-height:none !important; aspect-ratio:auto !important; } #cards-ai-close .board-card { width:130px !important; height:174px !important; max-height:none !important; aspect-ratio:auto !important; } .artillery-fire { min-width:90px; min-height:44px; font-size:15px; }' });
+  await page.addStyleTag({ content: '#gameScreen .battlefield { display:flex; flex-direction:column; justify-content:center; gap:14px; padding:60px 20px 20px; } #gameScreen .board-half { display:flex; flex:0 0 auto; } #gameScreen .lane { height:230px; overflow:visible; } #gameScreen .lane-cards { overflow:visible; } #enemyHalf .lane:not([data-row="close"]), #playerHalf .lane:not([data-row="siege"]) { display:none; } #cards-player-siege .board-card { width:160px !important; height:214px !important; max-height:none !important; aspect-ratio:auto !important; } #cards-ai-close .board-card { width:130px !important; height:174px !important; max-height:none !important; aspect-ratio:auto !important; } .artillery-fire { min-width:90px; min-height:44px; font-size:15px; }' });
   await page.waitForTimeout(1500);
   await page.locator('[data-action="fire-artillery"]').click();
   await expect(page.getByText('Wybierz cel')).toBeVisible();

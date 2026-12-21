@@ -5,6 +5,7 @@ import {
 } from '../../src/content/campaign';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
+  CampaignStateSchema,
   advanceCampaignTurn,
   beginCampaignSiege,
   chooseCampaignReward,
@@ -17,6 +18,7 @@ import {
   resolveCampaignBattle,
   selectCampaignArmy,
   setCampaignHistoricalSwaps,
+  validateHistoricalSwapLimits,
 } from '../../src/game/campaign';
 
 describe('campaign setup', () => {
@@ -111,6 +113,61 @@ describe('campaign setup', () => {
         neutral: [],
       }),
     ).toThrow('Invalid historical swaps');
+  });
+
+  it('rejects historical swaps exceeding artillery or logistics limits consistently with CampaignStateSchema', () => {
+    const base = createCampaignState(44);
+    const campaign = {
+      ...base,
+      historicalUnlocks: {
+        faction: [
+          ...base.historicalUnlocks.faction,
+          'hist_pl_dziala_koronne',
+          'hist_pl_wozy_amunicyjne',
+        ],
+        neutral: [
+          ...base.historicalUnlocks.neutral,
+          'hist_nt_artyl_polowa',
+          'hist_nt_dziala_szw',
+          'hist_nt_woz_beczki_prochu',
+        ],
+      },
+    };
+
+    const validSwaps = {
+      faction: ['hist_pl_dziala_koronne', 'hist_pl_wozy_amunicyjne'],
+      neutral: ['hist_nt_artyl_polowa', 'hist_nt_woz_beczki_prochu'],
+    };
+    const updated = setCampaignHistoricalSwaps(campaign, validSwaps);
+    expect(updated.historicalSwaps).toEqual(validSwaps);
+    expect(CampaignStateSchema.safeParse(updated).success).toBe(true);
+
+    const tooManyArtillery = {
+      faction: ['hist_pl_dziala_koronne'],
+      neutral: ['hist_nt_artyl_polowa', 'hist_nt_dziala_szw'],
+    };
+    expect(() =>
+      setCampaignHistoricalSwaps(campaign, tooManyArtillery),
+    ).toThrow(/at most two artillery and two logistics cards/i);
+    expect(
+      CampaignStateSchema.safeParse({
+        ...campaign,
+        historicalSwaps: tooManyArtillery,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      validateHistoricalSwapLimits('poland', {
+        faction: ['hist_pl_wozy_amunicyjne', 'hist_pl_wozy_amunicyjne'],
+        neutral: [],
+      }),
+    ).toMatchObject({ valid: false, violation: 'logistics_faction' });
+    expect(
+      validateHistoricalSwapLimits('poland', {
+        faction: ['hist_pl_wozy_amunicyjne'],
+        neutral: ['hist_nt_woz_beczki_prochu', 'hist_nt_woz_beczki_prochu'],
+      }),
+    ).toMatchObject({ valid: false, violation: 'logistics_total' });
   });
 
   it('uses the seed for randomized campaign ownership and deployment', () => {

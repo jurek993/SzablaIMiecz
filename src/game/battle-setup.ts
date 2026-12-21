@@ -8,7 +8,11 @@ import {
   type BattleState,
 } from './battle';
 import { nextRandom, shuffleWithSeed } from './rng';
-import type { CampaignBattle } from './campaign';
+import {
+  HISTORICAL_SWAP_LIMIT_MESSAGE,
+  validateHistoricalSwapLimits,
+  type CampaignBattle,
+} from './campaign';
 
 const DECK_SIZE = 20;
 const MIN_DECK_SIZE = 10;
@@ -125,70 +129,6 @@ function selectSeeded<T>(
   return { selection, nextState: random.nextState };
 }
 
-function aiHistoricalSwaps(
-  factionId: string,
-  opponentFactionId: string,
-  terrainId: string,
-): HistoricalCardSwaps {
-  const score = (card: CardDefinition): number => {
-    let value = card.str;
-    if (card.logistics) value += 8;
-    switch (card.ability) {
-      case 'hist_kordecki':
-        value += 2 + (terrainId === 'fortress' ? 2.6 : 0);
-        break;
-      case 'hist_vauban':
-        value += 1.8 + (terrainId === 'fortress' ? 2.6 : 0.3);
-        break;
-      case 'hist_galeon':
-        value += 2 + (terrainId === 'port' ? 2.8 : 0.2);
-        break;
-      case 'hist_kozacy_zap':
-        value +=
-          2.1 +
-          (terrainId === 'river' || terrainId === 'forest' ? 2.6 : 0);
-        break;
-      case 'hist_dzik':
-        value += 3.2 + (terrainId === 'forest' ? 1 : 0.3);
-        break;
-      case 'hist_cabinet_noir':
-        value += 7.5;
-        break;
-      case 'hist_potosi':
-        value +=
-          opponentFactionId === 'spain' || opponentFactionId === 'france'
-            ? 8.2
-            : 5.5;
-        break;
-      case 'hist_kontrmarsz':
-      case 'hist_tyfus':
-        value += card.ability === 'hist_kontrmarsz' ? 6.8 : 6.9;
-        break;
-      case 'hist_markietanka':
-        value += 3 + (terrainId === 'port' ? 1 : 0.2);
-        break;
-      case 'hist_chirurg':
-        value += 2.8;
-        break;
-      default:
-        value += 2;
-    }
-    return value;
-  };
-  const rank = (poolGroup: string): string[] =>
-    CARD_DEFINITIONS.filter(
-      (card) => card.source === 'historical' && card.poolGroup === poolGroup,
-    )
-      .sort((left, right) => score(right) - score(left) || left.id.localeCompare(right.id))
-      .slice(0, poolGroup === 'neutral' ? 2 : 3)
-      .map((card) => card.id);
-
-  return {
-    faction: rank(factionId),
-    neutral: rank('neutral'),
-  };
-}
-
 function buildDeck(
   factionId: string,
   seed: number,
@@ -197,20 +137,9 @@ function buildDeck(
   noHeroes: boolean,
   historicalSwaps: HistoricalCardSwaps,
 ): { cards: CardDefinition[]; nextState: number } {
-  const selectedArtillery = [...historicalSwaps.faction, ...historicalSwaps.neutral]
-    .map((id) => CARD_DEFINITIONS.find((card) => card.id === id))
-    .filter((card) => card?.artillery);
-  const selectedLogistics = [...historicalSwaps.faction, ...historicalSwaps.neutral]
-    .map((id) => CARD_DEFINITIONS.find((card) => card.id === id))
-    .filter((card) => card?.logistics);
-  if (
-    selectedArtillery.length > 2 ||
-    selectedArtillery.filter((card) => card?.poolGroup === factionId).length > 1 ||
-    selectedLogistics.length > 2 ||
-    selectedLogistics.filter((card) => card?.poolGroup === factionId).length > 1 ||
-    selectedArtillery.length + selectedLogistics.length > 5
-  ) {
-    throw new RangeError('Battle deck exceeds artillery or logistics limits');
+  const swapLimits = validateHistoricalSwapLimits(factionId, historicalSwaps);
+  if (!swapLimits.valid) {
+    throw new RangeError(swapLimits.message ?? HISTORICAL_SWAP_LIMIT_MESSAGE);
   }
   const baseCards = CARD_DEFINITIONS.filter(
     (card) => card.source === 'faction' && card.faction === factionId,

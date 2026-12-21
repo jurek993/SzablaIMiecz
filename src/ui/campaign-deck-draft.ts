@@ -2,10 +2,12 @@ import { CARD_DEFINITIONS } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { getGraphicUrl } from './artwork';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
-import type {
-  CampaignBattle,
-  CampaignHistoricalSwaps,
-  CampaignState,
+import {
+  validateHistoricalSwapLimits,
+  type CampaignBattle,
+  type CampaignHistoricalSwaps,
+  type CampaignState,
+  type HistoricalSwapLimitViolation,
 } from '../game/campaign';
 
 export interface CampaignDeckDraftActions {
@@ -28,6 +30,24 @@ function escapeHtml(value: string): string {
     };
     return entities[character] ?? character;
   });
+}
+
+function formatSwapLimitNotice(
+  violation: HistoricalSwapLimitViolation | undefined,
+): string {
+  switch (violation) {
+    case 'artillery_faction':
+      return 'Możesz wybrać maksymalnie 1 frakcyjną kartę artylerii.';
+    case 'artillery_total':
+      return 'Możesz wybrać maksymalnie 2 karty artylerii.';
+    case 'logistics_faction':
+      return 'Możesz wybrać maksymalnie 1 frakcyjną kartę logistyki.';
+    case 'logistics_total':
+      return 'Możesz wybrać maksymalnie 2 karty logistyki.';
+    case 'combined_total':
+    default:
+      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki (po 1 frakcyjnej każdego typu) i 5 łącznie.';
+  }
 }
 
 export function mountCampaignDeckDraft(
@@ -128,6 +148,24 @@ export function mountCampaignDeckDraft(
         selections.splice(existing, 1);
         render();
       } else if (selections.length < limit) {
+        const nextSwaps: CampaignHistoricalSwaps = {
+          faction:
+            pool === 'faction'
+              ? [...factionSelections, cardButton.dataset.cardId]
+              : [...factionSelections],
+          neutral:
+            pool === 'neutral'
+              ? [...neutralSelections, cardButton.dataset.cardId]
+              : [...neutralSelections],
+        };
+        const swapLimits = validateHistoricalSwapLimits(
+          state.playerFactionId,
+          nextSwaps,
+        );
+        if (!swapLimits.valid) {
+          render(formatSwapLimitNotice(swapLimits.violation));
+          return;
+        }
         selections.push(cardButton.dataset.cardId);
         render();
       } else {
@@ -136,10 +174,19 @@ export function mountCampaignDeckDraft(
       return;
     }
     if (event.target.closest('[data-action="campaign-draft-confirm"]')) {
-      actions.onConfirm({
+      const swaps: CampaignHistoricalSwaps = {
         faction: [...factionSelections],
         neutral: [...neutralSelections],
-      });
+      };
+      const swapLimits = validateHistoricalSwapLimits(
+        state.playerFactionId,
+        swaps,
+      );
+      if (!swapLimits.valid) {
+        render(formatSwapLimitNotice(swapLimits.violation));
+        return;
+      }
+      actions.onConfirm(swaps);
       return;
     }
     if (event.target.closest('[data-action="campaign-draft-cancel"]')) {

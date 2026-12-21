@@ -708,8 +708,8 @@ export function applyBattleAction(
     if (new Set(uids).size !== uids.length || uids.length > getMulliganLimit(state)) {
       throw new BattleActionError('INVALID_MANEUVER', 'Invalid mulligan selection');
     }
-    let deck = [...side.deck];
-    let hand = [...side.hand];
+    const deck = [...side.deck];
+    const hand = [...side.hand];
     const returned: CardInstance[] = [];
     const events: BattleEvent[] = [];
     for (const uid of uids) {

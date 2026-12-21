@@ -41,7 +41,8 @@ function migrateBattleState(value: unknown): BattleState | undefined {
 }
 function migrateCampaign(savedAt: number, campaign: CampaignState, battleState?: unknown): CampaignSaveV5 {
   const hasHistoricalUnlocks = campaign.historicalUnlocks.faction.length > 0 || campaign.historicalUnlocks.neutral.length > 0;
-  return CampaignSaveV5Schema.parse({ version: 5, savedAt, campaign: { ...campaign, historicalUnlocks: hasHistoricalUnlocks ? campaign.historicalUnlocks : createStarterHistoricalUnlocks(campaign.playerFactionId), historicalSwaps: campaign.historicalSwaps, pendingReward: campaign.pendingReward, lastBattleReport: campaign.lastBattleReport }, ...(migrateBattleState(battleState) ? { battleState: migrateBattleState(battleState) } : {}) });
+  const migratedBattleState = migrateBattleState(battleState);
+  return CampaignSaveV5Schema.parse({ version: 5, savedAt, campaign: { ...campaign, historicalUnlocks: hasHistoricalUnlocks ? campaign.historicalUnlocks : createStarterHistoricalUnlocks(campaign.playerFactionId), historicalSwaps: campaign.historicalSwaps, pendingReward: campaign.pendingReward, lastBattleReport: campaign.lastBattleReport }, ...(migratedBattleState ? { battleState: migratedBattleState } : {}) });
 }
 export function parseCampaignSave(serialized: string): CampaignSaveV5 {
   const parsed: unknown = JSON.parse(serialized);

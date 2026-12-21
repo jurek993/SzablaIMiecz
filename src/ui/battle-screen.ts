@@ -1222,7 +1222,7 @@ export function mountBattleScreen(
   let confirmation: BattleConfirmation | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
-  let mulliganSelected = new Set<string>();
+  const mulliganSelected = new Set<string>();
   let renderedBoardCardUids: Set<string> | null = null;
 
   const render = () => {

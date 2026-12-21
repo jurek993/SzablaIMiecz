@@ -140,6 +140,78 @@ const historicalCardById = new Map(
   historicalCards.map((card) => [card.id, card]),
 );
 
+export type HistoricalSwapLimitViolation =
+  | 'artillery_total'
+  | 'artillery_faction'
+  | 'logistics_total'
+  | 'logistics_faction'
+  | 'combined_total';
+
+export interface HistoricalSwapLimitResult {
+  valid: boolean;
+  violation?: HistoricalSwapLimitViolation;
+  message?: string;
+}
+
+export const HISTORICAL_SWAP_LIMIT_MESSAGE =
+  'A deck may contain at most two artillery and two logistics cards, at most one faction card of each type, and at most five cards of both types combined';
+
+export function validateHistoricalSwapLimits(
+  factionId: string,
+  swaps: { faction: readonly string[]; neutral: readonly string[] },
+): HistoricalSwapLimitResult {
+  const allIds = [...swaps.faction, ...swaps.neutral];
+  const artilleryCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.artillery === true);
+  const factionArtillery = artilleryCards.filter(
+    (card) => card?.poolGroup === factionId,
+  );
+  const logisticsCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.logistics === true);
+  const factionLogistics = logisticsCards.filter(
+    (card) => card?.poolGroup === factionId,
+  );
+
+  if (factionArtillery.length > 1) {
+    return {
+      valid: false,
+      violation: 'artillery_faction',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (artilleryCards.length > 2) {
+    return {
+      valid: false,
+      violation: 'artillery_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (factionLogistics.length > 1) {
+    return {
+      valid: false,
+      violation: 'logistics_faction',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (logisticsCards.length > 2) {
+    return {
+      valid: false,
+      violation: 'logistics_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (artilleryCards.length + logisticsCards.length > 5) {
+    return {
+      valid: false,
+      violation: 'combined_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  return { valid: true };
+}
+
 export const CampaignStateSchema = z
   .object({
     seed: z.number().int().min(0).max(0xffff_ffff),
@@ -367,25 +439,15 @@ export const CampaignStateSchema = z
         }
       }
     }
-    const artillerySwaps = [
-      ...state.historicalSwaps.faction,
-      ...state.historicalSwaps.neutral,
-    ].filter((id) => historicalCardById.get(id)?.artillery);
-    const factionArtillery = artillerySwaps.filter(
-      (id) => historicalCardById.get(id)?.poolGroup === state.playerFactionId,
+    const swapLimits = validateHistoricalSwapLimits(
+      state.playerFactionId,
+      state.historicalSwaps,
     );
-    const logisticsSwaps = [
-      ...state.historicalSwaps.faction,
-      ...state.historicalSwaps.neutral,
-    ].filter((id) => historicalCardById.get(id)?.logistics);
-    const factionLogistics = logisticsSwaps.filter(
-      (id) => historicalCardById.get(id)?.poolGroup === state.playerFactionId,
-    );
-    if (artillerySwaps.length > 2 || factionArtillery.length > 1 || logisticsSwaps.length > 2 || factionLogistics.length > 1 || artillerySwaps.length + logisticsSwaps.length > 5) {
+    if (!swapLimits.valid) {
       context.addIssue({
         code: 'custom',
         path: ['historicalSwaps'],
-        message: 'A deck may contain at most two artillery and two logistics cards, at most one faction card of each type, and at most five cards of both types combined',
+        message: swapLimits.message ?? HISTORICAL_SWAP_LIMIT_MESSAGE,
       });
     }
     if (state.pendingReward) {
@@ -1243,6 +1305,13 @@ export function setCampaignHistoricalSwaps(
     ) {
       throw new RangeError(`Historical swap is not unlocked for pool ${poolGroup}`);
     }
+  }
+  const swapLimits = validateHistoricalSwapLimits(
+    state.playerFactionId,
+    swaps,
+  );
+  if (!swapLimits.valid) {
+    throw new RangeError(swapLimits.message ?? HISTORICAL_SWAP_LIMIT_MESSAGE);
   }
   return {
     ...state,

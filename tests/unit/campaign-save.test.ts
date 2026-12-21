@@ -4,7 +4,6 @@ import {
   CAMPAIGN_SAVE_KEY,
   loadCampaign,
   loadBattleState,
-  saveBattleState,
   parseCampaignSave,
   saveCampaign,
 } from '../../src/save/campaign-save';
@@ -168,7 +167,8 @@ describe('versioned campaign saves', () => {
 
   it('migrates version 3 saves to the battle report save format', () => {
     const campaign = createCampaignState(110);
-    const { lastBattleReport: _lastBattleReport, ...legacyCampaign } = campaign;
+    const { lastBattleReport, ...legacyCampaign } = campaign;
+    expect(lastBattleReport).toBeNull();
 
     const migrated = parseCampaignSave(
       JSON.stringify({

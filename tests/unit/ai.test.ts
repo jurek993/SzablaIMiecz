@@ -327,4 +327,86 @@ describe('engine-based AI', () => {
       actions: first.actions,
     });
   });
+
+  it('fires artillery without an active Manewr order and acts symmetrically for player and ai', () => {
+    const artillery = CARD_DEFINITIONS.find(
+      (card) => card.id === 'hist_nt_artyl_polowa',
+    );
+    const targetUnit = CARD_DEFINITIONS.find(
+      (card) =>
+        card.row === 'close' &&
+        !card.hero &&
+        !card.special &&
+        !card.traitor,
+    );
+    if (!artillery || !targetUnit) {
+      throw new Error('Expected field artillery and a targetable Close unit');
+    }
+    const targetDamage = Math.max(0, targetUnit.str - (artillery.shotDamage ?? 3));
+
+    for (const [actor, opponent, activeOrder] of [
+      ['ai', 'player', 'natarcie'],
+      ['player', 'ai', null],
+    ] as const) {
+      const created = createBattleState({
+        seed: 913,
+        terrainId: 'plain',
+        starter: actor,
+        player: { factionId: 'poland', leaderId: 'pl_l1' },
+        ai: { factionId: 'france', leaderId: 'fr_l1' },
+      });
+      const state = {
+        ...created,
+        sides: {
+          ...created.sides,
+          [actor]: {
+            ...created.sides[actor],
+            activeOrder,
+            powder: 2,
+            board: {
+              ...created.sides[actor].board,
+              siege: [
+                {
+                  uid: `${actor}-gun`,
+                  definitionId: artillery.id,
+                  damage: 0,
+                  bonus: 0,
+                  charges: 2,
+                },
+              ],
+            },
+          },
+          [opponent]: {
+            ...created.sides[opponent],
+            board: {
+              ...created.sides[opponent].board,
+              close: [
+                {
+                  uid: `${opponent}-target`,
+                  definitionId: targetUnit.id,
+                  damage: targetDamage,
+                  bonus: 0,
+                },
+              ],
+            },
+          },
+        },
+      };
+
+      const action = chooseAiAction(state, actor);
+      expect(action).toEqual({
+        type: 'FIRE_ARTILLERY',
+        actor,
+        sourceCardUid: `${actor}-gun`,
+        target: opponent,
+        row: 'close',
+        cardUid: `${opponent}-target`,
+      });
+
+      const resolved = applyBattleAction(state, action);
+      expect(resolved.state.sides[actor].artilleryShotUsedRound).toBe(true);
+      expect(resolved.state.sides[actor].powder).toBe(1);
+      expect(resolved.state.sides[opponent].board.close).toHaveLength(0);
+    }
+  });
 });
