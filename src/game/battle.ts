@@ -31,6 +31,7 @@ export interface ActiveFortification {
 }
 
 export const HIDDEN_ORDER_UNKNOWN_ID = '__hidden_order_unknown__';
+export const HIDDEN_CARD_UNKNOWN_ID = '__hidden_card_unknown__';
 
 export interface ActiveHiddenOrder {
   uid: string;
@@ -781,17 +782,52 @@ export function sanitizeBattleStateForViewer(
   viewer: PlayerId,
 ): BattleState {
   const opponent: PlayerId = viewer === 'player' ? 'ai' : 'player';
-  const oppOrder = state.sides[opponent].hiddenOrder;
-  if (!oppOrder || oppOrder.revealedToOpponent) {
-    return state;
-  }
-  return {
-    ...state,
-    sides: {
-      ...state.sides,
-      [opponent]: {
-        ...state.sides[opponent],
-        hiddenOrder: {
+  const viewerSide = state.sides[viewer];
+  const oppSide = state.sides[opponent];
+  const oppOrder = oppSide.hiddenOrder;
+
+  const redactedViewerDeck: CardInstance[] = viewerSide.deck.map((card) => ({
+    uid: card.uid,
+    definitionId: HIDDEN_CARD_UNKNOWN_ID,
+    damage: 0,
+    bonus: 0,
+  }));
+
+  const redactedOppHand: CardInstance[] = oppSide.hand.map((_, index) => ({
+    uid: `__hidden_hand_${index + 1}__`,
+    definitionId: HIDDEN_CARD_UNKNOWN_ID,
+    damage: 0,
+    bonus: 0,
+  }));
+
+  const redactedOppDeck: CardInstance[] = oppSide.deck.map((_, index) => ({
+    uid: `__hidden_deck_${index + 1}__`,
+    definitionId: HIDDEN_CARD_UNKNOWN_ID,
+    damage: 0,
+    bonus: 0,
+  }));
+
+  const redactedOppReserve = oppSide.reserve
+    ? {
+        card: {
+          uid: '__hidden_reserve__',
+          definitionId: HIDDEN_CARD_UNKNOWN_ID,
+          damage: 0,
+          bonus: 0,
+        },
+        row: 'close' as const,
+      }
+    : null;
+
+  const redactedOppOrder: ActiveHiddenOrder | null = !oppOrder
+    ? null
+    : oppOrder.revealedToOpponent
+      ? {
+          ...oppOrder,
+          isBluff: false,
+          sourceCard: { ...oppOrder.sourceCard },
+        }
+      : {
           ...oppOrder,
           definitionId: HIDDEN_ORDER_UNKNOWN_ID,
           isBluff: false,
@@ -801,9 +837,25 @@ export function sanitizeBattleStateForViewer(
             damage: 0,
             bonus: 0,
           },
-        },
+        };
+
+  return {
+    ...structuredClone(state),
+    rngState: state.seed,
+    sides: {
+      ...state.sides,
+      [viewer]: {
+        ...structuredClone(viewerSide),
+        deck: redactedViewerDeck,
       },
-    },
+      [opponent]: {
+        ...structuredClone(oppSide),
+        hand: redactedOppHand,
+        deck: redactedOppDeck,
+        reserve: redactedOppReserve,
+        hiddenOrder: redactedOppOrder,
+      },
+    } as Record<PlayerId, BattleSideState>,
   };
 }
 
@@ -2060,6 +2112,32 @@ function tickHiddenOrderForTurnStart(
     };
   }
 
+  // Hypothetical preview on an unrevealed opponent order: never guess bluff/fizzle/effect
+  if (order.definitionId === HIDDEN_ORDER_UNKNOWN_ID) {
+    return {
+      state: {
+        ...state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+        sides: {
+          ...state.sides,
+          [owner]: {
+            ...side,
+            hiddenOrder: { ...order, counter: 0 },
+          },
+        },
+      },
+      events: [
+        {
+          type: 'hidden-order-ticked',
+          owner,
+          cardUid: order.uid,
+          counter: 0,
+        },
+      ],
+    };
+  }
+
   // Counter reached 0 -> activate!
   if (order.isBluff) {
     const returnedCard = cleanCardForNextRound(order.sourceCard);
@@ -2365,6 +2443,10 @@ export function applyBattleAction(
       const side = sides[actor];
       if (!side.reserve) continue;
       const { card, row } = side.reserve;
+      if (card.definitionId === HIDDEN_CARD_UNKNOWN_ID) {
+        sides[actor] = { ...side, reserve: null };
+        continue;
+      }
       const definition = cardDefinitions.get(card.definitionId);
       const marksFirstClose =
         row === 'close' && !side.firstCloseDone && definition?.hero !== true;

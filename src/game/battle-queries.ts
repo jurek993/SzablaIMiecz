@@ -2,7 +2,6 @@ import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import {
   applyBattleAction,
   canFortificationIntercept,
-  sanitizeBattleStateForViewer,
   type BattleAction,
   type BattleOrder,
   type BattlePhase,
@@ -11,6 +10,7 @@ import {
   type CardInstance,
   type PlayerId,
 } from './battle';
+import { createBattleView } from './battle-view';
 import { getMoraleInfo, scoreBattleCard, scoreBattleSide } from './scoring';
 
 const BATTLE_ROWS: readonly BattleRow[] = ['close', 'ranged', 'siege'];
@@ -321,9 +321,10 @@ export function describeBribePreview(
 
   const targetDef = getCardDefinition(targetCard);
   const discardDef = getCardDefinition(discardCard);
-  const beforePlayer = scoreBattleSide(state, 'player');
-  const beforeAi = scoreBattleSide(state, 'ai');
-  const result = applyBattleAction(structuredClone(state), {
+  const safeView = createBattleView(state, actor);
+  const beforePlayer = scoreBattleSide(safeView, 'player');
+  const beforeAi = scoreBattleSide(safeView, 'ai');
+  const result = applyBattleAction(structuredClone(safeView), {
     type: 'BRIBE_MERCENARY',
     actor,
     target: opponent,
@@ -372,7 +373,9 @@ export function describeMercenaryLoyaltyWarnings(
   action: BattleAction,
 ): string[] {
   try {
-    const result = applyBattleAction(structuredClone(state), action);
+    const viewer: PlayerId = 'actor' in action ? action.actor : 'player';
+    const safeView = createBattleView(state, viewer);
+    const result = applyBattleAction(structuredClone(safeView), action);
     const warnings: string[] = [];
     for (const event of result.events) {
       if (event.type !== 'mercenary-loyalty-tested') continue;
@@ -1163,14 +1166,15 @@ export function describeLogisticsPlay(
     definition.id === 'hist_es_magazyn_antwerpia' ? -1 : 0;
   const explosionDamage = definition.explosionDamage ?? 0;
 
+  const safeView = createBattleView(state, actor);
   const normalizedBase: BattleState = {
-    ...structuredClone(state),
+    ...structuredClone(safeView),
     phase: getTurnPhase(actor),
     activePlayer: actor,
     sides: {
-      ...structuredClone(state.sides),
+      ...structuredClone(safeView.sides),
       [actor]: {
-        ...structuredClone(side),
+        ...structuredClone(safeView.sides[actor]),
         passed: false,
       },
     },
@@ -1406,7 +1410,7 @@ export function describeArtilleryShotPreview(
       },
 ): ArtilleryShotPreviewSummary {
   const opponent = getOpponent(actor);
-  const safeState = sanitizeBattleStateForViewer(state, actor);
+  const safeState = createBattleView(state, actor);
   const result = applyBattleAction(structuredClone(safeState), {
     type: 'FIRE_ARTILLERY',
     actor,

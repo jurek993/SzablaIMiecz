@@ -13,8 +13,25 @@ import type {
 import { nextRandom, shuffleWithSeed } from './rng';
 import { scoreBattleCard } from './scoring';
 
+const UNKNOWN_CARD_DEFINITION: CardDefinition = {
+  id: '__hidden_card_unknown__',
+  name: 'Nieznana karta',
+  str: 999,
+  row: 'special',
+  ability: '',
+  faction: 'neutral',
+  source: 'special',
+  special: true,
+};
+
 const cardDefinitions = new Map(CARD_DEFINITIONS.map((definition) => [definition.id, definition]));
 function getCardDefinition(instance: CardInstance): CardDefinition {
+  if (
+    instance.definitionId === '__hidden_card_unknown__' ||
+    instance.definitionId === '__hidden_order_unknown__'
+  ) {
+    return UNKNOWN_CARD_DEFINITION;
+  }
   const definition = cardDefinitions.get(instance.definitionId);
   if (!definition) throw new RangeError(`Unknown card definition: ${instance.definitionId}`);
   return definition;
@@ -1967,6 +1984,19 @@ const hiddenOrderCounterEffect: CardEffectHandler = (context) => {
   const enemyOrder = oppSide.hiddenOrder;
 
   if (enemyOrder) {
+    if (enemyOrder.definitionId === '__hidden_order_unknown__') {
+      return consumeCard(context, state, [
+        {
+          type: 'hidden-order-recon',
+          actor,
+          target: opponent,
+          outcome: 'order-revealed',
+          cardUid: enemyOrder.uid,
+          definitionId: enemyOrder.definitionId,
+          newCounter: enemyOrder.counter + 1,
+        },
+      ]);
+    }
     if (enemyOrder.isBluff) {
       const discardedBluff: CardInstance = {
         uid: enemyOrder.sourceCard.uid,

@@ -5,12 +5,18 @@ import {
   type BattleState,
   type PlayerId,
 } from './battle';
+import {
+  createBattleView,
+  sanitizeBattleEventsForViewer,
+  type BattleView,
+} from './battle-view';
 import { battleEventsToLog, type BattleLogEntry } from './log';
 import { scoreBattleSide } from './scoring';
 
 type BattleScores = Record<PlayerId, number>;
 
 export interface BattleActionPreview extends BattleActionResult {
+  state: BattleView;
   log: BattleLogEntry[];
   scores: {
     before: BattleScores;
@@ -27,16 +33,26 @@ function scoreBothSides(state: BattleState): BattleScores {
 }
 
 export function previewBattleAction(
-  state: BattleState,
+  state: BattleState | BattleView,
   action: BattleAction,
+  viewer?: PlayerId,
 ): BattleActionPreview {
-  const before = scoreBothSides(state);
-  const result = applyBattleAction(structuredClone(state), action);
-  const after = scoreBothSides(result.state);
+  const effectiveViewer: PlayerId =
+    viewer ?? ('actor' in action ? action.actor : 'player');
+  const safeView = createBattleView(state, effectiveViewer);
+  const before = scoreBothSides(safeView);
+  const result = applyBattleAction(structuredClone(safeView), action);
+  const projectedState = createBattleView(result.state, effectiveViewer);
+  const safeEvents = sanitizeBattleEventsForViewer(
+    result.events,
+    effectiveViewer,
+  );
+  const after = scoreBothSides(projectedState);
 
   return {
-    ...result,
-    log: battleEventsToLog(result.events, result.state),
+    state: projectedState,
+    events: safeEvents,
+    log: battleEventsToLog(safeEvents, projectedState, effectiveViewer),
     scores: {
       before,
       after,

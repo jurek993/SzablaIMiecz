@@ -8,11 +8,9 @@ import {
 } from './ai/campaign-ai';
 import { CAMPAIGN_PROVINCES } from './content/campaign';
 import { FACTION_DEFINITIONS } from './content/factions';
-import {
-  applyBattleAction,
-  getMatchWinner,
-  type BattleState,
-} from './game/battle';
+import { getMatchWinner, type BattleState } from './game/battle';
+import { BattleSession } from './game/battle-session';
+import type { BattleView } from './game/battle-view';
 import {
   createCampaignState,
   chooseCampaignReward,
@@ -393,7 +391,7 @@ function renderCampaignBattleChoice(): void {
 
 function finishCampaignBattle(
   battle: CampaignBattle,
-  state: BattleState,
+  state: BattleState | BattleView,
   playerIsAttacker: boolean,
   session?: CampaignAiTurnSession,
 ): void {
@@ -524,7 +522,7 @@ function advanceAiCampaign(session: CampaignAiTurnSession): void {
 
 function startBattle(
   options: StandardBattleOptions = {},
-  onComplete?: (state: BattleState) => void,
+  onComplete?: (state: BattleView) => void,
   exitLabel = 'Powrót do Menu Głównego',
   boardId?: string,
   battleContext = '',
@@ -535,8 +533,18 @@ function startBattle(
   battleSetupController?.destroy();
   battleSetupController = null;
   battleController?.destroy();
-  let state = restoredState ?? createStandardBattleState(createSeed(), options);
-  saveBattleState(localStorage, state);
+  const session = new BattleSession(
+    restoredState ?? createStandardBattleState(createSeed(), options),
+  );
+  const persistSession = (): void => {
+    session.persistWith((authoritativeState) => {
+      saveBattleState(localStorage, authoritativeState);
+      if (campaignState) {
+        saveCampaign(localStorage, campaignState, Date.now(), authoritativeState);
+      }
+    });
+  };
+  persistSession();
   let aiTurnTimer: number | null = null;
   let aiStepCount = 0;
   let destroyed = false;
@@ -550,7 +558,11 @@ function startBattle(
 
   const scheduleNextAiStep = (isFollowUpStep = false): void => {
     clearAiTimer();
-    if (destroyed || state.activePlayer !== 'ai' || state.phase !== 'AI_TURN') {
+    if (
+      destroyed ||
+      session.activePlayer !== 'ai' ||
+      session.phase !== 'AI_TURN'
+    ) {
       aiStepCount = 0;
       return;
     }
@@ -558,7 +570,7 @@ function startBattle(
       throw new RangeError('AI turn exceeded 256 actions');
     }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const playerPassed = state.sides.player.passed;
+    const playerPassed = session.isSidePassed('player');
     const delay = reduced
       ? 160
       : playerPassed
@@ -568,48 +580,38 @@ function startBattle(
           : 780;
     aiTurnTimer = window.setTimeout(() => {
       aiTurnTimer = null;
-      if (destroyed || state.activePlayer !== 'ai' || state.phase !== 'AI_TURN') {
+      if (
+        destroyed ||
+        session.activePlayer !== 'ai' ||
+        session.phase !== 'AI_TURN'
+      ) {
         return;
       }
       aiStepCount += 1;
-      const aiAction = chooseAiAction(state, 'ai');
-      const aiResult = applyBattleAction(state, aiAction);
-      state = aiResult.state;
-      saveBattleState(localStorage, state);
-      if (campaignState) {
-        saveCampaign(localStorage, campaignState, Date.now(), state);
-      }
-      battleController?.applyOutcome(aiResult, aiAction);
+      const { action: aiAction, outcome: aiOutcome } =
+        session.stepAi(chooseAiAction);
+      persistSession();
+      battleController?.applyOutcome(aiOutcome, aiAction);
       scheduleNextAiStep(true);
     }, delay);
   };
 
   const rawController = mountBattleScreen(
     root,
-    state,
+    session.getView('player'),
     (action) => {
       clearAiTimer();
-      const previousState = state;
-      try {
-        const result = applyBattleAction(state, action);
-        state = result.state;
-        saveBattleState(localStorage, state);
-        if (campaignState) {
-          saveCampaign(localStorage, campaignState, Date.now(), state);
-        }
-        aiStepCount = 0;
-        scheduleNextAiStep(false);
-        return result;
-      } catch (error) {
-        state = previousState;
-        throw error;
-      }
+      const outcome = session.dispatch(action);
+      persistSession();
+      aiStepCount = 0;
+      scheduleNextAiStep(false);
+      return outcome;
     },
-    (finalState) => {
+    (finalView) => {
       battleController?.destroy();
       battleController = null;
       clearBattleState(localStorage);
-      if (onComplete) onComplete(finalState);
+      if (onComplete) onComplete(finalView);
       else renderMainMenu();
     },
     exitLabel,
@@ -625,7 +627,7 @@ function startBattle(
     },
   };
   scheduleNextAiStep(false);
-  startMusicForFaction(state.sides.player.factionId);
+  startMusicForFaction(session.getFactionId('player'));
 }
 
 function showMusicError(error: unknown): void {

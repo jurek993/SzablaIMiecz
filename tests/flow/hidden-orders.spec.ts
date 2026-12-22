@@ -80,6 +80,13 @@ test('hidden order UI: face-down slot, owner vs opponent inspection without leak
   const pageHtml = await page.content();
   expect(pageHtml).not.toContain('Pajęczyna Richelieugo');
 
+  // Selecting a normal card to preview play while enemy hidden order is at counter=1 must NOT leak identity or bluff in preview
+  await page.locator('[data-action="select-card"][data-card-uid="h-unit"]').click();
+  await expect(page.getByLabel('Podgląd wyniku')).toBeVisible();
+  const previewHtml = await page.content();
+  expect(previewHtml).not.toContain('Pajęczyna Richelieugo');
+  expect(previewHtml).not.toContain('Pusty rozkaz wraca');
+
   // Playing a card as Bluff via "Zagraj jako Pusty rozkaz" shows bluff preview and places face-down card
   await page.locator('[data-action="select-bluff"][data-bluff-card-uid="h-unit"]').click({ force: true });
   await expect(page.locator('.hidden-order-preview')).toContainText('2 tury');

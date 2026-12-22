@@ -91,7 +91,14 @@ function cardNamesByUid(state: BattleState): Map<string, string> {
         : []),
     ];
     for (const card of cards) {
-      if (card.definitionId === '__hidden_order_unknown__') continue;
+      if (card.definitionId === '__hidden_order_unknown__') {
+        names.set(card.uid, 'Zakryty rozkaz');
+        continue;
+      }
+      if (card.definitionId === '__hidden_card_unknown__') {
+        names.set(card.uid, 'Nieznana karta');
+        continue;
+      }
       const definition = cardDefinitions.get(card.definitionId);
       if (!definition) {
         throw new RangeError(`Unknown card definition: ${card.definitionId}`);
@@ -103,6 +110,9 @@ function cardNamesByUid(state: BattleState): Map<string, string> {
 }
 
 function cardName(names: Map<string, string>, uid: string): string {
+  if (uid.startsWith('__hidden_')) {
+    return 'Nieznana karta';
+  }
   const name = names.get(uid);
   if (!name) throw new RangeError(`Unable to resolve card name for ${uid}`);
   return name;
@@ -111,6 +121,9 @@ function cardName(names: Map<string, string>, uid: string): string {
 function definitionName(definitionId: string): string {
   if (definitionId === '__hidden_order_unknown__') {
     return 'Zakryty rozkaz';
+  }
+  if (definitionId === '__hidden_card_unknown__') {
+    return 'Nieznana karta';
   }
   const definition = cardDefinitions.get(definitionId);
   if (!definition) {
@@ -122,6 +135,7 @@ function definitionName(definitionId: string): string {
 function describeEvent(
   event: BattleEvent,
   names: Map<string, string>,
+  viewer: PlayerId,
 ): string {
   switch (event.type) {
     case 'mulligan-finished':
@@ -172,8 +186,16 @@ function describeEvent(
       return `${definitionName(event.definitionId)}: brak wrogiej Walki Wręcz — odwet przepada.`;
     case 'fortification-retaliation-pending':
       return `Tabor janczarski: remis siły — ${playerName(event.chooser)} wybiera cel odwetu.`;
-    case 'card-swapped-with-deck':
-      return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${cardName(names, event.drawnCardUid)} z talii.`;
+    case 'card-swapped-with-deck': {
+      if (event.actor !== viewer) {
+        return `${playerName(event.actor)} wymienia kartę z ręki z własną talią.`;
+      }
+      const drawnName = cardName(names, event.drawnCardUid);
+      if (drawnName === 'Nieznana karta') {
+        return `${playerName(event.actor)} wymieni ${cardName(names, event.returnedCardUid)} z własną talią.`;
+      }
+      return `${playerName(event.actor)} wymienia ${cardName(names, event.returnedCardUid)} na ${drawnName} z talii.`;
+    }
     case 'order-selected':
       return `${playerName(event.actor)} wybiera rozkaz: ${orderName(event.order)}.`;
     case 'leader-used': {
@@ -185,10 +207,20 @@ function describeEvent(
       return `${playerName(event.actor)} wykonuje rozkaz: ${orderName(event.order)}.`;
     case 'card-moved':
       return `${playerName(event.actor)} przesuwa ${cardName(names, event.cardUid)}: ${rowName(event.fromRow)} → ${rowName(event.toRow)}.`;
-    case 'cards-exchanged':
-      return `${playerName(event.actor)} wymienia ${cardName(names, event.handCardUid)} z ręki na ${cardName(names, event.deckCardUid)} z talii.`;
+    case 'cards-exchanged': {
+      if (event.actor !== viewer) {
+        return `${playerName(event.actor)} wymienia kartę z ręki z własną talią.`;
+      }
+      const deckName = cardName(names, event.deckCardUid);
+      if (deckName === 'Nieznana karta') {
+        return `${playerName(event.actor)} wymieni ${cardName(names, event.handCardUid)} z ręki z własną talią.`;
+      }
+      return `${playerName(event.actor)} wymienia ${cardName(names, event.handCardUid)} z ręki na ${deckName} z talii.`;
+    }
     case 'reserve-set':
-      return `${playerName(event.actor)} ukrywa kartę w odwodzie (${rowName(event.row)}).`;
+      return event.actor === viewer
+        ? `${playerName(event.actor)} ukrywa kartę w odwodzie (${rowName(event.row)}).`
+        : `${playerName(event.actor)} ukrywa kartę w odwodzie.`;
     case 'reserve-revealed':
       return `Odwód ${playerName(event.actor)} ujawnia ${cardName(names, event.cardUid)} w ${rowLocative(event.row)}.`;
     case 'weather-changed': {
@@ -212,7 +244,9 @@ function describeEvent(
         ? 'Przeciwnik zagrywa zakryty rozkaz.'
         : 'Gracz zagrywa zakryty rozkaz.';
     case 'hidden-order-ticked':
-      return `Licznik rozkazu (${event.owner === 'ai' ? 'Przeciwnik' : 'Gracz'}): ${event.counter}.`;
+      return event.counter === 0
+        ? `Licznik rozkazu (${event.owner === 'ai' ? 'Przeciwnik' : 'Gracz'}): 0 — aktywacja na początku tury.`
+        : `Licznik rozkazu (${event.owner === 'ai' ? 'Przeciwnik' : 'Gracz'}): ${event.counter}.`;
     case 'hidden-order-pending':
       return `Aktywacja rozkazu (${playerName(event.owner)}): ${definitionName(event.definitionId)} — wybór celu.`;
     case 'hidden-order-activated':
@@ -234,7 +268,9 @@ function describeEvent(
         return `Zwiad i podsłuch (${playerName(event.actor)}): ujawniono Pusty rozkaz — trafia na cmentarz, ${playerName(event.actor)} dobiera 1 kartę.`;
       }
       if (event.outcome === 'order-revealed') {
-        return event.actor === 'player' && event.definitionId
+        return event.actor === viewer &&
+          event.definitionId &&
+          event.definitionId !== '__hidden_order_unknown__'
           ? `Zwiad i podsłuch: odkryto ${definitionName(event.definitionId)}, licznik rośnie do ${event.newCounter}.`
           : `Zwiad i podsłuch (${playerName(event.actor)}): licznik rozkazu rośnie do ${event.newCounter}, tożsamość odkryta dla właściciela Zwiadu.`;
       }
@@ -245,16 +281,43 @@ function describeEvent(
       return `${playerName(event.actor)} odrzuca ${cardName(names, event.cardUid)}.`;
     case 'card-boosted':
       return `${playerName(event.actor)} wzmacnia ${cardName(names, event.cardUid)} w ${rowName(event.row)} o ${deltaText(event.delta)}.`;
-    case 'cards-drawn':
-      return `${playerName(event.actor)} dobiera: ${event.cardUids.map((uid) => cardName(names, uid)).join(', ') || 'brak kart'}.`;
-    case 'hand-card-revealed':
-      return `${playerName(event.actor)} poznaje kartę ${cardName(names, event.cardUid)} z ręki ${playerName(event.target)}.`;
+    case 'cards-drawn': {
+      if (event.actor !== viewer) {
+        return `${playerName(event.actor)} dobiera ${event.count} ${event.count === 1 ? 'kartę' : 'kart(y)'}.`;
+      }
+      const drawnNames = event.cardUids.map((uid) => cardName(names, uid));
+      if (drawnNames.some((name) => name === 'Nieznana karta')) {
+        return `${playerName(event.actor)} dobierze ${event.count} ${event.count === 1 ? 'kartę' : 'kart(y)'} z talii.`;
+      }
+      return `${playerName(event.actor)} dobiera: ${drawnNames.join(', ') || 'brak kart'}.`;
+    }
+    case 'hand-card-revealed': {
+      if (event.actor !== viewer) {
+        return `${playerName(event.actor)} poznaje kartę z ręki ${playerName(event.target)}.`;
+      }
+      const revealedName = cardName(names, event.cardUid);
+      if (revealedName === 'Nieznana karta') {
+        return `${playerName(event.actor)} pozna losową kartę z ręki ${playerName(event.target)}.`;
+      }
+      return `${playerName(event.actor)} poznaje kartę ${revealedName} z ręki ${playerName(event.target)}.`;
+    }
     case 'scout-revealed': {
-      const hand = event.handCardUids
-        .map((uid) => cardName(names, uid))
-        .join(', ');
+      if (event.actor !== viewer) {
+        return `Wywiad (${playerName(event.actor)}): przeprowadzono zwiad.`;
+      }
+      const handNames = event.handCardUids.map((uid) => cardName(names, uid));
+      const reserveName = event.reserve
+        ? cardName(names, event.reserve.cardUid)
+        : null;
+      if (
+        handNames.some((name) => name === 'Nieznana karta') ||
+        reserveName === 'Nieznana karta'
+      ) {
+        return `Wywiad (${playerName(event.actor)}): podejrzy karty wroga po zagraniu.`;
+      }
+      const hand = handNames.join(', ');
       const reserve = event.reserve
-        ? `${cardName(names, event.reserve.cardUid)} w ${rowLocative(event.reserve.row)}`
+        ? `${reserveName} w ${rowLocative(event.reserve.row)}`
         : 'brak';
       return `Wywiad (${playerName(event.actor)}): ${hand || 'brak kart'}; Ukryty odwód: ${reserve}.`;
     }
@@ -283,7 +346,12 @@ function describeEvent(
       const draws = (['player', 'ai'] as const)
         .map((player) => {
           const uid = event.drawnCardUids[player];
-          return uid ? `${playerName(player)}: ${cardName(names, uid)}` : '';
+          if (!uid) return '';
+          if (player !== viewer) return `${playerName(player)}: 1 karta`;
+          const name = cardName(names, uid);
+          return name === 'Nieznana karta'
+            ? `${playerName(player)}: 1 karta`
+            : `${playerName(player)}: ${name}`;
         })
         .filter(Boolean);
       return `Rozpoczyna się runda ${event.round}; pierwszy: ${playerName(event.starter)}${draws.length ? `; dobrano ${draws.join(', ')}` : ''}.`;
@@ -544,6 +612,7 @@ export function groupBattleLogEntries(
 export function battleEventsToLog(
   events: readonly BattleEvent[],
   state: BattleState,
+  viewer: PlayerId = 'player',
 ): BattleLogEntry[] {
   const names = cardNamesByUid(state);
   return events
@@ -553,6 +622,6 @@ export function battleEventsToLog(
     )
     .map((event) => ({
       event: structuredClone(event),
-      text: describeEvent(event, names),
+      text: describeEvent(event, names, viewer),
     }));
 }

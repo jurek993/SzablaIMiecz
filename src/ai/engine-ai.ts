@@ -4,12 +4,12 @@ import {
   availableManeuverActions,
   canUseLeader,
   getHiddenOrderActivationSpec,
-  sanitizeBattleStateForViewer,
   type BattleAction,
   type BattleRow,
   type BattleState,
   type PlayerId,
 } from '../game/battle';
+import { createBattleView, type BattleView } from '../game/battle-view';
 import {
   doesPlayTriggerSalwa,
   getArtilleryFireStatus,
@@ -54,7 +54,7 @@ function definitionFor(definitionId: string) {
 }
 
 function rowWithHighestScore(
-  state: BattleState,
+  state: BattleView,
   player: PlayerId,
   candidateRows: readonly BattleRow[],
 ): BattleRow {
@@ -67,7 +67,7 @@ function rowWithHighestScore(
 }
 
 function getPlayRow(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
   definitionId: string,
 ): BattleRow {
@@ -101,7 +101,7 @@ function getPlayRow(
 }
 
 function bestEnemyTarget(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
   definition?: CardDefinition,
   options?: TargetCandidateOptions,
@@ -117,7 +117,7 @@ function bestEnemyTarget(
 }
 
 function worstCaseOpponentHiddenOrderThreat(
-  state: BattleState,
+  state: BattleView,
   opponent: PlayerId,
 ): number {
   const factionId = state.sides[opponent].factionId;
@@ -136,7 +136,7 @@ function worstCaseOpponentHiddenOrderThreat(
 }
 
 function chooseArtilleryShot(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): BattleAction | undefined {
   const side = state.sides[actor];
@@ -261,7 +261,7 @@ function chooseArtilleryShot(
 }
 
 function chooseManoeuvre(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): BattleAction | undefined {
   const side = state.sides[actor];
@@ -294,7 +294,7 @@ function chooseManoeuvre(
 }
 
 function orderAction(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): BattleAction | undefined {
   const availableOrders = getAvailableOrders(state, actor);
@@ -334,7 +334,7 @@ function orderAction(
 }
 
 function playAction(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
   cardUid: string,
 ): Extract<BattleAction, { type: 'PLAY_CARD' }> {
@@ -453,7 +453,7 @@ function playAction(
 }
 
 function rateAction(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
   action: BattleAction,
 ): number {
@@ -503,7 +503,7 @@ function rateAction(
 }
 
 function canHiddenOrderTriggerBeforeEnd(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): boolean {
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -517,7 +517,7 @@ function canHiddenOrderTriggerBeforeEnd(
 }
 
 function chooseBluffAction(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): Extract<BattleAction, { type: 'PLAY_CARD' }> | undefined {
   const side = state.sides[actor];
@@ -579,7 +579,7 @@ function chooseBluffAction(
 }
 
 function chooseHiddenOrderResolution(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): Extract<BattleAction, { type: 'RESOLVE_HIDDEN_ORDER' }> {
   const pending = state.pendingHiddenOrderActivation;
@@ -646,7 +646,7 @@ function chooseHiddenOrderResolution(
 }
 
 function wouldMercenaryFleeFromAvailableTest(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
   targetCardUid: string,
 ): boolean {
@@ -682,7 +682,7 @@ function wouldMercenaryFleeFromAvailableTest(
 }
 
 function chooseBribeAction(
-  state: BattleState,
+  state: BattleView,
   actor: PlayerId,
 ): Extract<BattleAction, { type: 'BRIBE_MERCENARY' }> | undefined {
   const side = state.sides[actor];
@@ -757,11 +757,11 @@ function chooseBribeAction(
 }
 
 export function chooseAiAction(
-  rawState: BattleState,
+  rawState: BattleState | BattleView,
   actor: PlayerId,
 ): BattleAction {
-  // Always strip opponent's unrevealed hidden order identity/bluff before any AI logic
-  const state = sanitizeBattleStateForViewer(rawState, actor);
+  // Project into branded BattleView: strips opponent hand/deck/reserve/hiddenOrder & PRNG state
+  const state: BattleView = createBattleView(rawState, actor);
   if (
     state.activePlayer !== actor ||
     (state.phase !== 'PLAYER_TURN' && state.phase !== 'AI_TURN')

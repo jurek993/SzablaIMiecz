@@ -18,6 +18,12 @@ import type {
   PlayerId,
 } from '../game/battle';
 import { BattleActionError } from '../game/battle';
+import type { BattleViewOutcome } from '../game/battle-session';
+import {
+  createBattleView,
+  sanitizeBattleEventsForViewer,
+  type BattleView,
+} from '../game/battle-view';
 import {
   canPlayCardAsBluff,
   canPlayToReserve,
@@ -126,7 +132,7 @@ function cardDefinition(instance: CardInstance) {
   return definition;
 }
 
-function factionDetails(state: BattleState, player: PlayerId) {
+function factionDetails(state: BattleView, player: PlayerId) {
   const side = state.sides[player];
   const faction = factionDefinitions.get(side.factionId);
   if (!faction) throw new RangeError(`Unknown faction: ${side.factionId}`);
@@ -136,7 +142,7 @@ function factionDetails(state: BattleState, player: PlayerId) {
 }
 
 function cardMarkup(
-  state: BattleState,
+  state: BattleView,
   player: PlayerId,
   row: BattleRow | null,
   instance: CardInstance,
@@ -342,7 +348,7 @@ function cardMarkup(
 }
 
 function fortificationSlotMarkup(
-  state: BattleState,
+  state: BattleView,
   player: PlayerId,
   artillerySourceUid?: string,
 ): string {
@@ -408,7 +414,7 @@ function fortificationSlotMarkup(
   return `<div class="fortification-slot fort-active ${stageClass}" data-side="${player}" data-fort-state="active" data-fort-defense="${fort!.defense}" title="${escapeHtml([def?.desc, def?.flavor].filter(Boolean).join(' ') || name)}" aria-label="${escapeHtml(name)}, Obrona ${fort!.defense} z ${fort!.maxDefense}">${inner}</div>`;
 }
 
-function fortificationDomeMarkup(state: BattleState, player: PlayerId): string {
+function fortificationDomeMarkup(state: BattleView, player: PlayerId): string {
   if (!state.sides[player].fortification) return '';
   return `<svg class="fortification-dome" data-side="${player}" viewBox="0 0 1000 320" preserveAspectRatio="none" aria-hidden="true">
     <path class="fort-dome-arc" d="M 10,308 Q 500,12 990,308" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
@@ -417,7 +423,7 @@ function fortificationDomeMarkup(state: BattleState, player: PlayerId): string {
 }
 
 function hiddenOrderSlotMarkup(
-  state: BattleState,
+  state: BattleView,
   player: PlayerId,
   artillerySourceUid?: string,
   inspectedSide: PlayerId | null = null,
@@ -523,7 +529,7 @@ function hiddenOrderSlotMarkup(
   return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active${urgentClass}${!isOwner && order.revealedToOpponent ? ' hidden-order-revealed' : ''}" data-side="${player}" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="inspect-hidden-order" title="${escapeHtml(tooltip)}" aria-label="${escapeHtml(ariaLabel)}" aria-expanded="${inspectedSide === player}">${cardBack}${revealedPill}</button>${inspectPopover}</div>`;
 }
 
-function hiddenOrderActivationPanelMarkup(state: BattleState): string {
+function hiddenOrderActivationPanelMarkup(state: BattleView): string {
   const pending = state.pendingHiddenOrderActivation;
   if (!pending || pending.owner !== 'player') return '';
   const def = cardDefinitions.get(pending.definitionId);
@@ -570,7 +576,7 @@ function hiddenOrderActivationPanelMarkup(state: BattleState): string {
   return `<div class="selection-panel hidden-order-activation-panel" role="group" aria-label="Aktywacja Ukrytego rozkazu"><div class="activation-panel-head">${artThumb}<div><strong>📜 Aktywacja: ${escapeHtml(def?.name ?? pending.definitionId)}</strong><span class="selection-card-desc">${escapeHtml(def?.desc ?? '')}</span></div></div><span class="activation-prompt">${escapeHtml(prompt)}</span><div class="selection-group">${buttons}</div></div>`;
 }
 
-function retaliationPanelMarkup(state: BattleState): string {
+function retaliationPanelMarkup(state: BattleView): string {
   const pending = state.pendingFortificationRetaliation;
   if (!pending || pending.chooser !== 'player') return '';
   const targetSide = state.sides[pending.targetSide];
@@ -587,7 +593,7 @@ function retaliationPanelMarkup(state: BattleState): string {
 }
 
 function laneMarkup(
-  state: BattleState,
+  state: BattleView,
   player: PlayerId,
   row: BattleRow,
   artillerySourceUid?: string,
@@ -679,7 +685,7 @@ function gemsMarkup(count: number, player: PlayerId): string {
     .join('')}</div>`;
 }
 
-function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
+function sideHeaderMarkup(state: BattleView, player: PlayerId): string {
   const side = state.sides[player];
   const { faction, leader } = factionDetails(state, player);
   const score = scoreBattleSide(state, player);
@@ -838,7 +844,7 @@ const orderDescriptions: Record<
   },
 };
 
-function orderSelectionMarkup(state: BattleState): string {
+function orderSelectionMarkup(state: BattleView): string {
   const available = getAvailableOrders(state, 'player');
   if (available.length === 0) return '';
 
@@ -851,7 +857,7 @@ function orderSelectionMarkup(state: BattleState): string {
 }
 
 function confirmationMarkup(
-  state: BattleState,
+  state: BattleView,
   confirmation: BattleConfirmation | null,
 ): string {
   if (!confirmation) return '';
@@ -874,7 +880,7 @@ function confirmationMarkup(
 }
 
 function bribePanelMarkup(
-  state: BattleState,
+  state: BattleView,
   bribeSelection: BribeSelection | null,
 ): string {
   if (!bribeSelection) return '';
@@ -914,7 +920,7 @@ function bribePanelMarkup(
   return `<div class="selection-panel bribe-panel" role="group" aria-label="Przekupienie najemnika"><strong>💰 Przekup: ${escapeHtml(targetDef.name)} (${escapeHtml(rowName(bribeSelection.targetRow))} · morale: ${escapeHtml(moraleInfo.name)})</strong><span class="selection-card-desc">Wybierz 1 kartę z ręki do odrzucenia na cmentarz (zużywa turę):</span><div class="selection-group" aria-label="Wybierz kartę do odrzucenia">${handButtons}</div>${previewMarkup}<div class="selection-group selection-actions">${selectionButton('confirm-bribe', 'Potwierdź przekupienie', undefined, false, !bribeSelection.discardCardUid)}${selectionButton('cancel-bribe', 'Anuluj', undefined, false)}</div></div>`;
 }
 
-function maneuverPanelMarkup(state: BattleState): string {
+function maneuverPanelMarkup(state: BattleView): string {
   const side = state.sides.player;
   if (
     state.activePlayer !== 'player' ||
@@ -976,7 +982,7 @@ function maneuverPanelMarkup(state: BattleState): string {
   return `<div class="selection-panel maneuver-panel" aria-label="Manewr"><strong>⇄ Manewr — nie zużywa zagrania karty</strong><div class="selection-group">${buttons.join('')}</div></div>`;
 }
 
-function mulliganMarkup(state: BattleState, selected: ReadonlySet<string>): string {
+function mulliganMarkup(state: BattleView, selected: ReadonlySet<string>): string {
   if (state.phase !== 'MULLIGAN') return '';
   const limit = getMulliganLimit(state);
   const cards = state.sides.player.hand.map((card) => {
@@ -986,7 +992,7 @@ function mulliganMarkup(state: BattleState, selected: ReadonlySet<string>): stri
 }
 
 function playSelectionMarkup(
-  state: BattleState,
+  state: BattleView,
   selectedCardUid: string | null,
   selection: PlaySelection | null,
 ): string {
@@ -2080,19 +2086,20 @@ function animateTableEvents(
 }
 
 export function renderBattleScreen(
-  state: BattleState,
+  rawState: BattleState | BattleView,
   selectedCardUid: string | null = null,
   errorMessage = '',
   selection: PlaySelection | null = null,
   logEntries: readonly BattleLogEntry[] = [],
   exitLabel = 'Powrót do Menu Głównego',
-  boardId = state.sides.player.factionId,
+  boardId = rawState.sides.player.factionId,
   battleContext = '',
   confirmation: BattleConfirmation | null = null,
   mulliganSelected: ReadonlySet<string> = new Set(),
   bribeSelection: BribeSelection | null = null,
   inspectedHiddenOrder: PlayerId | null = null,
 ): string {
+  const state: BattleView = createBattleView(rawState, 'player');
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
   const playerHand = state.sides.player.hand
@@ -2275,23 +2282,30 @@ export function renderBattleScreen(
 }
 
 export interface BattleScreenController {
-  update(state: BattleState): void;
-  applyOutcome(outcome: BattleActionResult, action?: BattleAction): void;
+  update(state: BattleState | BattleView): void;
+  applyOutcome(
+    outcome: BattleActionResult | BattleViewOutcome,
+    action?: BattleAction,
+  ): void;
   destroy(): void;
 }
 
-export type BattleScreenActionOutcome = BattleState | BattleActionResult;
+export type BattleScreenActionOutcome =
+  | BattleState
+  | BattleView
+  | BattleActionResult
+  | BattleViewOutcome;
 
 export function mountBattleScreen(
   root: HTMLElement,
-  initialState: BattleState,
+  initialState: BattleState | BattleView,
   onAction: (action: BattleAction) => BattleScreenActionOutcome,
-  onExit?: (state: BattleState) => void,
+  onExit?: (state: BattleView) => void,
   exitLabel = 'Powrót do Menu Głównego',
   boardId = initialState.sides.player.factionId,
   battleContext = '',
 ): BattleScreenController {
-  let state = initialState;
+  let state: BattleView = createBattleView(initialState, 'player');
   let selectedCardUid: string | null = null;
   let selection: PlaySelection | null = null;
   let confirmation: BattleConfirmation | null = null;
@@ -2357,8 +2371,11 @@ export function mountBattleScreen(
     let newEntries: BattleLogEntry[] = [];
 
     if ('state' in outcome && 'events' in outcome) {
-      dispatchedEvents = outcome.events;
-      for (const event of outcome.events) {
+      dispatchedEvents = sanitizeBattleEventsForViewer(
+        outcome.events,
+        'player',
+      );
+      for (const event of dispatchedEvents) {
         if (event.type !== 'logistics-exploded') continue;
         const sourceRect =
           snapshot.preBoardRects.get(event.cardUid) ??
@@ -2375,11 +2392,14 @@ export function mountBattleScreen(
           sourceSnapshot: snapshot.preBoardClones.get(event.cardUid) ?? null,
         });
       }
-      state = outcome.state;
-      newEntries = battleEventsToLog(outcome.events, outcome.state);
+      state = createBattleView(outcome.state, 'player');
+      newEntries =
+        'log' in outcome
+          ? outcome.log
+          : battleEventsToLog(dispatchedEvents, state, 'player');
       logEntries = [...logEntries, ...newEntries];
     } else {
-      state = outcome;
+      state = createBattleView(outcome, 'player');
     }
 
     selectedCardUid = null;
@@ -3020,7 +3040,7 @@ export function mountBattleScreen(
 
   return {
     update(nextState) {
-      state = nextState;
+      state = createBattleView(nextState, 'player');
       selectedCardUid = null;
       selection = null;
       bribeSelection = null;
