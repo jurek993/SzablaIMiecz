@@ -71,7 +71,7 @@ test('mobile setup and battle actions stay visible without horizontal overflow',
     .textContent();
   const cardLabel = await card.getAttribute('aria-label');
   expect(previewName?.trim()).toBe(cardLabel?.replace(/^Wybierz kartę /, ''));
-  await expect(page.getByRole('button', { name: 'Zagraj' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zagraj', exact: true })).toBeVisible();
 });
 
 test('main menu opens the battle setup and starts with its selected options', async ({
@@ -278,7 +278,7 @@ test('battle screen previews plays without mutation and logs engine events', asy
   await expect(page.locator('#playerTotalScore')).toHaveText('0');
   await expect(page.locator('#cards-player-close')).toBeEmpty();
 
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('#cards-player-close')).toContainText(cardName);
   await expect(page.locator('.battle-log')).toContainText(
     `Gracz zagrywa ${cardName}`,
@@ -403,7 +403,7 @@ test('battle screen sends Markietanka support choice to the engine', async ({
     .dragTo(page.locator('#cards-player-ranged'));
   await expect(page.getByRole('button', { name: /Podejrzyj odwód/ })).toBeVisible();
   await page.getByRole('button', { name: /Podejrzyj odwód/ }).click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"marketChoice":"scout"/,
@@ -466,7 +466,7 @@ test('battle screen sends the selected Galeon exchange card to the engine', asyn
   await page.getByRole('button', { name: 'Wybierz kartę Galeon ze srebrem' }).click();
   await page.getByRole('button', { name: '🃏 Wymień kartę' }).click();
   await page.locator('button[data-action="choose-discard"][data-value="hand-card"]').click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"discardCardUid":"hand-card".*"portChoice":"exchange"/,
@@ -553,7 +553,7 @@ test('battle screen sends Herreruelos target and position to the engine', async 
     .locator('button[data-action="choose-target"][data-value="ranged-target"]')
     .click();
   await page.getByRole('button', { name: /Jedyna karta/ }).click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"targetCardUid":"ranged-target".*"targetPosition":0/,
@@ -635,7 +635,7 @@ test('battle screen limits White Flag target selection to two allies', async ({
   await page.locator('button[data-action="choose-target"][data-value="ally-one"]').click();
   await page.locator('button[data-action="choose-target"][data-value="ally-two"]').click();
   await page.locator('button[data-action="choose-target"][data-value="ally-three"]').click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"targetCardUids":\["ally-one","ally-two"\]/,
@@ -728,7 +728,7 @@ test('battle screen passes Countermarch unit and position choices to the engine'
   await page.locator('button[data-action="choose-target"][data-value="ranged-target"]').click();
   await page.locator('button[data-action="choose-countermarch-position"][data-index="0"][data-value="0"]').click();
   await page.locator('button[data-action="choose-countermarch-position"][data-index="1"][data-value="0"]').click();
-  await page.getByRole('button', { name: 'Zagraj' }).click();
+  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"targetCardUids":\["close-target","ranged-target"\],"targetPositions":\[0,0\]/,

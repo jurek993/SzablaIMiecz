@@ -322,4 +322,103 @@ describe('engine-backed battle screen', () => {
     expect(html).toContain('log-turn-group log-side-player');
     expect(html).toContain('battle-log-latest');
   });
+
+  it('renders HUD accurately for Powder 0..3, Fire 0..3, and Gems 0..2 without floating resource pills', () => {
+    const base = createBattleState({
+      seed: 1,
+      terrainId: 'forest',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+
+    for (const powder of [0, 1, 2, 3]) {
+      for (const fireTokens of [0, 1, 2, 3]) {
+        const gems = Math.min(2, powder);
+        const state = {
+          ...base,
+          sides: {
+            ...base.sides,
+            player: { ...base.sides.player, powder, fireTokens, gems },
+            ai: { ...base.sides.ai, powder: 3 - powder, fireTokens: 3 - fireTokens, gems: 2 - gems },
+          },
+        };
+        const html = renderBattleScreen(state);
+        expect(html).not.toContain('tactical-res-bar');
+        expect(html).toContain(`data-powder="${powder}"`);
+        expect(html).toContain(`<b>${powder}/3</b>`);
+        expect(html).toContain(`id="hudFireBtn" data-fire="${fireTokens}"`);
+        expect(html).toContain(`<span class="hud-fire-count">${fireTokens}</span>`);
+        const playerGemsMatch = html.match(/id="playerGems"[^>]*>(.*?)<\/div>/);
+        expect(playerGemsMatch).not.toBeNull();
+        const lostCount = (playerGemsMatch![1].match(/gem lost/g) ?? []).length;
+        expect(lostCount).toBe(2 - gems);
+      }
+    }
+  });
+
+  it('renders counter-1 order warning, owner mini-hint, and panel bluff button with disabled reason', () => {
+    const base = createBattleState({
+      seed: 42,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'u1', definitionId: 'pl_szlachcic', damage: 0, bonus: 0 },
+          { uid: 'o1', definitionId: 'hist_pl_zasadzka_las', damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...base,
+      sides: {
+        ...base.sides,
+        player: {
+          ...base.sides.player,
+          hiddenOrder: {
+            uid: 'active-ord',
+            definitionId: 'hist_pl_zasadzka_las',
+            isBluff: false,
+            counter: 1,
+            durability: 3,
+            maxDurability: 3,
+            revealedToOpponent: false,
+            sourceCard: { uid: 'active-ord', definitionId: 'hist_pl_zasadzka_las', damage: 0, bonus: 0 },
+          },
+        },
+      },
+    };
+    const html = renderBattleScreen(state, 'u1', '', { row: 'close' });
+    expect(html).toContain('Rozkaz aktywuje się po następnym ruchu przeciwnika');
+    expect(html).toContain('order-owner-hint');
+    expect(html).toContain('Slot rozkazu jest już zajęty');
+    expect(html).not.toContain('hand-bluff-btn');
+
+    const orderSelectedHtml = renderBattleScreen(
+      { ...base, sides: { ...base.sides, player: { ...base.sides.player, hiddenOrder: null } } },
+      'o1',
+      '',
+      { row: 'close' },
+    );
+    expect(orderSelectedHtml).toContain('Zagraj jako Ukryty rozkaz');
+  });
+
+  it('renders placeholder with card name and strength immediately', () => {
+    const base = createBattleState({
+      seed: 1,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [{ uid: 'p1', definitionId: 'pl_husaria', damage: 0, bonus: 0 }],
+      },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const html = renderBattleScreen(base);
+    expect(html).toContain('card-art-placeholder');
+    expect(html).toContain('card-skeleton-shimmer');
+    expect(html).toContain('Husaria');
+    expect(html).toContain('card-str');
+  });
 });

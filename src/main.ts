@@ -53,7 +53,7 @@ import {
   mountCampaignScreen,
   type CampaignScreenController,
 } from './ui/campaign-screen';
-import { getGraphicUrl } from './ui/artwork';
+import { getGraphicUrl, preloadBattleArtwork } from './ui/artwork';
 import {
   isMusicEnabled,
   setMusicEnabled,
@@ -596,9 +596,10 @@ function startBattle(
     }, delay);
   };
 
+  const initialView = session.getView('player');
   const rawController = mountBattleScreen(
     root,
-    session.getView('player'),
+    initialView,
     (action) => {
       clearAiTimer();
       const outcome = session.dispatch(action);
@@ -618,10 +619,45 @@ function startBattle(
     boardId,
     battleContext,
   );
+
+  // Preload battle deck & portrait graphics with a progress bar (max 3s)
+  const preloadIds: string[] = [
+    `emblem_${initialView.sides.player.factionId}`,
+    `emblem_${initialView.sides.ai.factionId}`,
+    ...initialView.sides.player.hand.map((c) => c.definitionId),
+    ...initialView.sides.player.deck.map((c) => c.definitionId),
+    ...initialView.sides.player.grave.map((c) => c.definitionId),
+    ...(['close', 'ranged', 'siege'] as const).flatMap((row) => [
+      ...initialView.sides.player.board[row].map((c) => c.definitionId),
+      ...initialView.sides.ai.board[row].map((c) => c.definitionId),
+    ]),
+  ];
+  const preloadOverlay = document.createElement('div');
+  preloadOverlay.className = 'battle-preload-overlay';
+  preloadOverlay.setAttribute('role', 'status');
+  preloadOverlay.setAttribute('aria-live', 'polite');
+  preloadOverlay.innerHTML =
+    '<div class="battle-preload-card"><strong>Ładowanie kart…</strong><div class="battle-preload-track"><span class="battle-preload-fill" style="width:0%"></span></div><span class="battle-preload-count">0%</span></div>';
+  root.append(preloadOverlay);
+  const fillEl = preloadOverlay.querySelector<HTMLElement>('.battle-preload-fill');
+  const countEl = preloadOverlay.querySelector<HTMLElement>('.battle-preload-count');
+  void preloadBattleArtwork(
+    preloadIds,
+    (loaded, total) => {
+      const pct = total > 0 ? Math.round((loaded / total) * 100) : 100;
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (countEl) countEl.textContent = `${pct}%`;
+    },
+    3000,
+  ).then(() => {
+    preloadOverlay.remove();
+  });
+
   battleController = {
     ...rawController,
     destroy() {
       destroyed = true;
+      preloadOverlay.remove();
       clearAiTimer();
       rawController.destroy();
     },

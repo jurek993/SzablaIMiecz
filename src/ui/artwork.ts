@@ -28,3 +28,53 @@ export function getOptionalGraphicUrl(id: string): string | undefined {
     return undefined;
   }
 }
+
+export function preloadBattleArtwork(
+  graphicIds: readonly string[],
+  onProgress?: (loaded: number, total: number) => void,
+  timeoutMs = 3000,
+): Promise<void> {
+  const urls = Array.from(
+    new Set(
+      graphicIds
+        .map((id) => getOptionalGraphicUrl(id))
+        .filter((url): url is string => Boolean(url)),
+    ),
+  );
+  const total = urls.length;
+  if (total === 0 || typeof Image === 'undefined') {
+    onProgress?.(total, total);
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    let loaded = 0;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    const step = () => {
+      loaded += 1;
+      onProgress?.(loaded, total);
+      if (loaded >= total) finish();
+    };
+
+    onProgress?.(0, total);
+    for (const url of urls) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = step;
+      img.onerror = step;
+      img.src = url;
+      if (img.complete) {
+        img.onload = null;
+        img.onerror = null;
+        step();
+      }
+    }
+  });
+}

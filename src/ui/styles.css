@@ -5304,3 +5304,1363 @@ body {
     opacity: 1 !important;
   }
 }
+
+/* ==========================================================================
+   BATTLE UI REBUILD (PART 1): TABLE LAYOUT, HUD, CARDS, ORDER SLOT & HAND
+   ========================================================================== */
+
+@media (min-width: 700px) {
+  #app:has(#gameScreen) {
+    width: min(100vw, 1200px);
+    max-width: 1200px;
+  }
+}
+
+#gameScreen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-width: none;
+  overflow: hidden;
+}
+
+/* --- HUD BARS (max 48px phone, 56px desktop) --- */
+#gameScreen .top-hud,
+#gameScreen .player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-color: rgba(217, 177, 95, .42);
+  background: linear-gradient(180deg, rgba(12, 8, 5, .96), rgba(18, 12, 7, .94));
+}
+
+#gameScreen .player-bar {
+  border-bottom: 1px solid rgba(217, 177, 95, .28);
+}
+
+@media (min-width: 700px) {
+  #gameScreen .top-hud,
+  #gameScreen .player-bar {
+    height: 56px;
+    min-height: 56px;
+    max-height: 56px;
+    padding: 4px 12px;
+    gap: 10px;
+  }
+}
+
+#gameScreen .hud-side-bar {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+}
+
+#gameScreen .hud-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#gameScreen .hud-faction-portrait {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gold);
+  background: rgba(20, 13, 8, .9);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+
+#gameScreen .hud-faction-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#gameScreen .hud-side-bar .side-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+}
+
+#gameScreen .side-primary-row,
+#gameScreen .side-secondary-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+
+#gameScreen .side-name {
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--parchment);
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  flex-shrink: 0;
+}
+
+@media (max-width: 410px) {
+  #gameScreen .side-name {
+    font-size: 11px;
+  }
+  #gameScreen .hud-faction-portrait {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+  }
+}
+
+@media (min-width: 700px) {
+  #gameScreen .hud-faction-portrait {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+  }
+  #gameScreen .side-name {
+    font-size: 14px;
+  }
+  #gameScreen .hud-side-bar .side-info {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+}
+
+#gameScreen .hud-score {
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--gold);
+  border-radius: 5px;
+  background: rgba(24, 16, 10, .94);
+  color: var(--gold-bright);
+  font: 700 14px/1 var(--font-serif);
+  flex-shrink: 0;
+}
+
+#gameScreen .hud-score.enemy {
+  border-color: #d05858;
+  color: #ffd8d8;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .hud-score {
+    min-width: 34px;
+    height: 28px;
+    font-size: 16px;
+  }
+}
+
+/* Gems: 2 per side, earned gold, empty dark contour */
+#gameScreen .gems {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+#gameScreen .gem {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid #fff3c4;
+  background: radial-gradient(circle at 35% 32%, #fff3c4, #e5b84b 58%, #8a6a2f 100%);
+  box-shadow: 0 0 6px rgba(247, 218, 140, .65);
+}
+
+#gameScreen .gem.lost {
+  border: 1.5px solid rgba(217, 177, 95, .45);
+  background: rgba(14, 9, 6, .85);
+  box-shadow: none;
+}
+
+/* Fire: SVG icon + number in HUD bar (not a floating pill) */
+#gameScreen .hud-fire {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: rgba(239, 225, 196, .78);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+#gameScreen .hud-fire.fire-ready {
+  color: #fb923c;
+  text-shadow: 0 0 8px rgba(251, 146, 60, .45);
+}
+
+#gameScreen .hud-fire-icon {
+  width: 14px;
+  height: 16px;
+  flex: 0 0 14px;
+}
+
+#gameScreen .hud-terrain {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#gameScreen .hud-reserve,
+#gameScreen .hud-counts {
+  font-size: 11px;
+  color: rgba(239, 225, 196, .78);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#gameScreen .hud-resources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* Powder: label, 3 segments min 18x22px, gap 4px, X/3 min 14px */
+#gameScreen .powder-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+#gameScreen .powder-meter > strong {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  letter-spacing: .02em;
+}
+
+#gameScreen .powder-segments {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#gameScreen .powder-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  min-width: 18px;
+  height: 22px;
+  min-height: 22px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(217, 177, 95, .52);
+  background: rgba(14, 9, 6, .88);
+  color: rgba(217, 177, 95, .36);
+}
+
+#gameScreen .powder-segment svg {
+  width: 13px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+
+#gameScreen .powder-segment.full {
+  border-color: #fff3c4;
+  background: linear-gradient(180deg, #f7da8c 0%, #c89232 100%);
+  color: #1a1007;
+  box-shadow: 0 0 8px rgba(247, 218, 140, .55);
+}
+
+#gameScreen .powder-segment.full svg {
+  fill: rgba(26, 16, 7, .24);
+  stroke: #1a1007;
+}
+
+#gameScreen .powder-meter > b {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--parchment);
+  min-width: 22px;
+  text-align: right;
+}
+
+@media (max-width: 440px) {
+  #gameScreen .powder-meter {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 4px;
+    padding: 0;
+    width: auto;
+  }
+  #gameScreen .powder-meter > strong {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 11px;
+    line-height: 1;
+  }
+  #gameScreen .powder-meter > b {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 14px;
+    line-height: 1;
+  }
+  #gameScreen .powder-segments {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  #gameScreen .hud-counts {
+    display: none;
+  }
+}
+
+/* Commander portrait: min 40x40px, gold border before use, grayed + strikethrough after use */
+#gameScreen .hud-leader-portrait {
+  position: relative;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  flex: 0 0 40px;
+  border-radius: 7px;
+  border: 2px solid var(--gold-bright);
+  background: #1b120b;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 10px rgba(247, 218, 140, .42);
+}
+
+@media (min-width: 700px) {
+  #gameScreen .hud-leader-portrait {
+    width: 46px;
+    min-width: 46px;
+    height: 46px;
+    min-height: 46px;
+    flex: 0 0 46px;
+  }
+}
+
+#gameScreen button.hud-leader-portrait:not(:disabled) {
+  cursor: pointer;
+}
+
+#gameScreen button.hud-leader-portrait:not(:disabled):hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 14px rgba(247, 218, 140, .82);
+}
+
+#gameScreen .hud-leader-portrait.is-used {
+  border-color: rgba(150, 140, 128, .55);
+  box-shadow: none;
+  filter: grayscale(1) brightness(.65);
+}
+
+#gameScreen .hud-leader-portrait.is-used::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 1.5px),
+    rgba(224, 60, 60, .92) calc(50% - 1.5px),
+    rgba(224, 60, 60, .92) calc(50% + 1.5px),
+    transparent calc(50% + 1.5px)
+  );
+  pointer-events: none;
+}
+
+#gameScreen .hud-leader-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+#gameScreen .hud-leader-fallback {
+  font-size: 18px;
+}
+
+#gameScreen .music-toggle {
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+}
+
+/* --- BATTLEFIELD: 3 ENEMY ROWS + CENTER STRIP (max 64px) + 3 PLAYER ROWS --- */
+#gameScreen .battlefield {
+  position: relative;
+  z-index: 10;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 60px minmax(0, 1fr);
+  gap: 3px;
+  min-height: 0;
+  padding: 3px 6px;
+  overflow: hidden;
+}
+
+#gameScreen .board-half {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  min-height: 0;
+}
+
+/* --- CENTER STRIP (max 64px) --- */
+#gameScreen .center-strip {
+  position: relative;
+  z-index: 15;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  height: 60px;
+  max-height: 64px;
+  padding: 2px 10px;
+  overflow: visible;
+  border: 1px solid rgba(217, 177, 95, .45);
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(16, 10, 6, .92), rgba(34, 22, 12, .94), rgba(16, 10, 6, .92));
+}
+
+#gameScreen .center-slots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: visible;
+}
+
+#gameScreen .center-slots-ai {
+  justify-content: flex-start;
+}
+
+#gameScreen .center-slots-player {
+  justify-content: flex-end;
+}
+
+#gameScreen .center-score-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 6px;
+  min-width: 72px;
+}
+
+#gameScreen .center-round-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .center-round-score {
+    font-size: 24px;
+  }
+}
+
+#gameScreen .center-score-player {
+  color: var(--gold-bright);
+}
+
+#gameScreen .center-score-sep {
+  color: rgba(239, 225, 196, .6);
+}
+
+#gameScreen .center-score-ai {
+  color: #fda4af;
+}
+
+#gameScreen .center-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: rgba(239, 225, 196, .82);
+  white-space: nowrap;
+}
+
+#gameScreen .center-context {
+  display: none;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .center-context {
+    display: inline;
+  }
+}
+
+/* Fortification & Hidden Order slots inside Center Strip */
+#gameScreen .center-strip .fortification-slot {
+  height: 48px;
+  min-height: 44px;
+  max-height: 52px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+#gameScreen .center-strip .fortification-slot.fort-empty {
+  gap: 4px;
+  min-width: 0;
+}
+
+#gameScreen .center-strip .fort-empty-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+@media (max-width: 440px) {
+  #gameScreen .center-strip .fortification-slot.fort-empty .fort-empty-label {
+    display: none;
+  }
+  #gameScreen .center-strip .fortification-slot.fort-empty {
+    padding: 4px 6px;
+  }
+}
+
+#gameScreen .center-strip .hidden-order-slot-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: visible;
+}
+
+#gameScreen .center-strip .hidden-order-slot {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  max-height: 54px;
+  padding: 0;
+  overflow: visible;
+}
+
+#gameScreen .center-strip .order-empty-outline {
+  width: auto;
+  min-width: 52px;
+  height: 46px;
+  padding: 0 6px;
+}
+
+#gameScreen .center-strip .order-empty-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+#gameScreen .center-strip .hidden-order-card-back {
+  width: 46px;
+  height: 54px;
+  flex-shrink: 0;
+}
+
+#gameScreen .order-counter-badge {
+  top: -7px;
+  right: -7px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+#gameScreen .order-owner-hint {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: rgba(8, 5, 3, .88);
+  color: #fff6db;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.05;
+  overflow: hidden;
+}
+
+#gameScreen .order-owner-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#gameScreen .order-durability-bar {
+  flex-direction: column;
+  gap: 2px;
+}
+
+#gameScreen .order-revealed-name {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 30;
+  max-width: min(200px, calc(100vw - 24px));
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+#gameScreen .center-slots-ai .hidden-order-inspect-popover {
+  left: 0;
+  right: auto;
+}
+
+#gameScreen .center-slots-player .hidden-order-inspect-popover {
+  right: 0;
+  left: auto;
+}
+
+/* --- LANES & LANE META (max 72px) --- */
+#gameScreen .lane {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  padding: 2px 4px 2px 0;
+  overflow: hidden;
+}
+
+#gameScreen .lane-meta {
+  display: flex;
+  flex: 0 0 68px;
+  width: 68px;
+  max-width: 72px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 100%;
+  margin-right: 4px;
+  padding: 2px 3px;
+  border-right: 1px solid rgba(217, 177, 95, .28);
+  background: rgba(10, 6, 4, .72);
+  overflow: hidden;
+}
+
+#gameScreen .lane-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+#gameScreen .lane-pts {
+  color: var(--gold-bright);
+  font: 700 15px/1.05 var(--font-serif);
+}
+
+#gameScreen .lane-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+#gameScreen .lane-pill {
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+#gameScreen .lane-morale {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  max-width: 100%;
+  text-align: center;
+}
+
+#gameScreen .lane-cards {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* --- BOARD CARDS: 239x320 aspect ratio, cover, min 16px str, min 11px name, placeholder --- */
+#gameScreen .card {
+  position: relative;
+  aspect-ratio: 239 / 320;
+  overflow: hidden;
+  border: 1.5px solid #9e7834;
+  border-radius: 6px;
+  background: #1a120c;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .75);
+}
+
+#gameScreen .board-card {
+  flex: 0 0 auto;
+  height: calc(100% - 2px);
+  width: auto;
+  min-width: 56px;
+  max-height: none;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .board-card {
+    min-width: 72px;
+  }
+}
+
+#gameScreen .card-art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+#gameScreen .card-art[hidden] {
+  display: none;
+}
+
+#gameScreen .card-art-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px 4px 24px;
+  background: linear-gradient(155deg, #3a271a 0%, #24180f 52%, #18100a 100%);
+  color: var(--gold-bright);
+  text-align: center;
+}
+
+#gameScreen .card-skeleton-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(247, 218, 140, .14) 50%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: card-skeleton-sweep 1.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes card-skeleton-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+#gameScreen .card-placeholder-faction {
+  position: relative;
+  z-index: 1;
+  font-size: 18px;
+  line-height: 1;
+  color: rgba(247, 218, 140, .65);
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  width: 24px;
+  text-align: center;
+}
+
+#gameScreen .card-placeholder-name {
+  display: none;
+}
+
+#gameScreen .card-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .24) 0%, transparent 36%, rgba(6, 4, 2, .84) 100%);
+}
+
+#gameScreen .card-str {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 4;
+  min-width: 24px;
+  padding: 1px 5px;
+  border: 1.5px solid var(--gold);
+  border-radius: 5px;
+  background: rgba(12, 8, 5, .92);
+  color: #fff8e7;
+  font: 800 16px/1.1 var(--font-serif);
+  text-align: center;
+  text-shadow: 0 1px 2px #000;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .card-str {
+    font-size: 18px;
+    min-width: 26px;
+  }
+}
+
+#gameScreen .card-badges {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#gameScreen .artillery-charges {
+  position: absolute;
+  top: 24px;
+  right: 2px;
+  bottom: auto;
+  left: auto;
+  z-index: 4;
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: rgba(10, 6, 4, .88);
+  border: 1px solid rgba(217, 177, 95, .6);
+  font-size: 8px;
+  line-height: 1;
+}
+
+#gameScreen .merc-purse-badge {
+  top: auto;
+  bottom: 28px;
+  left: 3px;
+  z-index: 4;
+}
+
+#gameScreen .merc-waver-badge {
+  top: 26px;
+  left: 2px;
+  z-index: 4;
+}
+
+#gameScreen .card-plate {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  padding: 2px 3px;
+  border-top: 1px solid rgba(217, 177, 95, .72);
+  background: rgba(8, 5, 3, .88);
+  text-align: center;
+}
+
+#gameScreen .card-plate-name {
+  color: #fff8e7;
+  font: 700 11px/1.12 var(--font-serif);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+}
+
+#gameScreen .card-plate-sub {
+  display: none;
+}
+
+/* --- PLAYER CONSOLE, TURN BAR & OVERLAY DOCK --- */
+#gameScreen .player-console {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  border-top: 1.5px solid rgba(217, 177, 95, .52);
+  background: linear-gradient(180deg, rgba(12, 8, 5, .98), rgba(8, 5, 3, .99));
+}
+
+/* Overlay above the hand: NEVER changes board row heights, never covers enemy rows */
+#gameScreen .hand-tray-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+#gameScreen .battle-overlay-dock {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: calc(100% + 4px);
+  z-index: 60;
+  max-height: 35dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+#gameScreen .round-result-actions {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+#gameScreen .battle-overlay-dock .order-panel {
+  padding: 4px 8px;
+}
+
+#gameScreen .battle-overlay-dock .order-panel .order-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+#gameScreen .battle-overlay-dock .selection-panel,
+#gameScreen .battle-overlay-dock .round-result {
+  max-height: none;
+  overflow: visible;
+  border: 1.5px solid rgba(217, 177, 95, .72);
+  border-radius: 10px;
+  background: rgba(18, 12, 8, .97);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, .82);
+  padding: 10px 12px;
+}
+
+/* Enlarged card inspection overlay */
+#gameScreen .card-inspect-overlay {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 6px 12px;
+  align-items: start;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .card-inspect-overlay {
+    grid-template-columns: 118px minmax(0, 1fr);
+    max-width: 680px;
+    margin: 0 auto;
+    width: 100%;
+  }
+}
+
+#gameScreen .card-inspect-visual {
+  grid-row: 1 / 3;
+}
+
+#gameScreen .card-inspect-visual.is-blocked {
+  filter: grayscale(.85) brightness(.75);
+}
+
+#gameScreen .card-inspect-art-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 239 / 320;
+  border-radius: 7px;
+  border: 1.5px solid var(--gold-bright);
+  overflow: hidden;
+  background: #1a120c;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .75);
+}
+
+#gameScreen .card-inspect-str {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 4;
+  min-width: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1.5px solid var(--gold);
+  background: rgba(10, 6, 4, .92);
+  color: #fff8e7;
+  font: 800 18px/1 var(--font-serif);
+  text-align: center;
+}
+
+#gameScreen .card-inspect-overlay > strong {
+  grid-column: 2;
+  color: var(--gold-bright);
+  font: 700 15px/1.2 var(--font-serif);
+}
+
+#gameScreen .card-inspect-body {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+#gameScreen .card-inspect-body .selection-meta {
+  font-size: 12px;
+  gap: 4px 10px;
+}
+
+#gameScreen .card-inspect-body .selection-card-desc {
+  flex: 1 1 100%;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--parchment);
+}
+
+#gameScreen .card-inspect-block-reason {
+  flex: 1 1 100%;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(224, 60, 60, .6);
+  background: rgba(96, 20, 20, .72);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#gameScreen .bluff-disabled-reason {
+  align-self: center;
+  font-size: 11px;
+  color: #fca5a5;
+}
+
+#gameScreen .card-inspect-body .selection-option {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 699px) {
+  #gameScreen .card-inspect-body .selection-option {
+    min-height: 44px;
+  }
+}
+
+/* Turn status bar above hand: full width, never clipped */
+#gameScreen .turn-status-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-bottom: 1px solid rgba(217, 177, 95, .24);
+  background: rgba(18, 12, 8, .96);
+}
+
+#gameScreen .turn-status-bar.is-ai-turn {
+  background: rgba(46, 16, 14, .92);
+}
+
+#gameScreen .turn-status-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#gameScreen .turn-status-bar .phase-label {
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+#gameScreen .turn-ai-note {
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#gameScreen .order-counter-warning {
+  color: #fde047;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Compact battle log drawer (opens upward as overlay so rows never squish) */
+#gameScreen .turn-status-bar .battle-log {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+#gameScreen .turn-status-bar .battle-log summary {
+  font-size: 11px;
+  white-space: nowrap;
+  list-style: none;
+}
+
+#gameScreen .turn-status-bar .battle-log .battle-log-latest {
+  display: none;
+}
+
+#gameScreen .turn-status-bar .battle-log[open] .battle-log-groups {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 70;
+  width: min(340px, calc(100vw - 16px));
+  max-height: 36dvh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid rgba(217, 177, 95, .6);
+  border-radius: 8px;
+  background: rgba(16, 11, 7, .98);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, .82);
+}
+
+/* --- HAND DOCK (max 22% mobile height) + PASS BUTTON (min 64x44px) --- */
+#gameScreen .hand-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: min(21dvh, 146px);
+  max-height: 22dvh;
+  min-height: 102px;
+  padding: 2px 6px 4px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .hand-dock {
+    height: 152px;
+    max-height: 164px;
+    padding: 4px 12px 6px;
+    gap: 10px;
+  }
+}
+
+#gameScreen .hand-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#gameScreen .hand-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  height: 100%;
+  padding: 10px 14px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: none;
+}
+
+#gameScreen .hand-card-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+/* Fan overlap <= 40% of card width (~24% at 72px width) */
+#gameScreen .hand-card-wrap + .hand-card-wrap {
+  margin-left: -16px;
+}
+
+@media (min-width: 700px) {
+  #gameScreen .hand-card-wrap + .hand-card-wrap {
+    margin-left: -18px;
+  }
+}
+
+#gameScreen .hand-card {
+  width: auto;
+  height: calc(100% - 8px);
+  min-width: 68px;
+  aspect-ratio: 239 / 320;
+  transform: translateY(var(--fan-lift, 0px)) rotate(var(--fan-angle, 0deg));
+  transform-origin: center bottom;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
+}
+
+#gameScreen .hand-card.card-disabled {
+  filter: grayscale(.82) brightness(.72);
+  opacity: .88;
+}
+
+@media (hover: hover) {
+  #gameScreen .hand-card:hover {
+    transform: translateY(-8px) scale(1.06);
+    transition: transform 150ms ease-out;
+    z-index: 16;
+  }
+}
+
+#gameScreen .hand-card.selected {
+  transform: translateY(-10px) scale(1.06);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 16px rgba(247, 218, 140, .82), 0 8px 16px rgba(0, 0, 0, .88);
+  z-index: 18;
+}
+
+/* Scroll indicators for scrollable hand */
+#gameScreen .hand-scroll-indicator {
+  position: absolute;
+  top: 50%;
+  z-index: 22;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(12, 8, 5, .86);
+  border: 1px solid rgba(217, 177, 95, .6);
+  color: var(--gold-bright);
+  font-size: 18px;
+  font-weight: 800;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+#gameScreen .hand-scroll-left {
+  left: 2px;
+}
+
+#gameScreen .hand-scroll-right {
+  right: 2px;
+}
+
+#gameScreen .hand-viewport.can-scroll-left .hand-scroll-left,
+#gameScreen .hand-viewport.can-scroll-right .hand-scroll-right {
+  opacity: 1;
+}
+
+/* Pass button beside hand: min 64x44px, always visible */
+#gameScreen #passBtn.pass-btn {
+  flex: 0 0 auto;
+  min-width: 68px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* --- BATTLE PRELOAD OVERLAY --- */
+.battle-preload-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 5, 3, .88);
+  backdrop-filter: blur(4px);
+}
+
+.battle-preload-card {
+  width: min(280px, calc(100% - 32px));
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1.5px solid var(--gold);
+  background: linear-gradient(180deg, rgba(28, 19, 12, .98), rgba(14, 9, 6, .98));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .82);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.battle-preload-card strong {
+  color: var(--gold-bright);
+  font: 700 15px var(--font-serif);
+}
+
+.battle-preload-track {
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 177, 95, .5);
+  background: rgba(10, 6, 4, .9);
+  overflow: hidden;
+}
+
+.battle-preload-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold-dim), var(--gold-bright));
+  transition: width 120ms ease-out;
+}
+
+.battle-preload-count {
+  font-size: 12px;
+  color: var(--parchment);
+  font-weight: 700;
+}
