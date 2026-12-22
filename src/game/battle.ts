@@ -30,6 +30,27 @@ export interface ActiveFortification {
   playedRound: number;
 }
 
+export const HIDDEN_ORDER_UNKNOWN_ID = '__hidden_order_unknown__';
+
+export interface ActiveHiddenOrder {
+  uid: string;
+  definitionId: string;
+  isBluff: boolean;
+  counter: number;
+  durability: number;
+  maxDurability: number;
+  revealedToOpponent: boolean;
+  sourceCard: CardInstance;
+}
+
+export interface PendingHiddenOrderActivation {
+  owner: PlayerId;
+  cardUid: string;
+  definitionId: string;
+  resumeActivePlayer: PlayerId;
+  pendingNextTurnTick?: PlayerId;
+}
+
 export interface PendingFortificationRetaliation {
   owner: PlayerId;
   chooser: PlayerId;
@@ -38,6 +59,9 @@ export interface PendingFortificationRetaliation {
   damage: number;
   candidateUids: string[];
   resumeActivePlayer: PlayerId;
+  endsTurn?: boolean;
+  turnEndedBy?: PlayerId;
+  pendingNextTurnTick?: PlayerId;
 }
 
 export interface CardInstance {
@@ -72,6 +96,7 @@ export interface BattleSideState {
   orderTriggered: boolean;
   morale: Record<BattleRow, number>;
   rowDebuff: Record<BattleRow, number>;
+  rowBonus: Record<BattleRow, number>;
   deck: CardInstance[];
   hand: CardInstance[];
   grave: CardInstance[];
@@ -79,6 +104,7 @@ export interface BattleSideState {
   reserve: { card: CardInstance; row: 'close' | 'ranged' } | null;
   fortification: ActiveFortification | null;
   fortificationDestroyed: boolean;
+  hiddenOrder: ActiveHiddenOrder | null;
 }
 
 export interface BattleRoundResult {
@@ -103,6 +129,7 @@ export interface BattleState {
     rain: boolean;
   };
   pendingFortificationRetaliation: PendingFortificationRetaliation | null;
+  pendingHiddenOrderActivation: PendingHiddenOrderActivation | null;
   sides: Record<PlayerId, BattleSideState>;
 }
 
@@ -191,11 +218,18 @@ export type BattleAction = {
   row?: BattleRow;
   cardUid?: string;
   targetFortification?: boolean;
+  targetHiddenOrder?: boolean;
   retaliationTargetUid?: string;
 } | {
   type: 'RESOLVE_FORTIFICATION_RETALIATION';
   actor: PlayerId;
   targetCardUid: string;
+} | {
+  type: 'RESOLVE_HIDDEN_ORDER';
+  actor: PlayerId;
+  targetRow?: BattleRow;
+  targetCardUid?: string;
+  retaliationTargetUid?: string;
 } | {
   type: 'BRIBE_MERCENARY';
   actor: PlayerId;
@@ -208,6 +242,7 @@ export type BattleAction = {
   actor: PlayerId;
   cardUid: string;
   row: BattleRow;
+  playAsBluff?: boolean;
   spendFireBoost?: boolean;
   salwaTargetUid?: string;
   targetCardUid?: string;
@@ -276,7 +311,7 @@ export type BattleEvent =
       delta: number;
       powder: number;
       overflow?: boolean;
-      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics' | 'fortification' | 'mercenary';
+      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics' | 'fortification' | 'mercenary' | 'hidden-order' | 'recon';
     }
   | {
       type: 'mercenary-loyalty-tested';
@@ -319,6 +354,7 @@ export type BattleEvent =
       areaEffect?: boolean;
       targetCardUid?: string;
       targetRow?: BattleRow;
+      targetHiddenOrderUid?: string;
     }
   | {
       type: 'fortification-destroyed';
@@ -329,6 +365,7 @@ export type BattleEvent =
       intercepted: boolean;
       targetCardUid?: string;
       targetRow?: BattleRow;
+      targetHiddenOrderUid?: string;
     }
   | {
       type: 'fortification-regenerated';
@@ -417,6 +454,87 @@ export type BattleEvent =
       row: BattleRow;
       delta: number;
       rowDebuff: number;
+    }
+  | {
+      type: 'row-bonus-changed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      delta: number;
+      rowBonus: number;
+    }
+  | {
+      type: 'hidden-order-played';
+      actor: PlayerId;
+      cardUid: string;
+      counter: number;
+      durability: number;
+    }
+  | {
+      type: 'hidden-order-ticked';
+      owner: PlayerId;
+      cardUid: string;
+      counter: number;
+    }
+  | {
+      type: 'hidden-order-pending';
+      owner: PlayerId;
+      cardUid: string;
+      definitionId: string;
+    }
+  | {
+      type: 'hidden-order-activated';
+      owner: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      targetRow?: BattleRow;
+      targetCardUid?: string;
+    }
+  | {
+      type: 'hidden-order-fizzled';
+      owner: PlayerId;
+      cardUid: string;
+      definitionId: string;
+    }
+  | {
+      type: 'hidden-order-bluff-returned';
+      owner: PlayerId;
+      cardUid: string;
+    }
+  | {
+      type: 'hidden-order-expired';
+      owner: PlayerId;
+      cardUid: string;
+    }
+  | {
+      type: 'hidden-order-damaged';
+      actor: PlayerId;
+      target: PlayerId;
+      cardUid: string;
+      amount: number;
+      durabilityBefore: number;
+      durabilityAfter: number;
+      maxDurability: number;
+    }
+  | {
+      type: 'hidden-order-destroyed';
+      actor: PlayerId;
+      target: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      isBluff: boolean;
+      reason: 'artillery' | 'recon';
+    }
+  | {
+      type: 'hidden-order-recon';
+      actor: PlayerId;
+      target: PlayerId;
+      outcome: 'bluff-destroyed' | 'order-revealed' | 'no-order';
+      cardUid?: string;
+      definitionId?: string;
+      newCounter?: number;
+      row?: BattleRow;
+      drawnCardUid?: string | null;
     }
   | {
       type: 'card-returned';
@@ -531,7 +649,9 @@ export type BattleActionErrorCode =
   | 'INVALID_RETALIATION_TARGET'
   | 'MERCENARY_FLED_THIS_ROUND'
   | 'INVALID_BRIBE_TARGET'
-  | 'BRIBE_BLOCKED_BY_MORALE';
+  | 'BRIBE_BLOCKED_BY_MORALE'
+  | 'HIDDEN_ORDER_ALREADY_ACTIVE'
+  | 'INVALID_HIDDEN_ORDER_TARGET';
 
 export class BattleActionError extends Error {
   constructor(
@@ -634,6 +754,7 @@ function createSideState(
     orderTriggered: false,
     morale: { close: 0, ranged: 0, siege: 0 },
     rowDebuff: { close: 0, ranged: 0, siege: 0 },
+    rowBonus: { close: 0, ranged: 0, siege: 0 },
     deck: copyInstances(deck).map((instance) => {
       const definition = cardDefinitions.get(instance.definitionId);
       return definition?.artillery
@@ -651,7 +772,158 @@ function createSideState(
     reserve: null,
     fortification: null,
     fortificationDestroyed: false,
+    hiddenOrder: null,
   };
+}
+
+export function sanitizeBattleStateForViewer(
+  state: BattleState,
+  viewer: PlayerId,
+): BattleState {
+  const opponent: PlayerId = viewer === 'player' ? 'ai' : 'player';
+  const oppOrder = state.sides[opponent].hiddenOrder;
+  if (!oppOrder || oppOrder.revealedToOpponent) {
+    return state;
+  }
+  return {
+    ...state,
+    sides: {
+      ...state.sides,
+      [opponent]: {
+        ...state.sides[opponent],
+        hiddenOrder: {
+          ...oppOrder,
+          definitionId: HIDDEN_ORDER_UNKNOWN_ID,
+          isBluff: false,
+          sourceCard: {
+            uid: oppOrder.uid,
+            definitionId: HIDDEN_ORDER_UNKNOWN_ID,
+            damage: 0,
+            bonus: 0,
+          },
+        },
+      },
+    },
+  };
+}
+
+export type HiddenOrderActivationSpec =
+  | { kind: 'fizzle' }
+  | { kind: 'auto-powder-only'; stolenPowder: number }
+  | { kind: 'choose-row'; targetSide: PlayerId; rows: BattleRow[] }
+  | {
+      kind: 'choose-unit';
+      targetSide: PlayerId;
+      candidates: Array<{ row: BattleRow; cardUid: string }>;
+      fallbackUsed: boolean;
+      damage: number;
+      heroMaxDamage?: number;
+    };
+
+export function getHiddenOrderActivationSpec(
+  state: BattleState,
+  owner: PlayerId,
+  definitionId: string,
+): HiddenOrderActivationSpec {
+  const opponent: PlayerId = owner === 'player' ? 'ai' : 'player';
+  const oppBoard = state.sides[opponent].board;
+  const rows: readonly BattleRow[] = ['close', 'ranged', 'siege'];
+
+  const unitCandidates = (
+    allowedRows: readonly BattleRow[],
+    includeHeroes: boolean,
+  ): Array<{ row: BattleRow; cardUid: string }> =>
+    allowedRows.flatMap((row) =>
+      oppBoard[row].flatMap((card) => {
+        const def = cardDefinitions.get(card.definitionId);
+        if (!def || def.special || def.traitor) return [];
+        if (def.hero && !includeHeroes) return [];
+        return [{ row, cardUid: card.uid }];
+      }),
+    );
+
+  switch (definitionId) {
+    case 'hist_pl_zasadzka_las': {
+      const candidates = unitCandidates(rows, true);
+      if (candidates.length === 0) return { kind: 'fizzle' };
+      const isForest = state.terrainId === 'forest';
+      return {
+        kind: 'choose-unit',
+        targetSide: opponent,
+        candidates,
+        fallbackUsed: false,
+        damage: isForest ? 7 : 5,
+        heroMaxDamage: isForest ? 5 : 4,
+      };
+    }
+    case 'hist_fr_pajeczyna_richelieu':
+      return {
+        kind: 'choose-row',
+        targetSide: opponent,
+        rows: ['close', 'ranged', 'siege'],
+      };
+    case 'hist_es_emboscada': {
+      const primary = unitCandidates(['ranged', 'siege'], false);
+      if (primary.length > 0) {
+        return {
+          kind: 'choose-unit',
+          targetSide: opponent,
+          candidates: primary,
+          fallbackUsed: false,
+          damage: 4,
+        };
+      }
+      const fallback = unitCandidates(['close'], false);
+      if (fallback.length > 0) {
+        return {
+          kind: 'choose-unit',
+          targetSide: opponent,
+          candidates: fallback,
+          fallbackUsed: true,
+          damage: 4,
+        };
+      }
+      return { kind: 'fizzle' };
+    }
+    case 'hist_os_rajd_akinci': {
+      const enemyPowder = state.sides[opponent].powder;
+      if (enemyPowder > 0) {
+        const primary = unitCandidates(['siege', 'ranged'], false);
+        if (primary.length > 0) {
+          return {
+            kind: 'choose-unit',
+            targetSide: opponent,
+            candidates: primary,
+            fallbackUsed: false,
+            damage: 3,
+          };
+        }
+        return {
+          kind: 'auto-powder-only',
+          stolenPowder: Math.min(2, enemyPowder),
+        };
+      }
+      const fallback = unitCandidates(rows, false);
+      if (fallback.length > 0) {
+        return {
+          kind: 'choose-unit',
+          targetSide: opponent,
+          candidates: fallback,
+          fallbackUsed: true,
+          damage: 5,
+        };
+      }
+      return { kind: 'fizzle' };
+    }
+    case 'hist_nt_falszywy_odwrot':
+      return {
+        kind: 'choose-row',
+        targetSide: owner,
+        rows: ['close', 'ranged', 'siege'],
+      };
+    default:
+      return { kind: 'fizzle' };
+  }
 }
 
 export function canFortificationIntercept(
@@ -694,6 +966,7 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
     roundResult: null,
     weather: { frost: false, fog: false, rain: false },
     pendingFortificationRetaliation: null,
+    pendingHiddenOrderActivation: null,
     sides: { player, ai },
   };
 }
@@ -709,6 +982,8 @@ function turnPhase(actor: PlayerId): BattlePhase {
 export function canUseLeader(state: BattleState, actor: PlayerId): boolean {
   const side = state.sides[actor];
   if (
+    state.pendingFortificationRetaliation !== null ||
+    state.pendingHiddenOrderActivation !== null ||
     state.activePlayer !== actor ||
     state.phase !== turnPhase(actor) ||
     side.passed ||
@@ -727,6 +1002,8 @@ export function availableManeuverActions(
 ): Extract<BattleAction, { type: 'USE_MANEUVER' }>[] {
   const side = state.sides[actor];
   if (
+    state.pendingFortificationRetaliation !== null ||
+    state.pendingHiddenOrderActivation !== null ||
     state.activePlayer !== actor ||
     state.phase !== turnPhase(actor) ||
     side.passed ||
@@ -1125,12 +1402,19 @@ function prepareSideForNextRound(
       artilleryShotUsedRound: false,
       morale: { close: 0, ranged: 0, siege: 0 },
       rowDebuff: { close: 0, ranged: 0, siege: 0 },
+      rowBonus: { close: 0, ranged: 0, siege: 0 },
       deck,
       hand: nextCard ? [...refreshedHand, cleanCardForNextRound(nextCard)] : refreshedHand,
       grave: [...side.grave, ...discarded],
       board: { close: [], ranged: [], siege: [] },
       reserve: null,
       fortification,
+      hiddenOrder: side.hiddenOrder
+        ? {
+            ...side.hiddenOrder,
+            sourceCard: { ...side.hiddenOrder.sourceCard },
+          }
+        : null,
     },
     drawnCardUid: nextCard?.uid ?? null,
     regeneratedFortification,
@@ -1159,6 +1443,7 @@ function applyDamageToFortification(
     areaEffect?: boolean;
     targetCardUid?: string;
     targetRow?: BattleRow;
+    targetHiddenOrderUid?: string;
     retaliationTargetUid?: string;
     resumeActivePlayer?: PlayerId;
   },
@@ -1186,6 +1471,9 @@ function applyDamageToFortification(
       ...(options.areaEffect ? { areaEffect: true } : {}),
       ...(options.targetCardUid ? { targetCardUid: options.targetCardUid } : {}),
       ...(options.targetRow ? { targetRow: options.targetRow } : {}),
+      ...(options.targetHiddenOrderUid
+        ? { targetHiddenOrderUid: options.targetHiddenOrderUid }
+        : {}),
     },
   ];
 
@@ -1220,6 +1508,9 @@ function applyDamageToFortification(
     intercepted: options.intercepted,
     ...(options.targetCardUid ? { targetCardUid: options.targetCardUid } : {}),
     ...(options.targetRow ? { targetRow: options.targetRow } : {}),
+    ...(options.targetHiddenOrderUid
+      ? { targetHiddenOrderUid: options.targetHiddenOrderUid }
+      : {}),
   });
 
   if (fort.definitionId === 'hist_pl_jasna_gora') {
@@ -1325,6 +1616,7 @@ function applyUnitDamageInternal(
     fromSiegeEffect?: boolean;
     fromArtillery?: boolean;
     fromExplosion?: boolean;
+    allowHeroDamage?: boolean;
     bypassFortification?: boolean;
     retaliationTargetUid?: string;
     resumeActivePlayer?: PlayerId;
@@ -1360,7 +1652,10 @@ function applyUnitDamageInternal(
     );
   }
   if (
-    (definition.hero && !params.fromArtillery && !params.fromExplosion) ||
+    (definition.hero &&
+      !params.fromArtillery &&
+      !params.fromExplosion &&
+      !params.allowHeroDamage) ||
     definition.special ||
     definition.traitor
   ) {
@@ -1676,6 +1971,330 @@ function applyRowDamageInternal(
   return { state: nextState, events };
 }
 
+function stealPowderForHiddenOrder(
+  state: BattleState,
+  owner: PlayerId,
+): BattleActionResult {
+  const opponent: PlayerId = owner === 'player' ? 'ai' : 'player';
+  const oppSide = state.sides[opponent];
+  const ownerSide = state.sides[owner];
+  const stolen = Math.min(2, oppSide.powder);
+  if (stolen <= 0) return { state, events: [] };
+
+  const oppPowderAfter = oppSide.powder - stolen;
+  const ownerPowderAfter = Math.min(3, ownerSide.powder + stolen);
+  const ownerDelta = ownerPowderAfter - ownerSide.powder;
+  const ownerOverflow = ownerSide.powder + stolen > 3;
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [opponent]: { ...oppSide, powder: oppPowderAfter },
+        [owner]: { ...ownerSide, powder: ownerPowderAfter },
+      },
+    },
+    events: [
+      {
+        type: 'powder-changed',
+        actor: opponent,
+        delta: -stolen,
+        powder: oppPowderAfter,
+        reason: 'hidden-order',
+      },
+      {
+        type: 'powder-changed',
+        actor: owner,
+        delta: ownerDelta,
+        powder: ownerPowderAfter,
+        ...(ownerOverflow ? { overflow: true } : {}),
+        reason: 'hidden-order',
+      },
+    ],
+  };
+}
+
+function tickHiddenOrderForTurnStart(
+  state: BattleState,
+  owner: PlayerId,
+  resumeActivePlayer: PlayerId,
+  pendingNextTurnTick?: PlayerId,
+): BattleActionResult {
+  const side = state.sides[owner];
+  const order = side.hiddenOrder;
+  if (!order) {
+    return {
+      state: {
+        ...state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+      },
+      events: [],
+    };
+  }
+
+  const nextCounter = order.counter - 1;
+  if (nextCounter > 0) {
+    return {
+      state: {
+        ...state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+        sides: {
+          ...state.sides,
+          [owner]: {
+            ...side,
+            hiddenOrder: { ...order, counter: nextCounter },
+          },
+        },
+      },
+      events: [
+        {
+          type: 'hidden-order-ticked',
+          owner,
+          cardUid: order.uid,
+          counter: nextCounter,
+        },
+      ],
+    };
+  }
+
+  // Counter reached 0 -> activate!
+  if (order.isBluff) {
+    const returnedCard = cleanCardForNextRound(order.sourceCard);
+    return {
+      state: {
+        ...state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+        sides: {
+          ...state.sides,
+          [owner]: {
+            ...side,
+            hiddenOrder: null,
+            hand: [...side.hand, returnedCard],
+          },
+        },
+      },
+      events: [
+        {
+          type: 'hidden-order-bluff-returned',
+          owner,
+          cardUid: order.uid,
+        },
+      ],
+    };
+  }
+
+  const spec = getHiddenOrderActivationSpec(state, owner, order.definitionId);
+  if (spec.kind === 'fizzle') {
+    const discarded = cleanCardForNextRound(order.sourceCard);
+    return {
+      state: {
+        ...state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+        sides: {
+          ...state.sides,
+          [owner]: {
+            ...side,
+            hiddenOrder: null,
+            grave: [...side.grave, discarded],
+          },
+        },
+      },
+      events: [
+        {
+          type: 'hidden-order-fizzled',
+          owner,
+          cardUid: order.uid,
+          definitionId: order.definitionId,
+        },
+      ],
+    };
+  }
+
+  if (spec.kind === 'auto-powder-only') {
+    const discarded = cleanCardForNextRound(order.sourceCard);
+    const clearedState: BattleState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        [owner]: {
+          ...side,
+          hiddenOrder: null,
+          grave: [...side.grave, discarded],
+        },
+      },
+    };
+    const stolenResult = stealPowderForHiddenOrder(clearedState, owner);
+    return {
+      state: {
+        ...stolenResult.state,
+        activePlayer: resumeActivePlayer,
+        phase: turnPhase(resumeActivePlayer),
+      },
+      events: [
+        {
+          type: 'hidden-order-activated',
+          owner,
+          cardUid: order.uid,
+          definitionId: order.definitionId,
+        },
+        ...stolenResult.events,
+      ],
+    };
+  }
+
+  // Requires owner to pick a target at activation (before playing card / firing artillery)
+  return {
+    state: {
+      ...state,
+      activePlayer: owner,
+      phase: turnPhase(owner),
+      pendingHiddenOrderActivation: {
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+        resumeActivePlayer,
+        ...(pendingNextTurnTick ? { pendingNextTurnTick } : {}),
+      },
+      sides: {
+        ...state.sides,
+        [owner]: {
+          ...side,
+          hiddenOrder: { ...order, counter: 0 },
+        },
+      },
+    },
+    events: [
+      {
+        type: 'hidden-order-pending',
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+      },
+    ],
+  };
+}
+
+function advanceTurnAfterAction(
+  state: BattleState,
+  actor: PlayerId,
+): BattleActionResult {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const opponentPassed = state.sides[opponent].passed;
+
+  if (!opponentPassed) {
+    return tickHiddenOrderForTurnStart(state, opponent, opponent);
+  }
+
+  // Opponent has already passed: opponent's skipped turn ticks their hidden order first,
+  // then actor's next turn starts and ticks actor's hidden order.
+  const opponentTick = tickHiddenOrderForTurnStart(
+    state,
+    opponent,
+    actor,
+    actor,
+  );
+  if (opponentTick.state.pendingHiddenOrderActivation) {
+    return opponentTick;
+  }
+  const actorTick = tickHiddenOrderForTurnStart(
+    opponentTick.state,
+    actor,
+    actor,
+  );
+  return {
+    state: actorTick.state,
+    events: [...opponentTick.events, ...actorTick.events],
+  };
+}
+
+function applyDamageToHiddenOrder(
+  state: BattleState,
+  actor: PlayerId,
+  target: PlayerId,
+  amount: number,
+  options: {
+    retaliationTargetUid?: string;
+    resumeActivePlayer?: PlayerId;
+  } = {},
+): BattleActionResult {
+  const targetSide = state.sides[target];
+  const order = targetSide.hiddenOrder;
+  if (!order || amount <= 0) return { state, events: [] };
+
+  // Active fortification intercepts artillery shots aimed at the face-down order slot
+  if (targetSide.fortification) {
+    return applyDamageToFortification(state, actor, target, amount, {
+      intercepted: true,
+      targetHiddenOrderUid: order.uid,
+      retaliationTargetUid: options.retaliationTargetUid,
+      resumeActivePlayer: options.resumeActivePlayer,
+    });
+  }
+
+  const durabilityBefore = order.durability;
+  const durabilityAfter = Math.max(0, durabilityBefore - amount);
+  const destroyed = durabilityAfter <= 0;
+  const events: BattleEvent[] = [
+    {
+      type: 'hidden-order-damaged',
+      actor,
+      target,
+      cardUid: order.uid,
+      amount,
+      durabilityBefore,
+      durabilityAfter,
+      maxDurability: order.maxDurability,
+    },
+  ];
+
+  if (!destroyed) {
+    return {
+      state: {
+        ...state,
+        sides: {
+          ...state.sides,
+          [target]: {
+            ...targetSide,
+            hiddenOrder: { ...order, durability: durabilityAfter },
+          },
+        },
+      },
+      events,
+    };
+  }
+
+  const discarded = cleanCardForNextRound(order.sourceCard);
+  events.push({
+    type: 'hidden-order-destroyed',
+    actor,
+    target,
+    cardUid: order.uid,
+    definitionId: order.definitionId,
+    isBluff: order.isBluff,
+    reason: 'artillery',
+  });
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [target]: {
+          ...targetSide,
+          hiddenOrder: null,
+          grave: [...targetSide.grave, discarded],
+        },
+      },
+    },
+    events,
+  };
+}
+
 export function applyBattleAction(
   state: BattleState,
   action: BattleAction,
@@ -1908,6 +2527,25 @@ export function applyBattleAction(
       ai: resolvedSides.ai.gems,
     };
     const matchOver = gems.player <= 0 || gems.ai <= 0;
+    if (matchOver) {
+      for (const owner of ['player', 'ai'] as const) {
+        const order = resolvedSides[owner].hiddenOrder;
+        if (!order) continue;
+        resolvedSides[owner] = {
+          ...resolvedSides[owner],
+          hiddenOrder: null,
+          grave: [
+            ...resolvedSides[owner].grave,
+            cleanCardForNextRound(order.sourceCard),
+          ],
+        };
+        events.push({
+          type: 'hidden-order-expired',
+          owner,
+          cardUid: order.uid,
+        });
+      }
+    }
     const roundResult = { round: state.round, scores, winner };
     events.push(
       { type: 'round-resolved', round: state.round, scores, winner, gems, matchOver },
@@ -1919,6 +2557,7 @@ export function applyBattleAction(
         ...resolvedState,
         phase: matchOver ? 'MATCH_END' : 'ROUND_END',
         roundResult,
+        pendingHiddenOrderActivation: null,
         sides: resolvedSides,
       },
       events,
@@ -1959,18 +2598,26 @@ export function applyBattleAction(
       });
     }
 
+    const startedState: BattleState = {
+      ...state,
+      round,
+      phase: turnPhase(starter),
+      activePlayer: starter,
+      nextStarter: starter,
+      roundResult: null,
+      weather: { frost: false, fog: false, rain: false },
+      pendingFortificationRetaliation: null,
+      pendingHiddenOrderActivation: null,
+      sides,
+    };
+    const starterTick = tickHiddenOrderForTurnStart(
+      startedState,
+      starter,
+      starter,
+    );
+
     return {
-      state: {
-        ...state,
-        round,
-        phase: turnPhase(starter),
-        activePlayer: starter,
-        nextStarter: starter,
-        roundResult: null,
-        weather: { frost: false, fog: false, rain: false },
-        pendingFortificationRetaliation: null,
-        sides,
-      },
+      state: starterTick.state,
       events: [
         {
           type: 'round-started',
@@ -1986,6 +2633,7 @@ export function applyBattleAction(
           return delta > 0 ? [{ type: 'powder-changed' as const, actor, delta, powder: sides[actor].powder, reason: 'round-start' as const }] : [];
         }),
         ...regenEvents,
+        ...starterTick.events,
       ],
     };
   }
@@ -2025,14 +2673,301 @@ export function applyBattleAction(
     });
     const loyalty = resolveMercenaryLoyaltyTests(damageResult.state, damageResult.events);
     const nextPending = loyalty.state.pendingFortificationRetaliation;
-    const nextActor = nextPending ? nextPending.chooser : pending.resumeActivePlayer;
+    if (nextPending) {
+      return {
+        state: {
+          ...loyalty.state,
+          pendingFortificationRetaliation: {
+            ...nextPending,
+            resumeActivePlayer: pending.resumeActivePlayer,
+            ...(pending.endsTurn ? { endsTurn: true, turnEndedBy: pending.turnEndedBy } : {}),
+            ...(pending.pendingNextTurnTick ? { pendingNextTurnTick: pending.pendingNextTurnTick } : {}),
+          },
+          activePlayer: nextPending.chooser,
+          phase: turnPhase(nextPending.chooser),
+        },
+        events: [...damageResult.events, ...loyalty.events],
+      };
+    }
+    if (pending.endsTurn && pending.turnEndedBy) {
+      const turnResult = advanceTurnAfterAction(loyalty.state, pending.turnEndedBy);
+      return {
+        state: turnResult.state,
+        events: [...damageResult.events, ...loyalty.events, ...turnResult.events],
+      };
+    }
+    if (pending.pendingNextTurnTick) {
+      const tickResult = tickHiddenOrderForTurnStart(
+        loyalty.state,
+        pending.pendingNextTurnTick,
+        pending.resumeActivePlayer,
+      );
+      return {
+        state: tickResult.state,
+        events: [...damageResult.events, ...loyalty.events, ...tickResult.events],
+      };
+    }
     return {
       state: {
         ...loyalty.state,
-        activePlayer: nextActor,
-        phase: turnPhase(nextActor),
+        activePlayer: pending.resumeActivePlayer,
+        phase: turnPhase(pending.resumeActivePlayer),
       },
       events: [...damageResult.events, ...loyalty.events],
+    };
+  }
+
+  if (action.type === 'RESOLVE_HIDDEN_ORDER') {
+    const pending = state.pendingHiddenOrderActivation;
+    if (!pending) {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        'No pending hidden order activation to resolve',
+      );
+    }
+    if (action.actor !== pending.owner) {
+      throw new BattleActionError(
+        'NOT_ACTIVE_PLAYER',
+        `${action.actor} cannot resolve hidden order for ${pending.owner}`,
+      );
+    }
+    const owner = pending.owner;
+    const opponent: PlayerId = owner === 'player' ? 'ai' : 'player';
+    const ownerSide = state.sides[owner];
+    const order = ownerSide.hiddenOrder;
+    if (!order || order.uid !== pending.cardUid) {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        'Pending hidden order is no longer on the slot',
+      );
+    }
+
+    const spec = getHiddenOrderActivationSpec(state, owner, order.definitionId);
+    const discarded = cleanCardForNextRound(order.sourceCard);
+    let nextState: BattleState = {
+      ...state,
+      pendingHiddenOrderActivation: null,
+      sides: {
+        ...state.sides,
+        [owner]: {
+          ...ownerSide,
+          hiddenOrder: null,
+          grave: [...ownerSide.grave, discarded],
+        },
+      },
+    };
+    const events: BattleEvent[] = [];
+
+    if (spec.kind === 'choose-row') {
+      const targetRow = action.targetRow;
+      if (!targetRow || !spec.rows.includes(targetRow)) {
+        throw new BattleActionError(
+          'INVALID_HIDDEN_ORDER_TARGET',
+          `Hidden order ${order.definitionId} requires a valid target row`,
+        );
+      }
+      events.push({
+        type: 'hidden-order-activated',
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+        targetRow,
+      });
+
+      if (order.definitionId === 'hist_fr_pajeczyna_richelieu') {
+        const moraleResult = applyMoraleChangeInternal(
+          nextState,
+          owner,
+          opponent,
+          targetRow,
+          -2,
+        );
+        nextState = moraleResult.state;
+        events.push(...moraleResult.events);
+        const currentOwner = nextState.sides[owner];
+        const deck = [...currentOwner.deck];
+        const drawn = deck.pop();
+        if (drawn) {
+          nextState = {
+            ...nextState,
+            sides: {
+              ...nextState.sides,
+              [owner]: {
+                ...currentOwner,
+                deck,
+                hand: [...currentOwner.hand, drawn],
+              },
+            },
+          };
+          events.push({
+            type: 'cards-drawn',
+            actor: owner,
+            count: 1,
+            cardUids: [drawn.uid],
+          });
+        }
+      } else if (order.definitionId === 'hist_nt_falszywy_odwrot') {
+        const currentOwner = nextState.sides[owner];
+        const nextRowBonus = (currentOwner.rowBonus[targetRow] ?? 0) + 4;
+        nextState = {
+          ...nextState,
+          sides: {
+            ...nextState.sides,
+            [owner]: {
+              ...currentOwner,
+              rowBonus: {
+                ...currentOwner.rowBonus,
+                [targetRow]: nextRowBonus,
+              },
+            },
+          },
+        };
+        events.push({
+          type: 'row-bonus-changed',
+          actor: owner,
+          target: owner,
+          row: targetRow,
+          delta: 4,
+          rowBonus: nextRowBonus,
+        });
+        const moraleResult = applyMoraleChangeInternal(
+          nextState,
+          owner,
+          owner,
+          targetRow,
+          1,
+        );
+        nextState = moraleResult.state;
+        events.push(...moraleResult.events);
+      }
+    } else if (spec.kind === 'choose-unit') {
+      const chosen = spec.candidates.find(
+        (candidate) =>
+          candidate.cardUid === action.targetCardUid &&
+          (!action.targetRow || candidate.row === action.targetRow),
+      );
+      if (!chosen) {
+        throw new BattleActionError(
+          'INVALID_HIDDEN_ORDER_TARGET',
+          `Card ${action.targetCardUid ?? 'none'} is not a legal target for ${order.definitionId}`,
+        );
+      }
+      events.push({
+        type: 'hidden-order-activated',
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+        targetRow: chosen.row,
+        targetCardUid: chosen.cardUid,
+      });
+
+      if (order.definitionId === 'hist_os_rajd_akinci' && !spec.fallbackUsed) {
+        const stolen = stealPowderForHiddenOrder(nextState, owner);
+        nextState = stolen.state;
+        events.push(...stolen.events);
+      }
+
+      const targetCard = nextState.sides[opponent].board[chosen.row].find(
+        (card) => card.uid === chosen.cardUid,
+      );
+      const targetDef = targetCard
+        ? cardDefinitions.get(targetCard.definitionId)
+        : undefined;
+      const targetFort = nextState.sides[opponent].fortification;
+      const interceptedByWall =
+        targetFort !== null &&
+        canFortificationIntercept(targetFort.definitionId, 'ranged', chosen.row);
+      const amount =
+        targetDef?.hero && spec.heroMaxDamage !== undefined && !interceptedByWall
+          ? spec.heroMaxDamage
+          : spec.damage;
+
+      const dmgResult = applyUnitDamageInternal(nextState, {
+        actor: owner,
+        target: opponent,
+        row: chosen.row,
+        cardUid: chosen.cardUid,
+        amount,
+        source: 'ranged',
+        allowHeroDamage: order.definitionId === 'hist_pl_zasadzka_las',
+        retaliationTargetUid: action.retaliationTargetUid,
+        resumeActivePlayer: pending.resumeActivePlayer,
+      });
+      nextState = dmgResult.state;
+      events.push(...dmgResult.events);
+
+      if (order.definitionId === 'hist_es_emboscada') {
+        const moraleResult = applyMoraleChangeInternal(
+          nextState,
+          owner,
+          opponent,
+          chosen.row,
+          -1,
+        );
+        nextState = moraleResult.state;
+        events.push(...moraleResult.events);
+      }
+    } else if (spec.kind === 'auto-powder-only') {
+      events.push({
+        type: 'hidden-order-activated',
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+      });
+      const stolen = stealPowderForHiddenOrder(nextState, owner);
+      nextState = stolen.state;
+      events.push(...stolen.events);
+    } else {
+      events.push({
+        type: 'hidden-order-fizzled',
+        owner,
+        cardUid: order.uid,
+        definitionId: order.definitionId,
+      });
+    }
+
+    const loyaltyResult = resolveMercenaryLoyaltyTests(nextState, events);
+    nextState = loyaltyResult.state;
+    events.push(...loyaltyResult.events);
+
+    if (nextState.pendingFortificationRetaliation) {
+      const retPending = nextState.pendingFortificationRetaliation;
+      return {
+        state: {
+          ...nextState,
+          pendingFortificationRetaliation: {
+            ...retPending,
+            resumeActivePlayer: pending.resumeActivePlayer,
+            ...(pending.pendingNextTurnTick
+              ? { pendingNextTurnTick: pending.pendingNextTurnTick }
+              : {}),
+          },
+          activePlayer: retPending.chooser,
+          phase: turnPhase(retPending.chooser),
+        },
+        events,
+      };
+    }
+
+    if (pending.pendingNextTurnTick) {
+      const tickResult = tickHiddenOrderForTurnStart(
+        nextState,
+        pending.pendingNextTurnTick,
+        pending.resumeActivePlayer,
+      );
+      return {
+        state: tickResult.state,
+        events: [...events, ...tickResult.events],
+      };
+    }
+
+    return {
+      state: {
+        ...nextState,
+        activePlayer: pending.resumeActivePlayer,
+        phase: turnPhase(pending.resumeActivePlayer),
+      },
+      events,
     };
   }
 
@@ -2040,6 +2975,12 @@ export function applyBattleAction(
     throw new BattleActionError(
       'INVALID_PHASE',
       'Pending fortification retaliation target must be selected first',
+    );
+  }
+  if (state.pendingHiddenOrderActivation) {
+    throw new BattleActionError(
+      'INVALID_PHASE',
+      'Pending hidden order activation must be resolved first',
     );
   }
 
@@ -2276,6 +3217,8 @@ export function applyBattleAction(
       const pending = {
         ...nextState.pendingFortificationRetaliation,
         resumeActivePlayer: nextActor,
+        endsTurn: true,
+        turnEndedBy: action.actor,
       };
       return {
         state: {
@@ -2287,13 +3230,10 @@ export function applyBattleAction(
         events,
       };
     }
+    const turnResult = advanceTurnAfterAction(nextState, action.actor);
     return {
-      state: {
-        ...nextState,
-        activePlayer: nextActor,
-        phase: turnPhase(nextActor),
-      },
-      events,
+      state: turnResult.state,
+      events: [...events, ...turnResult.events],
     };
   }
 
@@ -2556,6 +3496,14 @@ export function applyBattleAction(
         retaliationTargetUid: action.retaliationTargetUid,
         resumeActivePlayer: action.actor,
       });
+    } else if (action.targetHiddenOrder) {
+      if (!state.sides[action.target].hiddenOrder) {
+        throw new BattleActionError('INVALID_POWDER_TARGET', 'Target side has no active hidden order');
+      }
+      damageResult = applyDamageToHiddenOrder(state, action.actor, action.target, shot, {
+        retaliationTargetUid: action.retaliationTargetUid,
+        resumeActivePlayer: action.actor,
+      });
     } else {
       if (!action.row || !action.cardUid) {
         throw new BattleActionError('INVALID_POWDER_TARGET', 'Artillery target row and cardUid are required');
@@ -2715,14 +3663,9 @@ export function applyBattleAction(
       action.row,
       targetCard.uid,
     );
-    const remainsActive = state.sides[opponent].passed;
-    const nextActor = remainsActive ? action.actor : opponent;
+    const turnResult = advanceTurnAfterAction(fled.state, action.actor);
     return {
-      state: {
-        ...fled.state,
-        activePlayer: nextActor,
-        phase: turnPhase(nextActor),
-      },
+      state: turnResult.state,
       events: [
         {
           type: 'mercenary-bribed',
@@ -2735,6 +3678,7 @@ export function applyBattleAction(
           discardedDefinitionId: discardedCard.definitionId,
         },
         ...fled.events,
+        ...turnResult.events,
       ],
     };
   }
@@ -2764,6 +3708,51 @@ export function applyBattleAction(
         `Unknown card definition: ${instance.definitionId}`,
       );
     }
+    if (action.playAsBluff || definition.hiddenOrder) {
+      if (actorState.hiddenOrder) {
+        throw new BattleActionError(
+          'HIDDEN_ORDER_ALREADY_ACTIVE',
+          'Zakryty rozkaz już czeka',
+        );
+      }
+      const hand = [...actorState.hand];
+      hand.splice(handIndex, 1);
+      const isBluff = action.playAsBluff === true;
+      const placedState: BattleState = {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.actor]: {
+            ...actorState,
+            hand,
+            hiddenOrder: {
+              uid: instance.uid,
+              definitionId: definition.id,
+              isBluff,
+              counter: 2,
+              durability: 3,
+              maxDurability: 3,
+              revealedToOpponent: false,
+              sourceCard: cleanCardForNextRound(instance),
+            },
+          },
+        },
+      };
+      const turnResult = advanceTurnAfterAction(placedState, action.actor);
+      return {
+        state: turnResult.state,
+        events: [
+          {
+            type: 'hidden-order-played',
+            actor: action.actor,
+            cardUid: instance.uid,
+            counter: 2,
+            durability: 3,
+          },
+          ...turnResult.events,
+        ],
+      };
+    }
     if (definition.fortification) {
       if (actorState.fortification) {
         throw new BattleActionError(
@@ -2784,8 +3773,6 @@ export function applyBattleAction(
       const powderAfter = Math.min(3, actorState.powder + powderGain);
       const powderDelta = powderAfter - actorState.powder;
       const powderOverflow = powderGain > 0 && actorState.powder + powderGain > 3;
-      const remainsActive = state.sides[opponent].passed;
-      const nextActor = remainsActive ? action.actor : opponent;
       const events: BattleEvent[] = [
         {
           type: 'fortification-played',
@@ -2807,28 +3794,28 @@ export function applyBattleAction(
             ]
           : []),
       ];
-      return {
-        state: {
-          ...state,
-          phase: turnPhase(nextActor),
-          activePlayer: nextActor,
-          sides: {
-            ...state.sides,
-            [action.actor]: {
-              ...actorState,
-              hand,
-              powder: powderAfter,
-              fortification: {
-                uid: instance.uid,
-                definitionId: definition.id,
-                defense,
-                maxDefense: defense,
-                playedRound: state.round,
-              },
+      const fortPlacedState: BattleState = {
+        ...state,
+        sides: {
+          ...state.sides,
+          [action.actor]: {
+            ...actorState,
+            hand,
+            powder: powderAfter,
+            fortification: {
+              uid: instance.uid,
+              definitionId: definition.id,
+              defense,
+              maxDefense: defense,
+              playedRound: state.round,
             },
           },
         },
-        events,
+      };
+      const turnResult = advanceTurnAfterAction(fortPlacedState, action.actor);
+      return {
+        state: turnResult.state,
+        events: [...events, ...turnResult.events],
       };
     }
 
@@ -2920,22 +3907,30 @@ export function applyBattleAction(
       );
       const afterLoyaltyState = loyaltyResult.state;
       const pending = afterLoyaltyState.pendingFortificationRetaliation;
-      const nextActor = pending ? pending.chooser : resumeActivePlayer;
+      if (pending) {
+        return {
+          state: {
+            ...afterLoyaltyState,
+            pendingFortificationRetaliation: {
+              ...pending,
+              resumeActivePlayer,
+              endsTurn: true,
+              turnEndedBy: action.actor,
+            },
+            phase: turnPhase(pending.chooser),
+            activePlayer: pending.chooser,
+          },
+          events: [...effectResult.events, ...loyaltyResult.events],
+        };
+      }
+      const turnResult = advanceTurnAfterAction(afterLoyaltyState, action.actor);
       return {
-        state: {
-          ...afterLoyaltyState,
-          ...(pending
-            ? {
-                pendingFortificationRetaliation: {
-                  ...pending,
-                  resumeActivePlayer,
-                },
-              }
-            : {}),
-          phase: turnPhase(nextActor),
-          activePlayer: nextActor,
-        },
-        events: [...effectResult.events, ...loyaltyResult.events],
+        state: turnResult.state,
+        events: [
+          ...effectResult.events,
+          ...loyaltyResult.events,
+          ...turnResult.events,
+        ],
       };
     }
 
@@ -3202,22 +4197,30 @@ export function applyBattleAction(
     );
     const finalState = loyaltyResult.state;
     const pending = finalState.pendingFortificationRetaliation;
-    const nextActor = pending ? pending.chooser : resumeActivePlayer;
+    if (pending) {
+      return {
+        state: {
+          ...finalState,
+          pendingFortificationRetaliation: {
+            ...pending,
+            resumeActivePlayer,
+            endsTurn: true,
+            turnEndedBy: action.actor,
+          },
+          phase: turnPhase(pending.chooser),
+          activePlayer: pending.chooser,
+        },
+        events: [...preLoyaltyEvents, ...loyaltyResult.events],
+      };
+    }
+    const turnResult = advanceTurnAfterAction(finalState, action.actor);
     return {
-      state: {
-        ...finalState,
-        ...(pending
-          ? {
-              pendingFortificationRetaliation: {
-                ...pending,
-                resumeActivePlayer,
-              },
-            }
-          : {}),
-        phase: turnPhase(nextActor),
-        activePlayer: nextActor,
-      },
-      events: [...preLoyaltyEvents, ...loyaltyResult.events],
+      state: turnResult.state,
+      events: [
+        ...preLoyaltyEvents,
+        ...loyaltyResult.events,
+        ...turnResult.events,
+      ],
     };
   }
 
@@ -3242,14 +4245,16 @@ export function applyBattleAction(
     };
   }
 
+  const passedState: BattleState = {
+    ...state,
+    phase: turnPhase(opponent),
+    activePlayer: opponent,
+    sides,
+  };
+  const turnResult = advanceTurnAfterAction(passedState, action.actor);
   return {
-    state: {
-      ...state,
-      phase: turnPhase(opponent),
-      activePlayer: opponent,
-      sides,
-    },
-    events,
+    state: turnResult.state,
+    events: [...events, ...turnResult.events],
   };
 }
 

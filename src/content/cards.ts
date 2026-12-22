@@ -29,6 +29,8 @@ export const CardDefinitionSchema = z
     explosionDamage: z.number().int().positive().optional(),
     fortification: z.boolean().optional(),
     mercenary: z.boolean().optional(),
+    hiddenOrder: z.boolean().optional(),
+    hiddenOrderCounter: z.boolean().optional(),
     defense: z.number().int().positive().optional(),
     powderOnPlay: z.number().int().positive().optional(),
     fireOnPlay: z.number().int().nonnegative().optional(),

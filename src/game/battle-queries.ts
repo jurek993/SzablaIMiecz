@@ -2,6 +2,7 @@ import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import {
   applyBattleAction,
   canFortificationIntercept,
+  sanitizeBattleStateForViewer,
   type BattleAction,
   type BattleOrder,
   type BattlePhase,
@@ -106,6 +107,16 @@ export interface ArtilleryFortificationTarget {
   shotDamage: number;
 }
 
+export interface ArtilleryHiddenOrderTarget {
+  uid: string;
+  counter: number;
+  durability: number;
+  maxDurability: number;
+  revealedToOpponent: boolean;
+  revealedName?: string;
+  shotDamage: number;
+}
+
 export interface ArtilleryFireStatus {
   canFire: boolean;
   reason: ArtilleryBlockReason | null;
@@ -114,6 +125,13 @@ export interface ArtilleryFireStatus {
   ownSiegeMoraleDelta: number;
   targets: ArtilleryTargetCandidate[];
   fortificationTarget: ArtilleryFortificationTarget | null;
+  hiddenOrderTarget: ArtilleryHiddenOrderTarget | null;
+}
+
+export interface HiddenOrderPlayDescription {
+  counter: number;
+  durability: number;
+  lines: string[];
 }
 
 export interface FortificationPlayDescription {
@@ -131,6 +149,9 @@ export interface ArtilleryShotPreviewSummary {
   fortificationFalls: boolean;
   defenseBefore?: number;
   defenseAfter?: number;
+  durabilityBefore?: number;
+  durabilityAfter?: number;
+  hiddenOrderDestroyed?: boolean;
   beforeStrength?: number;
   afterStrength?: number;
   unitKilled?: boolean;
@@ -138,6 +159,7 @@ export interface ArtilleryShotPreviewSummary {
 
 export interface BattlePlaySelection {
   row: BattleRow;
+  playAsBluff?: boolean;
   targetCardUid?: string;
   targetCardUids?: readonly string[];
   targetPosition?: number;
@@ -380,7 +402,56 @@ export function getFortificationPlayBlockReason(
   return null;
 }
 
-export function getPlayableRows(definition: CardDefinition): BattleRow[] {
+export function getHiddenOrderPlayBlockReason(
+  state: BattleState,
+  actor: PlayerId,
+  definition: CardDefinition,
+  playAsBluff = false,
+): string | null {
+  if (!definition.hiddenOrder && !playAsBluff) return null;
+  if (state.sides[actor].hiddenOrder) return 'Zakryty rozkaz już czeka';
+  return null;
+}
+
+export function canPlayCardAsBluff(
+  state: BattleState,
+  actor: PlayerId,
+  card: CardInstance,
+): boolean {
+  const side = state.sides[actor];
+  if (
+    state.pendingHiddenOrderActivation !== null ||
+    state.pendingFortificationRetaliation !== null ||
+    state.activePlayer !== actor ||
+    state.phase !== getTurnPhase(actor) ||
+    side.passed ||
+    side.hiddenOrder !== null ||
+    getMercenaryPlayBlockReason(card) !== null
+  ) {
+    return false;
+  }
+  return side.hand.some((instance) => instance.uid === card.uid);
+}
+
+export function doesReconNeedRowChoice(
+  state: BattleState,
+  actor: PlayerId,
+): boolean {
+  const opponent = getOpponent(actor);
+  return state.sides[opponent].hiddenOrder === null;
+}
+
+export function getPlayableRows(
+  definition: CardDefinition,
+  state?: BattleState,
+  actor?: PlayerId,
+): BattleRow[] {
+  if (definition.ability === 'hidden_order_counter') {
+    if (state && actor && !doesReconNeedRowChoice(state, actor)) {
+      return ['close'];
+    }
+    return ['close', 'ranged', 'siege'];
+  }
   if (definition.row === 'agile') return ['close', 'ranged'];
   if (ROW_CHOICE_ABILITIES.has(definition.ability)) {
     return ['close', 'ranged', 'siege'];
@@ -450,6 +521,8 @@ export function getAvailableOrders(
 ): BattleOrder[] {
   const side = state.sides[actor];
   if (
+    state.pendingHiddenOrderActivation !== null ||
+    state.pendingFortificationRetaliation !== null ||
     state.activePlayer !== actor ||
     state.phase !== getTurnPhase(actor) ||
     side.passed ||
@@ -728,6 +801,7 @@ export function getArtilleryFireStatus(
       ownSiegeMoraleDelta: 0,
       targets: [],
       fortificationTarget: null,
+      hiddenOrderTarget: null,
     };
   }
 
@@ -754,6 +828,23 @@ export function getArtilleryFireStatus(
         }
       : null;
 
+  const enemyOrder = state.sides[opponent].hiddenOrder;
+  const revealedDef =
+    enemyOrder && enemyOrder.revealedToOpponent
+      ? cardDefinitions.get(enemyOrder.definitionId)
+      : undefined;
+  const hiddenOrderTarget: ArtilleryHiddenOrderTarget | null = enemyOrder
+    ? {
+        uid: enemyOrder.uid,
+        counter: enemyOrder.counter,
+        durability: enemyOrder.durability,
+        maxDurability: enemyOrder.maxDurability,
+        revealedToOpponent: enemyOrder.revealedToOpponent,
+        ...(revealedDef ? { revealedName: revealedDef.name } : {}),
+        shotDamage: baseShotDamage,
+      }
+    : null;
+
   const targets: ArtilleryTargetCandidate[] = BATTLE_ROWS.flatMap((row) =>
     state.sides[opponent].board[row].flatMap((card) => {
       const targetDefinition = getCardDefinition(card);
@@ -779,6 +870,8 @@ export function getArtilleryFireStatus(
 
   let reason: ArtilleryBlockReason | null = null;
   if (
+    state.pendingHiddenOrderActivation !== null ||
+    state.pendingFortificationRetaliation !== null ||
     state.activePlayer !== actor ||
     state.phase !== getTurnPhase(actor)
   ) {
@@ -791,7 +884,11 @@ export function getArtilleryFireStatus(
     reason = 'insufficient-powder';
   } else if (side.artilleryShotUsedRound) {
     reason = 'already-fired';
-  } else if (targets.length === 0 && !fortificationTarget) {
+  } else if (
+    targets.length === 0 &&
+    !fortificationTarget &&
+    !hiddenOrderTarget
+  ) {
     reason = 'no-target';
   }
 
@@ -803,6 +900,7 @@ export function getArtilleryFireStatus(
     ownSiegeMoraleDelta,
     targets,
     fortificationTarget,
+    hiddenOrderTarget,
   };
 }
 
@@ -812,15 +910,31 @@ export function isPlaySelectionComplete(
   cardUid: string,
   selection: BattlePlaySelection,
 ): boolean {
+  if (
+    state.pendingHiddenOrderActivation !== null ||
+    state.pendingFortificationRetaliation !== null
+  ) {
+    return false;
+  }
   const side = state.sides[actor];
   const card = side.hand.find((instance) => instance.uid === cardUid);
   if (!card) return false;
   const definition = cardDefinitions.get(card.definitionId);
   if (!definition) return false;
-  if (getFortificationPlayBlockReason(state, actor, definition) !== null) {
+  if (getMercenaryPlayBlockReason(card) !== null) {
     return false;
   }
-  if (getMercenaryPlayBlockReason(card) !== null) {
+  if (selection.playAsBluff || definition.hiddenOrder) {
+    return (
+      getHiddenOrderPlayBlockReason(
+        state,
+        actor,
+        definition,
+        selection.playAsBluff === true,
+      ) === null
+    );
+  }
+  if (getFortificationPlayBlockReason(state, actor, definition) !== null) {
     return false;
   }
 
@@ -1179,23 +1293,130 @@ export function describeFortificationPlay(
   };
 }
 
+export function describeHiddenOrderPlay(
+  state: BattleState,
+  definition: CardDefinition,
+): HiddenOrderPlayDescription | null {
+  if (!definition.hiddenOrder) return null;
+  let effectLine = definition.desc ?? definition.name;
+  if (definition.id === 'hist_pl_zasadzka_las') {
+    effectLine =
+      state.terrainId === 'forest'
+        ? 'Efekt (Las aktywny): 7 obrażeń wybranej wrogiej jednostce (bohaterowi maks. 5). Brak celu: przepada.'
+        : 'Efekt: 5 obrażeń wybranej wrogiej jednostce (bohaterowi maks. 4; w Lesie 7 / maks. 5). Brak celu: przepada.';
+  } else if (definition.id === 'hist_fr_pajeczyna_richelieu') {
+    effectLine =
+      'Efekt: morale wybranego wrogiego rzędu -2, dobierasz 1 kartę.';
+  } else if (definition.id === 'hist_es_emboscada') {
+    effectLine =
+      'Efekt: 4 obrażenia wybranej wrogiej jednostce Dystansu/Oblężenia i morale jej rzędu -1 (brak takich: dowolna wroga jednostka).';
+  } else if (definition.id === 'hist_os_rajd_akinci') {
+    effectLine =
+      'Efekt: kradnie do 2 Prochu (maks. 3) i zadaje 3 obr. wrogiej jednostce Oblężenia/Dystansu (bez celu: sama kradzież; wróg bez Prochu: 5 obr. dowolnej jednostce).';
+  } else if (definition.id === 'hist_nt_falszywy_odwrot') {
+    effectLine =
+      'Efekt: wybrany własny rząd zyskuje +4 do wyniku do końca rundy i morale +1.';
+  }
+
+  return {
+    counter: 2,
+    durability: 3,
+    lines: [
+      effectLine,
+      'Licznik: 2 (maleje o 1 na początku każdej kolejnej tury, przechodzi przez koniec rundy; cele wybierane przy aktywacji).',
+      'Wytrzymałość: 3/3 — niszczy tylko celowany strzał artylerii w slot rozkazu lub Zwiad i podsłuch (Umocnienie przechwytuje strzał).',
+    ],
+  };
+}
+
+export function describeBluffPlay(
+  definition: CardDefinition,
+): HiddenOrderPlayDescription {
+  return {
+    counter: 2,
+    durability: 3,
+    lines: [
+      `Pusty rozkaz (blef): zagrasz „${definition.name}” zakrytą na slot rozkazu (licznik 2, Wytrzymałość 3/3).`,
+      'Koszt: karta zostaje zablokowana na 2 tury; przy aktywacji wraca na rękę bez efektu.',
+      'Ryzyko: zniszczona strzałem artylerii lub ujawniona przez Zwiad i podsłuch trafia na cmentarz i zostaje odkryta.',
+    ],
+  };
+}
+
+export function describeReconPlay(
+  state: BattleState,
+  actor: PlayerId,
+  row: BattleRow,
+): { lines: string[] } {
+  const opponent = getOpponent(actor);
+  const enemyOrder = state.sides[opponent].hiddenOrder;
+  const side = state.sides[actor];
+  const powderAfter = Math.min(3, side.powder + 1);
+  const powderOverflow = side.powder >= 3;
+  const rowLabels: Record<BattleRow, string> = {
+    close: 'Walka Wręcz',
+    ranged: 'Dystans',
+    siege: 'Oblężenie',
+  };
+
+  if (enemyOrder) {
+    if (enemyOrder.revealedToOpponent) {
+      const def = cardDefinitions.get(enemyOrder.definitionId);
+      return {
+        lines: [
+          `Przeciwnik ma odkryty rozkaz: ${def?.name ?? 'Ukryty rozkaz'} (licznik ${enemyOrder.counter} → ${enemyOrder.counter + 1}).`,
+          powderOverflow
+            ? 'Proch pełny (3/3) — nadwyżka przepada.'
+            : `+1 Proch (będziesz mieć ${powderAfter}/3).`,
+        ],
+      };
+    }
+    return {
+      lines: [
+        `Przeciwnik ma zakryty rozkaz (licznik ${enemyOrder.counter}, Wytrzymałość ${enemyOrder.durability}/${enemyOrder.maxDurability}).`,
+        'Jeśli to Pusty rozkaz (blef): trafia na cmentarz wroga, a Ty dobierasz 1 kartę.',
+        `Jeśli to prawdziwy rozkaz: licznik +1, zyskujesz +1 Proch (${powderOverflow ? 'maks. 3, nadwyżka przepada' : `będziesz mieć ${powderAfter}/3`}) i widzisz jego tożsamość do końca bitwy.`,
+      ],
+    };
+  }
+
+  return {
+    lines: [
+      'Przeciwnik nie ma zakrytej karty.',
+      powderOverflow
+        ? 'Proch pełny (3/3) — nadwyżka przepada.'
+        : `+1 Proch (będziesz mieć ${powderAfter}/3).`,
+      `Morale własnego rzędu (${rowLabels[row]}): +1.`,
+    ],
+  };
+}
+
 export function describeArtilleryShotPreview(
   state: BattleState,
   actor: PlayerId,
   sourceCardUid: string,
   target:
     | { targetFortification: true }
-    | { targetFortification?: false; row: BattleRow; cardUid: string },
+    | { targetHiddenOrder: true }
+    | {
+        targetFortification?: false;
+        targetHiddenOrder?: false;
+        row: BattleRow;
+        cardUid: string;
+      },
 ): ArtilleryShotPreviewSummary {
   const opponent = getOpponent(actor);
-  const result = applyBattleAction(structuredClone(state), {
+  const safeState = sanitizeBattleStateForViewer(state, actor);
+  const result = applyBattleAction(structuredClone(safeState), {
     type: 'FIRE_ARTILLERY',
     actor,
     sourceCardUid,
     target: opponent,
-    ...(target.targetFortification
+    ...('targetFortification' in target && target.targetFortification
       ? { targetFortification: true }
-      : { row: target.row, cardUid: target.cardUid }),
+      : 'targetHiddenOrder' in target && target.targetHiddenOrder
+        ? { targetHiddenOrder: true }
+        : { row: target.row, cardUid: target.cardUid }),
   });
   const fortDamageEvent = result.events.find(
     (event): event is Extract<typeof event, { type: 'fortification-damaged' }> =>
@@ -1205,7 +1426,7 @@ export function describeArtilleryShotPreview(
     (event) => event.type === 'fortification-destroyed' && event.target === opponent,
   );
 
-  if (target.targetFortification && fortDamageEvent) {
+  if ('targetFortification' in target && target.targetFortification && fortDamageEvent) {
     const shortText = `Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}${fortDestroyed ? ' · zniszczenie' : ''}`;
     return {
       text: fortDestroyed
@@ -1219,7 +1440,54 @@ export function describeArtilleryShotPreview(
     };
   }
 
-  if (!target.targetFortification) {
+  if ('targetHiddenOrder' in target && target.targetHiddenOrder) {
+    if (fortDamageEvent && fortDamageEvent.intercepted) {
+      const fortName =
+        cardDefinitions.get(fortDamageEvent.definitionId)?.name ??
+        fortDamageEvent.definitionId;
+      const baseText = `Strzał trafi w ${fortName}: Obrona ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}, zakryty rozkaz nietknięty`;
+      const text = fortDestroyed
+        ? `${baseText}. Umocnienie padnie, nadmiar nie przechodzi`
+        : baseText;
+      return {
+        text,
+        shortText: `🛡️ ${fortDamageEvent.defenseBefore} → ${fortDamageEvent.defenseAfter}${fortDestroyed ? ' · mur padnie' : ''}`,
+        intercepted: true,
+        fortificationFalls: fortDestroyed,
+        defenseBefore: fortDamageEvent.defenseBefore,
+        defenseAfter: fortDamageEvent.defenseAfter,
+      };
+    }
+    const orderDamageEvent = result.events.find(
+      (event): event is Extract<typeof event, { type: 'hidden-order-damaged' }> =>
+        event.type === 'hidden-order-damaged' && event.target === opponent,
+    );
+    const orderDestroyed = result.events.some(
+      (event) => event.type === 'hidden-order-destroyed' && event.target === opponent,
+    );
+    if (orderDamageEvent) {
+      const shortText = `Wytrzymałość ${orderDamageEvent.durabilityBefore} → ${orderDamageEvent.durabilityAfter}${orderDestroyed ? ' · zniszczenie' : ''}`;
+      return {
+        text: orderDestroyed
+          ? `Wytrzymałość ${orderDamageEvent.durabilityBefore} → 0. Zakryty rozkaz zostanie zniszczony i odkryty.`
+          : `Wytrzymałość ${orderDamageEvent.durabilityBefore} → ${orderDamageEvent.durabilityAfter}`,
+        shortText,
+        intercepted: false,
+        fortificationFalls: false,
+        durabilityBefore: orderDamageEvent.durabilityBefore,
+        durabilityAfter: orderDamageEvent.durabilityAfter,
+        hiddenOrderDestroyed: orderDestroyed,
+      };
+    }
+    return {
+      text: '',
+      shortText: '',
+      intercepted: false,
+      fortificationFalls: false,
+    };
+  }
+
+  if (!('targetFortification' in target && target.targetFortification) && !('targetHiddenOrder' in target && target.targetHiddenOrder)) {
     const unitBefore = state.sides[opponent].board[target.row].find(
       (c) => c.uid === target.cardUid,
     );

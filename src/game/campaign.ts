@@ -148,6 +148,8 @@ export type HistoricalSwapLimitViolation =
   | 'fortification_total'
   | 'mercenary_total'
   | 'mercenary_faction'
+  | 'hidden_order_total'
+  | 'hidden_order_counter_total'
   | 'combined_total';
 
 export interface HistoricalSwapLimitResult {
@@ -157,7 +159,7 @@ export interface HistoricalSwapLimitResult {
 }
 
 export const HISTORICAL_SWAP_LIMIT_MESSAGE =
-  'A deck may contain at most two artillery and two logistics cards, at most two mercenary cards, at most one fortification card, at most one faction card of each type, and at most five cards of new types combined';
+  'A deck may contain at most two artillery and two logistics cards, at most two mercenary cards, at most one fortification card, at most one hidden order card, at most one Zwiad i podsłuch card, at most one faction card of each type, and at most five cards of new types combined';
 
 export function validateHistoricalSwapLimits(
   factionId: string,
@@ -185,6 +187,12 @@ export function validateHistoricalSwapLimits(
   const factionMercenaries = mercenaryCards.filter(
     (card) => card?.poolGroup === factionId,
   );
+  const hiddenOrderCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.hiddenOrder === true);
+  const hiddenOrderCounterCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.hiddenOrderCounter === true);
 
   if (factionArtillery.length > 1) {
     return {
@@ -235,11 +243,27 @@ export function validateHistoricalSwapLimits(
       message: HISTORICAL_SWAP_LIMIT_MESSAGE,
     };
   }
+  if (hiddenOrderCards.length > 1) {
+    return {
+      valid: false,
+      violation: 'hidden_order_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (hiddenOrderCounterCards.length > 1) {
+    return {
+      valid: false,
+      violation: 'hidden_order_counter_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
   if (
     artilleryCards.length +
       logisticsCards.length +
       fortificationCards.length +
-      mercenaryCards.length >
+      mercenaryCards.length +
+      hiddenOrderCards.length +
+      hiddenOrderCounterCards.length >
     5
   ) {
     return {

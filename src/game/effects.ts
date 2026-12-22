@@ -1959,6 +1959,156 @@ const traitorEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+const hiddenOrderCounterEffect: CardEffectHandler = (context) => {
+  const { state, actor, row } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const oppSide = state.sides[opponent];
+  const actorSide = state.sides[actor];
+  const enemyOrder = oppSide.hiddenOrder;
+
+  if (enemyOrder) {
+    if (enemyOrder.isBluff) {
+      const discardedBluff: CardInstance = {
+        uid: enemyOrder.sourceCard.uid,
+        definitionId: enemyOrder.sourceCard.definitionId,
+        damage: 0,
+        bonus: 0,
+        ...(enemyOrder.sourceCard.charges !== undefined
+          ? { charges: enemyOrder.sourceCard.charges }
+          : {}),
+      };
+      const deck = [...actorSide.deck];
+      const drawn = deck.pop();
+      const nextState: BattleState = {
+        ...state,
+        sides: {
+          ...state.sides,
+          [opponent]: {
+            ...oppSide,
+            hiddenOrder: null,
+            grave: [...oppSide.grave, discardedBluff],
+          },
+          [actor]: {
+            ...actorSide,
+            deck,
+            hand: drawn ? [...actorSide.hand, drawn] : actorSide.hand,
+          },
+        },
+      };
+      const events: BattleActionResult['events'] = [
+        {
+          type: 'hidden-order-destroyed',
+          actor,
+          target: opponent,
+          cardUid: enemyOrder.uid,
+          definitionId: enemyOrder.definitionId,
+          isBluff: true,
+          reason: 'recon',
+        },
+        {
+          type: 'hidden-order-recon',
+          actor,
+          target: opponent,
+          outcome: 'bluff-destroyed',
+          cardUid: enemyOrder.uid,
+          definitionId: enemyOrder.definitionId,
+          drawnCardUid: drawn?.uid ?? null,
+        },
+        ...(drawn
+          ? [
+              {
+                type: 'cards-drawn' as const,
+                actor,
+                count: 1,
+                cardUids: [drawn.uid],
+              },
+            ]
+          : []),
+      ];
+      return consumeCard(context, nextState, events);
+    }
+
+    const newCounter = enemyOrder.counter + 1;
+    const powderBefore = actorSide.powder;
+    const powderAfter = Math.min(3, powderBefore + 1);
+    const powderDelta = powderAfter - powderBefore;
+    const powderOverflow = powderBefore + 1 > 3;
+    const nextState: BattleState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        [opponent]: {
+          ...oppSide,
+          hiddenOrder: {
+            ...enemyOrder,
+            counter: newCounter,
+            revealedToOpponent: true,
+          },
+        },
+        [actor]: {
+          ...actorSide,
+          powder: powderAfter,
+        },
+      },
+    };
+    const events: BattleActionResult['events'] = [
+      {
+        type: 'hidden-order-recon',
+        actor,
+        target: opponent,
+        outcome: 'order-revealed',
+        cardUid: enemyOrder.uid,
+        definitionId: enemyOrder.definitionId,
+        newCounter,
+      },
+      {
+        type: 'powder-changed',
+        actor,
+        delta: powderDelta,
+        powder: powderAfter,
+        ...(powderOverflow ? { overflow: true } : {}),
+        reason: 'recon',
+      },
+    ];
+    return consumeCard(context, nextState, events);
+  }
+
+  const powderBefore = actorSide.powder;
+  const powderAfter = Math.min(3, powderBefore + 1);
+  const powderDelta = powderAfter - powderBefore;
+  const powderOverflow = powderBefore + 1 > 3;
+  const withPowder: BattleState = {
+    ...state,
+    sides: {
+      ...state.sides,
+      [actor]: {
+        ...actorSide,
+        powder: powderAfter,
+      },
+    },
+  };
+  const moraleResult = context.adjustMorale(withPowder, actor, row, 1);
+  const events: BattleActionResult['events'] = [
+    {
+      type: 'hidden-order-recon',
+      actor,
+      target: opponent,
+      outcome: 'no-order',
+      row,
+    },
+    {
+      type: 'powder-changed',
+      actor,
+      delta: powderDelta,
+      powder: powderAfter,
+      ...(powderOverflow ? { overflow: true } : {}),
+      reason: 'recon',
+    },
+    ...moraleResult.events,
+  ];
+  return consumeCard(context, moraleResult.state, events);
+};
+
 const cardEffectHandlers = new Map<string, CardEffectHandler>([
   [
     'weather_frost',
@@ -2038,6 +2188,7 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['traitor_es', traitorEffect],
   ['traitor_br', traitorEffect],
   ['traitor_os', traitorEffect],
+  ['hidden_order_counter', hiddenOrderCounterEffect],
 ]);
 
 export function resolveCardEffect(

@@ -41,11 +41,11 @@ const DEFAULT_FACTION_LOGISTICS: Record<string, string> = {
   ottoman: 'hist_os_cebeci',
 };
 
-const DEFAULT_FACTION_MERCENARY: Record<string, string> = {
-  poland: 'hist_pl_szkoci_koronne',
-  france: 'hist_fr_pulk_niemiecki',
-  spain: 'hist_es_landsknechci',
-  ottoman: 'hist_os_wolosi_hospodarscy',
+const DEFAULT_FACTION_HIDDEN_ORDER: Record<string, string> = {
+  poland: 'hist_pl_zasadzka_las',
+  france: 'hist_fr_pajeczyna_richelieu',
+  spain: 'hist_es_emboscada',
+  ottoman: 'hist_os_rajd_akinci',
 };
 
 function defaultHistoricalSwaps(factionId: string): HistoricalCardSwaps {
@@ -53,9 +53,9 @@ function defaultHistoricalSwaps(factionId: string): HistoricalCardSwaps {
     faction: [
       DEFAULT_FACTION_ARTILLERY[factionId] ?? 'hist_pl_dziala_koronne',
       DEFAULT_FACTION_LOGISTICS[factionId] ?? 'hist_pl_wozy_amunicyjne',
-      DEFAULT_FACTION_MERCENARY[factionId] ?? 'hist_pl_szkoci_koronne',
+      DEFAULT_FACTION_HIDDEN_ORDER[factionId] ?? 'hist_pl_zasadzka_las',
     ],
-    neutral: ['hist_nt_tabor_wojenny', 'hist_nt_kompania_najemna'],
+    neutral: ['hist_nt_tabor_wojenny', 'hist_nt_zwiad_podsluch'],
   };
 }
 

@@ -35,6 +35,15 @@ const MERCENARY_IDS = [
   'hist_nt_kompania_najemna',
 ] as const;
 
+const HIDDEN_ORDER_IDS = [
+  'hist_pl_zasadzka_las',
+  'hist_fr_pajeczyna_richelieu',
+  'hist_es_emboscada',
+  'hist_os_rajd_akinci',
+  'hist_nt_falszywy_odwrot',
+  'hist_nt_zwiad_podsluch',
+] as const;
+
 function readWebpDimensions(buffer: Buffer): { width: number; height: number } {
   if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') {
     throw new Error('Not a valid WebP file');
@@ -103,6 +112,19 @@ describe('card definitions', () => {
       const def = CARD_DEFINITIONS.find((card) => card.id === id);
       expect(def).toBeDefined();
       expect(def?.mercenary).toBe(true);
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+      const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
+      expect(existsSync(fileUrl)).toBe(true);
+      expect(statSync(fileUrl).size).toBeGreaterThan(20_000);
+      expect(readWebpDimensions(readFileSync(fileUrl))).toEqual({ width: 478, height: 640 });
+    }
+  });
+
+  it('bundles 478x640 WebP art above 20 KB for each of the 6 hidden order and recon cards', () => {
+    for (const id of HIDDEN_ORDER_IDS) {
+      const def = CARD_DEFINITIONS.find((card) => card.id === id);
+      expect(def).toBeDefined();
+      expect(Boolean(def?.hiddenOrder || def?.hiddenOrderCounter)).toBe(true);
       expect(getOptionalGraphicUrl(id)).toBeDefined();
       const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
       expect(existsSync(fileUrl)).toBe(true);

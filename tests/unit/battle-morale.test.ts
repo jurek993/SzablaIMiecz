@@ -33,8 +33,10 @@ function createSide(cards: CardInstance[], moraleLevel: number): MoraleSide {
     reserve: null,
     fortification: null,
     fortificationDestroyed: false,
+    hiddenOrder: null,
     morale: { close: moraleLevel, ranged: moraleLevel, siege: moraleLevel },
     rowDebuff: { close: 0, ranged: 0, siege: 0 },
+    rowBonus: { close: 0, ranged: 0, siege: 0 },
   };
 }
 

@@ -3,6 +3,8 @@ import {
   applyBattleAction,
   availableManeuverActions,
   canUseLeader,
+  getHiddenOrderActivationSpec,
+  sanitizeBattleStateForViewer,
   type BattleAction,
   type BattleRow,
   type BattleState,
@@ -17,6 +19,7 @@ import {
   getFortificationPlayBlockReason,
   getHandExchangeCandidates,
   getHerreruelosPositions,
+  getHiddenOrderPlayBlockReason,
   getMercenaryBribeStatus,
   getMercenaryPlayBlockReason,
   getPlayableRows,
@@ -113,6 +116,25 @@ function bestEnemyTarget(
     )[0];
 }
 
+function worstCaseOpponentHiddenOrderThreat(
+  state: BattleState,
+  opponent: PlayerId,
+): number {
+  const factionId = state.sides[opponent].factionId;
+  switch (factionId) {
+    case 'poland':
+      return state.terrainId === 'forest' ? 7 : 5;
+    case 'france':
+      return 6;
+    case 'spain':
+      return 6;
+    case 'ottoman':
+      return 6;
+    default:
+      return 5;
+  }
+}
+
 function chooseArtilleryShot(
   state: BattleState,
   actor: PlayerId,
@@ -185,7 +207,38 @@ function chooseArtilleryShot(
     .filter(({ killable }) => opponentPassed || killable)
     .sort((a, b) => b.remaining - a.remaining);
 
-  const target = candidates[0];
+  const bestUnitTarget = candidates[0];
+
+  // Against opponent's face-down order at counter 1: shoot if shot destroys durability
+  // and no strictly better unit target exists (AI only sees counter & durability, never identity)
+  const enemyOrder = gun.status.hiddenOrderTarget;
+  if (
+    enemyOrder &&
+    enemyOrder.counter <= 1 &&
+    gun.status.baseShotDamage >= enemyOrder.durability &&
+    !strongerHandPlay &&
+    !causesPanic
+  ) {
+    const estimatedOrderThreat = worstCaseOpponentHiddenOrderThreat(
+      state,
+      opponent,
+    );
+    const bestUnitValue =
+      bestUnitTarget && bestUnitTarget.killable
+        ? bestUnitTarget.remaining + (bestUnitTarget.definition.hero ? 3 : 0)
+        : 0;
+    if (bestUnitValue <= estimatedOrderThreat) {
+      return {
+        type: 'FIRE_ARTILLERY',
+        actor,
+        sourceCardUid: gun.card.uid,
+        target: opponent,
+        targetHiddenOrder: true,
+      };
+    }
+  }
+
+  const target = bestUnitTarget;
   if (!target) return undefined;
   if (!(state.round > 1 || target.killable || opponentPassed)) {
     return undefined;
@@ -405,6 +458,28 @@ function rateAction(
   action: BattleAction,
 ): number {
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  if (action.type === 'PLAY_CARD') {
+    const card = state.sides[actor].hand.find((c) => c.uid === action.cardUid);
+    const def = card ? definitionFor(card.definitionId) : undefined;
+    if (def?.hiddenOrderCounter && state.sides[opponent].hiddenOrder) {
+      const enemyOrder = state.sides[opponent].hiddenOrder;
+      if (enemyOrder.revealedToOpponent) {
+        return enemyOrder.counter <= 1 ? 3 : 1;
+      }
+      const threat = worstCaseOpponentHiddenOrderThreat(state, opponent);
+      return enemyOrder.counter <= 1 ? threat + 3 : threat - 1;
+    }
+    if (def?.hiddenOrder || action.playAsBluff) {
+      if (action.playAsBluff) return 3;
+      const bonus =
+        def?.id === 'hist_pl_zasadzka_las' && state.terrainId === 'forest'
+          ? 2
+          : def?.id === 'hist_os_rajd_akinci' && state.sides[opponent].powder > 0
+            ? 2
+            : 0;
+      return 6 + bonus;
+    }
+  }
   const preview = previewBattleAction(state, action);
   let score = preview.scores.delta[actor] - preview.scores.delta[opponent];
 
@@ -425,6 +500,149 @@ function rateAction(
   }
 
   return score;
+}
+
+function canHiddenOrderTriggerBeforeEnd(
+  state: BattleState,
+  actor: PlayerId,
+): boolean {
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const side = state.sides[actor];
+  const opponentSide = state.sides[opponent];
+  if (state.round <= 2) return true;
+  if (opponentSide.passed) {
+    return side.hand.length >= 3;
+  }
+  return side.hand.length >= 3 && opponentSide.hand.length >= 1;
+}
+
+function chooseBluffAction(
+  state: BattleState,
+  actor: PlayerId,
+): Extract<BattleAction, { type: 'PLAY_CARD' }> | undefined {
+  const side = state.sides[actor];
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  const opponentSide = state.sides[opponent];
+  if (side.hiddenOrder !== null) return undefined;
+  if (!canHiddenOrderTriggerBeforeEnd(state, actor)) return undefined;
+  if (side.hand.length < 4) return undefined;
+
+  const opponentHasCannon = opponentSide.board.siege.some(
+    (card) => definitionFor(card.definitionId).artillery,
+  );
+  const opponentReconPossible =
+    opponentSide.factionId !== 'barbarian' &&
+    !opponentSide.grave.some((card) => card.definitionId === 'hist_nt_zwiad_podsluch');
+  if (!opponentHasCannon && !opponentReconPossible) return undefined;
+
+  // Deterministic trigger based purely on visible board state
+  const shouldBluffNow =
+    opponentHasCannon ||
+    (opponentSide.powder >= 1 && (state.round + side.hand.length) % 2 === 0);
+  if (!shouldBluffNow) return undefined;
+
+  const lowValueCard = [...side.hand]
+    .filter((card) => {
+      if (getMercenaryPlayBlockReason(card) !== null) return false;
+      const def = definitionFor(card.definitionId);
+      if (
+        def.hero ||
+        def.fortification ||
+        def.hiddenOrder ||
+        def.hiddenOrderCounter ||
+        def.mercenary ||
+        def.artillery
+      ) {
+        return false;
+      }
+      if (def.special) {
+        return ['sp_rain', 'sp_fog', 'sp_frost', 'sp_clear'].includes(def.id);
+      }
+      return def.str <= 4;
+    })
+    .sort((left, right) => {
+      const lDef = definitionFor(left.definitionId);
+      const rDef = definitionFor(right.definitionId);
+      const lVal = lDef.special ? 2 : lDef.str;
+      const rVal = rDef.special ? 2 : rDef.str;
+      return lVal - rVal || left.uid.localeCompare(right.uid);
+    })[0];
+
+  if (!lowValueCard) return undefined;
+  return {
+    type: 'PLAY_CARD',
+    actor,
+    cardUid: lowValueCard.uid,
+    row: 'close',
+    playAsBluff: true,
+  };
+}
+
+function chooseHiddenOrderResolution(
+  state: BattleState,
+  actor: PlayerId,
+): Extract<BattleAction, { type: 'RESOLVE_HIDDEN_ORDER' }> {
+  const pending = state.pendingHiddenOrderActivation;
+  if (!pending || pending.owner !== actor) {
+    throw new RangeError('No pending hidden order activation for actor');
+  }
+  const spec = getHiddenOrderActivationSpec(state, actor, pending.definitionId);
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+
+  if (spec.kind === 'choose-row') {
+    const actions = spec.rows.map((targetRow) => {
+      const action: Extract<BattleAction, { type: 'RESOLVE_HIDDEN_ORDER' }> = {
+        type: 'RESOLVE_HIDDEN_ORDER',
+        actor,
+        targetRow,
+      };
+      return {
+        action,
+        value: rateAction(state, actor, action),
+        tieScore: scoreBattleRow(state, spec.targetSide, targetRow).total,
+        tieRow: targetRow,
+      };
+    });
+    actions.sort(
+      (left, right) =>
+        right.value - left.value ||
+        right.tieScore - left.tieScore ||
+        left.tieRow.localeCompare(right.tieRow),
+    );
+    return actions[0]!.action;
+  }
+
+  if (spec.kind === 'choose-unit') {
+    const actions = spec.candidates.map((candidate) => {
+      const action: Extract<BattleAction, { type: 'RESOLVE_HIDDEN_ORDER' }> = {
+        type: 'RESOLVE_HIDDEN_ORDER',
+        actor,
+        targetRow: candidate.row,
+        targetCardUid: candidate.cardUid,
+      };
+      const targetCard = state.sides[opponent].board[candidate.row].find(
+        (card) => card.uid === candidate.cardUid,
+      );
+      const tieScore = targetCard
+        ? scoreBattleCard(state, opponent, candidate.row, targetCard)
+        : 0;
+      return {
+        action,
+        value: rateAction(state, actor, action),
+        tieScore,
+        tieUid: candidate.cardUid,
+      };
+    });
+    actions.sort(
+      (left, right) =>
+        right.value - left.value ||
+        right.tieScore - left.tieScore ||
+        left.tieUid.localeCompare(right.tieUid),
+    );
+    return actions[0]!.action;
+  }
+
+  return { type: 'RESOLVE_HIDDEN_ORDER', actor };
 }
 
 function wouldMercenaryFleeFromAvailableTest(
@@ -539,14 +757,20 @@ function chooseBribeAction(
 }
 
 export function chooseAiAction(
-  state: BattleState,
+  rawState: BattleState,
   actor: PlayerId,
 ): BattleAction {
+  // Always strip opponent's unrevealed hidden order identity/bluff before any AI logic
+  const state = sanitizeBattleStateForViewer(rawState, actor);
   if (
     state.activePlayer !== actor ||
     (state.phase !== 'PLAYER_TURN' && state.phase !== 'AI_TURN')
   ) {
     throw new RangeError(`${actor} is not the active player`);
+  }
+
+  if (state.pendingHiddenOrderActivation?.owner === actor) {
+    return chooseHiddenOrderResolution(state, actor);
   }
 
   if (state.pendingFortificationRetaliation?.chooser === actor) {
@@ -615,6 +839,32 @@ export function chooseAiAction(
 
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
   const opponentSide = state.sides[opponent];
+
+  // Counter enemy face-down order with Zwiad i podsłuch when counter is 1 (unrevealed)
+  const reconCard = side.hand.find(
+    (card) => definitionFor(card.definitionId).hiddenOrderCounter === true,
+  );
+  if (
+    reconCard &&
+    opponentSide.hiddenOrder &&
+    !opponentSide.hiddenOrder.revealedToOpponent &&
+    opponentSide.hiddenOrder.counter <= 1
+  ) {
+    return playAction(state, actor, reconCard.uid);
+  }
+
+  // Play own hidden order if it can trigger before end of battle
+  const playableHiddenOrder = side.hand.find((card) => {
+    const def = definitionFor(card.definitionId);
+    return (
+      def.hiddenOrder === true &&
+      getHiddenOrderPlayBlockReason(state, actor, def) === null
+    );
+  });
+  if (playableHiddenOrder && canHiddenOrderTriggerBeforeEnd(state, actor)) {
+    return playAction(state, actor, playableHiddenOrder.uid);
+  }
+
   const opponentHasArtilleryOrDamage =
     opponentSide.board.siege.some((card) => definitionFor(card.definitionId).artillery) ||
     opponentSide.board.siege.length > 0 ||
@@ -640,14 +890,14 @@ export function chooseAiAction(
     tieStr: number;
     tieId: string;
   }> = side.hand
-    .filter(
-      (card) =>
-        getFortificationPlayBlockReason(
-          state,
-          actor,
-          definitionFor(card.definitionId),
-        ) === null && getMercenaryPlayBlockReason(card) === null,
-    )
+    .filter((card) => {
+      const def = definitionFor(card.definitionId);
+      if (getFortificationPlayBlockReason(state, actor, def) !== null) return false;
+      if (getHiddenOrderPlayBlockReason(state, actor, def) !== null) return false;
+      if (def.hiddenOrder && !canHiddenOrderTriggerBeforeEnd(state, actor)) return false;
+      if (getMercenaryPlayBlockReason(card) !== null) return false;
+      return true;
+    })
     .map((card) => {
       const action = playAction(state, actor, card.uid);
       const definition = definitionFor(card.definitionId);
@@ -658,6 +908,16 @@ export function chooseAiAction(
         tieId: action.cardUid,
       };
     });
+
+  const bluffAction = chooseBluffAction(state, actor);
+  if (bluffAction) {
+    candidateActions.push({
+      action: bluffAction,
+      value: 5,
+      tieStr: 2,
+      tieId: `${bluffAction.cardUid}-bluff`,
+    });
+  }
 
   const bribeAction = chooseBribeAction(state, actor);
   if (bribeAction) {

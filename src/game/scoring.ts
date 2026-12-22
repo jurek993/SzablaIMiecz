@@ -378,12 +378,13 @@ export function scoreRow(
     0,
   );
   const moraleDelta = hasUnits ? getMoraleInfo(side.morale[row]).delta : 0;
+  const rowBonus = side.rowBonus?.[row] ?? 0;
 
   return {
     cardsSum,
     moraleDelta,
     terrainDelta: 0,
-    total: hasUnits ? Math.max(0, cardsSum + moraleDelta) : 0,
+    total: Math.max(0, (hasUnits ? cardsSum + moraleDelta : 0) + rowBonus),
     hasUnits,
   };
 }
@@ -476,13 +477,16 @@ export function scoreBattleRow(
     );
   }
 
+  const rowBonus = side.rowBonus?.[row] ?? 0;
+
   return {
     cardsSum,
     moraleDelta,
     terrainDelta,
-    total: hasUnits
-      ? Math.max(0, cardsSum + moraleDelta + terrainDelta)
-      : 0,
+    total: Math.max(
+      0,
+      (hasUnits ? cardsSum + moraleDelta + terrainDelta : 0) + rowBonus,
+    ),
     hasUnits,
   };
 }

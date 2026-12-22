@@ -4,6 +4,7 @@ import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import {
   availableManeuverActions,
   canUseLeader,
+  getHiddenOrderActivationSpec,
   getMulliganLimit,
 } from '../game/battle';
 import type {
@@ -18,14 +19,19 @@ import type {
 } from '../game/battle';
 import { BattleActionError } from '../game/battle';
 import {
+  canPlayCardAsBluff,
   canPlayToReserve,
   canSpendFireBoost,
   describeArtilleryShotPreview,
+  describeBluffPlay,
   describeBribePreview,
   describeFortificationPlay,
+  describeHiddenOrderPlay,
   describeLogisticsPlay,
   describeMercenaryLoyaltyWarnings,
+  describeReconPlay,
   doesPlayTriggerSalwa,
+  doesReconNeedRowChoice,
   getArtilleryFireStatus,
   getAvailableOrders,
   getCardTargetCandidates,
@@ -35,6 +41,7 @@ import {
   getHandDiscardCandidates,
   getHandExchangeCandidates,
   getHerreruelosPositions,
+  getHiddenOrderPlayBlockReason,
   getMercenaryBribeStatus,
   getMercenaryPlayBlockReason,
   getPlayableRows,
@@ -60,6 +67,7 @@ import {
 import { isMusicEnabled } from '../audio/music';
 import { getGraphicUrl, getOptionalGraphicUrl } from './artwork';
 import { animateLeaderEvents } from './leader-animations';
+import { animateHiddenOrderEvents } from './hidden-order-animations';
 import {
   animateMercenaryAndPolishEvents,
   captureBoardAnimationSnapshot,
@@ -250,23 +258,49 @@ function cardMarkup(
     const blockReason =
       player === 'player'
         ? (getFortificationPlayBlockReason(state, 'player', definition) ??
+          getHiddenOrderPlayBlockReason(state, 'player', definition) ??
           getMercenaryPlayBlockReason(instance))
         : null;
+    const isBlockedByPending =
+      state.pendingHiddenOrderActivation !== null ||
+      state.pendingFortificationRetaliation !== null;
     const canDrag =
       !blockReason &&
+      !isBlockedByPending &&
       player === 'player' &&
       state.phase === 'PLAYER_TURN' &&
       state.activePlayer === 'player' &&
       !state.sides.player.passed;
     const cardTitle = blockReason
       ? `title="${escapeHtml(blockReason)}"`
-      : definition.artillery || definition.fortification || definition.mercenary
+      : definition.artillery ||
+          definition.fortification ||
+          definition.mercenary ||
+          definition.hiddenOrder ||
+          definition.hiddenOrderCounter
         ? `title="${escapeHtml([definition.desc, definition.flavor, definition.lore].filter(Boolean).join(' ') || definition.name)}"`
         : '';
     const blockOverlay = blockReason
       ? `<span class="card-block-reason">${escapeHtml(blockReason)}</span>`
       : '';
-    return `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'disabled' : ''} ${cardTitle}>${contents}${blockOverlay}</button>`;
+    const cardBtn = `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'disabled' : ''} ${cardTitle}>${contents}${blockOverlay}</button>`;
+    if (player === 'player' && !definition.hiddenOrder) {
+      const canBluff = canPlayCardAsBluff(state, 'player', instance);
+      const bluffBlockedReason =
+        state.sides.player.hiddenOrder !== null
+          ? 'Zakryty rozkaz już czeka'
+          : getMercenaryPlayBlockReason(instance) ?? 'Niedostępne';
+      const showBluffBtn =
+        state.phase === 'PLAYER_TURN' &&
+        state.activePlayer === 'player' &&
+        !state.sides.player.passed &&
+        !isBlockedByPending;
+      const bluffButton = showBluffBtn
+        ? `<button type="button" class="hand-bluff-btn${instance.uid === selectedCardUid ? ' is-visible' : ''}" data-action="select-bluff" data-bluff-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(canBluff ? 'Zagraj tę kartę zakrytą jako Pusty rozkaz (blef)' : bluffBlockedReason)}" aria-label="Pusty rozkaz (blef): ${escapeHtml(definition.name)}" ${canBluff ? '' : 'disabled'}>Zagraj jako Pusty rozkaz</button>`
+        : '';
+      return `<div class="hand-card-wrap${instance.uid === selectedCardUid ? ' is-selected' : ''}">${cardBtn}${bluffButton}</div>`;
+    }
+    return cardBtn;
   }
   if (player === 'ai' && artillerySourceUid) {
     const artilleryStatus = getArtilleryFireStatus(
@@ -382,6 +416,160 @@ function fortificationDomeMarkup(state: BattleState, player: PlayerId): string {
   </svg>`;
 }
 
+function hiddenOrderSlotMarkup(
+  state: BattleState,
+  player: PlayerId,
+  artillerySourceUid?: string,
+  inspectedSide: PlayerId | null = null,
+): string {
+  const side = state.sides[player];
+  const order = side.hiddenOrder;
+  const { faction } = factionDetails(state, player);
+
+  if (!order) {
+    return `<div class="hidden-order-slot hidden-order-empty" data-side="${player}" data-order-state="empty" aria-label="${player === 'ai' ? 'Slot rozkazu wroga: pusty' : 'Twój slot rozkazu: pusty'}"><div class="order-empty-outline"><span class="order-empty-label">Rozkaz</span></div></div>`;
+  }
+
+  const isOwner = player === 'player';
+  const canSeeIdentity = isOwner || order.revealedToOpponent;
+  const revealedDef = canSeeIdentity
+    ? cardDefinitions.get(order.definitionId)
+    : undefined;
+  const urgentClass = order.counter <= 1 ? ' order-counter-urgent' : '';
+  const shieldSvg = `<svg class="order-dur-shield" viewBox="0 0 18 20" aria-hidden="true"><path d="M9 1.5L2.5 4v5.2c0 4.4 2.8 8.1 6.5 9.3 3.7-1.2 6.5-4.9 6.5-9.3V4L9 1.5z"/></svg>`;
+  const durabilitySegments = Array.from({ length: order.maxDurability }, (_, i) => {
+    const intact = i < order.durability;
+    return `<span class="order-dur-seg ${intact ? 'full' : 'cracked'}" aria-hidden="true">${shieldSvg}</span>`;
+  }).join('');
+
+  // Wax seal SVG + faction emblem (pure CSS/SVG, no image file)
+  const cardBack = `
+    <div class="hidden-order-card-back faction-back-${escapeHtml(side.factionId)}" aria-hidden="true">
+      <div class="order-leather-frame">
+        <svg class="order-wax-seal-svg" viewBox="0 0 48 48">
+          <path d="M24 3c3 0 4.5 2.5 7.4 2.8 2.9.3 5.7-1.4 7.8.7 2.1 2.1.4 4.9.7 7.8.3 2.9 2.8 4.4 2.8 7.4s-2.5 4.5-2.8 7.4c-.3 2.9 1.4 5.7-.7 7.8-2.1 2.1-4.9.4-7.8.7-2.9.3-4.4 2.8-7.4 2.8s-4.5-2.5-7.4-2.8c-2.9-.3-5.7 1.4-7.8-.7-2.1-2.1-.4-4.9-.7-7.8C7.8 26.2 5.3 24.7 5.3 21.7s2.5-4.5 2.8-7.4c.3-2.9-1.4-5.7.7-7.8 2.1-2.1 4.9-.4 7.8-.7C19.5 5.5 21 3 24 3z" fill="url(#waxGrad-${player})" stroke="#f2c478" stroke-width="1.2"/>
+          <defs>
+            <radialGradient id="waxGrad-${player}" cx="38%" cy="32%" r="68%">
+              <stop offset="0%" stop-color="#c9362b"/>
+              <stop offset="65%" stop-color="#8b1b16"/>
+              <stop offset="100%" stop-color="#4e0c0a"/>
+            </radialGradient>
+          </defs>
+        </svg>
+        <span class="order-seal-emblem">${escapeHtml(faction.emblem)}</span>
+      </div>
+      <span class="order-counter-badge${urgentClass}" data-order-counter="${order.counter}" aria-label="Licznik ${order.counter}">${order.counter}</span>
+      ${!isOwner && order.revealedToOpponent ? '<span class="order-recon-eye-badge" title="Odkryto Zwiadem" aria-label="Odkryto Zwiadem">👁️</span>' : ''}
+    </div>
+    <div class="order-durability-bar" data-order-durability="${order.durability}" aria-label="Wytrzymałość ${order.durability}/${order.maxDurability}">
+      ${durabilitySegments}
+    </div>`;
+
+  const revealedPill =
+    !isOwner && order.revealedToOpponent && revealedDef
+      ? `<span class="order-revealed-name" title="Odkryto Zwiadem: ${escapeHtml(revealedDef.name)}">👁️ ${escapeHtml(revealedDef.name)}</span>`
+      : '';
+
+  const inspectPopover =
+    inspectedSide === player
+      ? (() => {
+          if (isOwner && revealedDef) {
+            const kindLabel = order.isBluff
+              ? '🎭 Pusty rozkaz (blef)'
+              : '📜 Ukryty rozkaz';
+            const effectText = order.isBluff
+              ? 'Przy liczniku 0 wraca na rękę bez efektu. Zniszczony trafia na cmentarz.'
+              : (revealedDef.desc ?? revealedDef.name);
+            return `<div class="hidden-order-inspect-popover popover-${player}" role="dialog" aria-label="Podgląd Twojego rozkazu"><strong>${escapeHtml(revealedDef.name)}</strong><span class="inspect-kind">${kindLabel}</span><p>${escapeHtml(effectText)}</p><span class="inspect-meta">Licznik: ${order.counter} · Wytrzymałość: ${order.durability}/${order.maxDurability}</span></div>`;
+          }
+          if (!isOwner && order.revealedToOpponent && revealedDef) {
+            return `<div class="hidden-order-inspect-popover popover-${player}" role="dialog" aria-label="Odkryty rozkaz przeciwnika"><strong>👁️ ${escapeHtml(revealedDef.name)}</strong><span class="inspect-kind">Odkryto przez Zwiad i podsłuch</span><p>${escapeHtml(revealedDef.desc ?? revealedDef.name)}</p><span class="inspect-meta">Licznik: ${order.counter} · Wytrzymałość: ${order.durability}/${order.maxDurability}</span></div>`;
+          }
+          return `<div class="hidden-order-inspect-popover popover-${player}" role="dialog" aria-label="Zakryty rozkaz przeciwnika"><strong>Zakryty rozkaz</strong><p>Zakryty rozkaz, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}</p></div>`;
+        })()
+      : '';
+
+  if (player === 'ai' && artillerySourceUid) {
+    const status = getArtilleryFireStatus(state, 'player', artillerySourceUid);
+    if (status.canFire && status.hiddenOrderTarget) {
+      const shotPreview = describeArtilleryShotPreview(
+        state,
+        'player',
+        artillerySourceUid,
+        { targetHiddenOrder: true },
+      );
+      const targetLabel =
+        order.revealedToOpponent && revealedDef
+          ? revealedDef.name
+          : 'Zakryty rozkaz';
+      return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active hidden-order-target${urgentClass}${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="choose-artillery-hidden-order" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(targetLabel)}: ${escapeHtml(shotPreview.text)}">${cardBack}${revealedPill}<span class="order-target-preview">${escapeHtml(shotPreview.shortText)}</span></button></div>`;
+    }
+  }
+
+  const tooltip =
+    isOwner && revealedDef
+      ? `${revealedDef.name}${order.isBluff ? ' (Pusty rozkaz — blef)' : ''}: ${order.isBluff ? 'Przy aktywacji wraca na rękę bez efektu.' : (revealedDef.desc ?? '')} Licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}.`
+      : !isOwner && order.revealedToOpponent && revealedDef
+        ? `👁️ ${revealedDef.name} — licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`
+        : `Zakryty rozkaz, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`;
+
+  const ariaLabel =
+    isOwner && revealedDef
+      ? `Twój zakryty rozkaz: ${revealedDef.name}, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`
+      : !isOwner && order.revealedToOpponent && revealedDef
+        ? `Odkryty rozkaz przeciwnika: ${revealedDef.name}, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`
+        : `Zakryty rozkaz, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`;
+
+  return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active${urgentClass}${!isOwner && order.revealedToOpponent ? ' hidden-order-revealed' : ''}" data-side="${player}" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="inspect-hidden-order" title="${escapeHtml(tooltip)}" aria-label="${escapeHtml(ariaLabel)}" aria-expanded="${inspectedSide === player}">${cardBack}${revealedPill}</button>${inspectPopover}</div>`;
+}
+
+function hiddenOrderActivationPanelMarkup(state: BattleState): string {
+  const pending = state.pendingHiddenOrderActivation;
+  if (!pending || pending.owner !== 'player') return '';
+  const def = cardDefinitions.get(pending.definitionId);
+  const spec = getHiddenOrderActivationSpec(
+    state,
+    'player',
+    pending.definitionId,
+  );
+  const artwork = getOptionalGraphicUrl(pending.definitionId);
+  const artThumb = artwork
+    ? `<img class="activation-panel-art" src="${escapeHtml(artwork)}" alt="${escapeHtml(def?.name ?? 'Rozkaz')}" draggable="false">`
+    : '';
+
+  let buttons = '';
+  let prompt = 'Wybierz cel aktywacji rozkazu:';
+  if (spec.kind === 'choose-row') {
+    const sideLabel = spec.targetSide === 'ai' ? 'wroga' : 'własny';
+    prompt = `Wybierz ${sideLabel} rząd:`;
+    buttons = spec.rows
+      .map((row) => {
+        const morale = getMoraleInfo(state.sides[spec.targetSide].morale[row]);
+        const rowTotal = scoreBattleRow(state, spec.targetSide, row).total;
+        return `<button type="button" class="action-pill selection-option" data-action="choose-hidden-order-row" data-row="${row}">${escapeHtml(rowName(row))} (wynik ${rowTotal}, morale ${escapeHtml(morale.name)})</button>`;
+      })
+      .join('');
+  } else if (spec.kind === 'choose-unit') {
+    const opponent: PlayerId = 'ai';
+    prompt = spec.fallbackUsed
+      ? `Tryb zapasowy — wybierz wrogą jednostkę (${spec.damage} obr.):`
+      : `Wybierz wrogą jednostkę (${spec.damage} obr.${spec.heroMaxDamage !== undefined ? `, bohaterowi maks. ${spec.heroMaxDamage}` : ''}):`;
+    buttons = spec.candidates
+      .map(({ row, cardUid }) => {
+        const card = state.sides[opponent].board[row].find(
+          (c) => c.uid === cardUid,
+        );
+        if (!card) return '';
+        const targetDef = cardDefinition(card);
+        const strength = scoreBattleCard(state, opponent, row, card);
+        return `<button type="button" class="action-pill selection-option" data-action="choose-hidden-order-unit" data-row="${row}" data-card-uid="${escapeHtml(cardUid)}">${escapeHtml(targetDef.name)} — ${escapeHtml(rowName(row))} (siła ${strength})</button>`;
+      })
+      .join('');
+  }
+
+  return `<div class="selection-panel hidden-order-activation-panel" role="group" aria-label="Aktywacja Ukrytego rozkazu"><div class="activation-panel-head">${artThumb}<div><strong>📜 Aktywacja: ${escapeHtml(def?.name ?? pending.definitionId)}</strong><span class="selection-card-desc">${escapeHtml(def?.desc ?? '')}</span></div></div><span class="activation-prompt">${escapeHtml(prompt)}</span><div class="selection-group">${buttons}</div></div>`;
+}
+
 function retaliationPanelMarkup(state: BattleState): string {
   const pending = state.pendingFortificationRetaliation;
   if (!pending || pending.chooser !== 'player') return '';
@@ -433,6 +621,9 @@ function laneMarkup(
   const badges = [
     side.horn[row] ? '<span class="lane-pill lane-horn">📯 +2</span>' : '',
     moraleBadge,
+    (side.rowBonus?.[row] ?? 0) > 0
+      ? `<span class="lane-pill lane-row-bonus">📜 +${escapeHtml(side.rowBonus[row])}</span>`
+      : '',
     side.rowDebuff[row] > 0
       ? `<span class="lane-pill lane-debuff">☣️-${escapeHtml(side.rowDebuff[row])}</span>`
       : '',
@@ -532,6 +723,7 @@ function playCardAction(
     actor: 'player',
     cardUid,
     row: selection.row,
+    ...(selection.playAsBluff ? { playAsBluff: true } : {}),
     ...(selection.targetCardUid
       ? { targetCardUid: selection.targetCardUid }
       : {}),
@@ -806,25 +998,30 @@ function playSelectionMarkup(
   if (!selectedCard) return '';
   const definition = cardDefinition(selectedCard);
   const ability = definition.ability;
+  const isBluffMode = selection.playAsBluff === true;
+  const isRealHiddenOrder = definition.hiddenOrder === true && !isBluffMode;
+  const isRecon = definition.hiddenOrderCounter === true && !isBluffMode;
   const controls: string[] = [];
 
-  const availableRows = getPlayableRows(definition);
-  if (availableRows.length > 1) {
-    controls.push(
-      `<div class="selection-group" aria-label="Wybierz rząd">${availableRows
-        .map((row) =>
-          selectionButton(
-            'choose-row',
-            rowName(row),
-            row,
-            selection.row === row,
-          ),
-        )
-        .join('')}</div>`,
-    );
+  if (!isBluffMode && !isRealHiddenOrder) {
+    const availableRows = getPlayableRows(definition, state, 'player');
+    if (availableRows.length > 1) {
+      controls.push(
+        `<div class="selection-group" aria-label="Wybierz rząd">${availableRows
+          .map((row) =>
+            selectionButton(
+              'choose-row',
+              rowName(row),
+              row,
+              selection.row === row,
+            ),
+          )
+          .join('')}</div>`,
+      );
+    }
   }
 
-  if (ability === 'hist_markietanka') {
+  if (!isBluffMode && ability === 'hist_markietanka') {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz wsparcie">${selectionButton('choose-market', '💥 +1 Proch', 'powder', selection.marketChoice === 'powder', state.sides.player.powder >= 3)}${selectionButton('choose-market', '🕶️ Podejrzyj odwód', 'scout', selection.marketChoice === 'scout')}</div>`,
     );
@@ -836,7 +1033,7 @@ function playSelectionMarkup(
     selectedCardUid,
   );
 
-  if (ability === 'hist_galeon' && state.terrainId === 'port') {
+  if (!isBluffMode && ability === 'hist_galeon' && state.terrainId === 'port') {
     const hasExchange = exchangeCandidates.length > 0;
     const noPortOption = state.sides.player.powder >= 3 && !hasExchange;
     controls.push(
@@ -844,7 +1041,9 @@ function playSelectionMarkup(
     );
   }
 
-  const effectTargets = getCardTargetCandidates(state, 'player', definition);
+  const effectTargets = isBluffMode
+    ? []
+    : getCardTargetCandidates(state, 'player', definition);
   if (effectTargets.length > 0) {
     const multiTarget = isMultiTargetCard(definition);
     controls.push(
@@ -863,7 +1062,9 @@ function playSelectionMarkup(
     );
   }
 
-  const graveTargets = getGraveTargetCandidates(state, 'player', definition);
+  const graveTargets = isBluffMode
+    ? []
+    : getGraveTargetCandidates(state, 'player', definition);
   if (graveTargets.length > 0) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz jednostkę z cmentarza">${graveTargets
@@ -885,6 +1086,7 @@ function playSelectionMarkup(
     selectedCardUid,
   );
   if (
+    !isBluffMode &&
     discardCandidates.length > 0 &&
     (ability === 'hist_pasek' ||
       (ability === 'hist_tatarzy_kr' && effectTargets.length > 0))
@@ -903,7 +1105,7 @@ function playSelectionMarkup(
     );
   }
 
-  if (ability === 'hist_herreruelos' && selection.targetCardUid) {
+  if (!isBluffMode && ability === 'hist_herreruelos' && selection.targetCardUid) {
     const positions = getHerreruelosPositions(
       state,
       'player',
@@ -926,6 +1128,7 @@ function playSelectionMarkup(
   }
 
   if (
+    !isBluffMode &&
     ability === 'hist_kontrmarsz' &&
     (selection.targetCardUids?.length ?? 0) > 0
   ) {
@@ -961,6 +1164,7 @@ function playSelectionMarkup(
   }
 
   if (
+    !isBluffMode &&
     ability === 'hist_galeon' &&
     selection.portChoice === 'exchange' &&
     exchangeCandidates.length > 0
@@ -979,7 +1183,7 @@ function playSelectionMarkup(
     );
   }
 
-  if (ability === 'hist_cabinet_noir' && exchangeCandidates.length > 0) {
+  if (!isBluffMode && ability === 'hist_cabinet_noir' && exchangeCandidates.length > 0) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz kartę do wymiany">${exchangeCandidates
         .map((instance) =>
@@ -994,14 +1198,11 @@ function playSelectionMarkup(
     );
   }
 
-  const salwaTargets = doesPlayTriggerSalwa(
-    state,
-    'player',
-    definition,
-    selection.row,
-  )
-    ? getCardTargetCandidates(state, 'player', definition, { salwa: true })
-    : [];
+  const salwaTargets =
+    !isBluffMode &&
+    doesPlayTriggerSalwa(state, 'player', definition, selection.row)
+      ? getCardTargetCandidates(state, 'player', definition, { salwa: true })
+      : [];
   if (salwaTargets.length > 1) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz cel Salwy">${salwaTargets
@@ -1018,6 +1219,7 @@ function playSelectionMarkup(
   }
 
   if (
+    !isBluffMode &&
     canSpendFireBoost(
       state,
       'player',
@@ -1031,7 +1233,7 @@ function playSelectionMarkup(
     );
   }
 
-  if (canPlayToReserve(state, 'player', definition)) {
+  if (!isBluffMode && canPlayToReserve(state, 'player', definition)) {
     controls.push(
       `<div class="selection-group">${selectionButton('choose-reserve', '🕶️ Odwód → Walka Wręcz', 'close', selection.targetCardUid === 'RESERVE' && selection.row === 'close')}${selectionButton('choose-reserve', '🕶️ Odwód → Dystans', 'ranged', selection.targetCardUid === 'RESERVE' && selection.row === 'ranged')}</div>`,
     );
@@ -1043,19 +1245,50 @@ function playSelectionMarkup(
     selectedCardUid,
     selection,
   );
-  const isSpy = definition.ability === 'spy';
-  const targetSideLabel = definition.fortification
-    ? 'Slot Umocnienia'
-    : isSpy
-      ? `${rowName(selection.row)} wroga`
-      : rowName(selection.row);
-  const metaMarkup = `<div class="selection-meta"><span class="selection-target-row">${definition.fortification ? '🛡️' : isSpy ? '🎯' : '📍'} ${definition.fortification ? 'Cel' : 'Rząd'}: <b>${escapeHtml(targetSideLabel)}</b></span>${definition.desc ? `<span class="selection-card-desc">${escapeHtml(definition.desc)}</span>` : ''}</div>`;
+  const canBluff = canPlayCardAsBluff(state, 'player', selectedCard);
+  const isSpy = !isBluffMode && definition.ability === 'spy';
+  const targetSideLabel =
+    isBluffMode || isRealHiddenOrder
+      ? 'Slot rozkazu (zakryta)'
+      : definition.fortification
+        ? 'Slot Umocnienia'
+        : isRecon && !doesReconNeedRowChoice(state, 'player')
+          ? 'Slot rozkazu wroga'
+          : isSpy
+            ? `${rowName(selection.row)} wroga`
+            : rowName(selection.row);
+  const metaMarkup = `<div class="selection-meta"><span class="selection-target-row">${isBluffMode ? '🎭' : isRealHiddenOrder ? '📜' : isRecon ? '👁️' : definition.fortification ? '🛡️' : isSpy ? '🎯' : '📍'} ${isBluffMode || isRealHiddenOrder || isRecon || definition.fortification ? 'Cel' : 'Rząd'}: <b>${escapeHtml(targetSideLabel)}</b></span>${definition.desc ? `<span class="selection-card-desc">${escapeHtml(definition.desc)}</span>` : ''}</div>`;
+  const playLabel = isBluffMode
+    ? '🎭 Zagraj jako Pusty rozkaz'
+    : isRealHiddenOrder
+      ? '📜 Zagraj zakryty rozkaz'
+      : 'Zagraj';
+  const bluffSwitchButton =
+    !definition.hiddenOrder
+      ? isBluffMode
+        ? `<button type="button" class="action-pill selection-option" data-action="toggle-bluff-mode" aria-label="Tryb normalny">Tryb normalny</button>`
+        : `<button type="button" class="action-pill selection-option" data-action="toggle-bluff-mode" aria-label="Pusty rozkaz (blef)"${canBluff ? '' : ' disabled'}>🎭 Pusty rozkaz (blef)</button>`
+      : '';
   controls.push(
-    `<div class="selection-group selection-actions">${selectionButton('play-selected', 'Zagraj', undefined, false, !canPlay)}${selectionButton('cancel-selection', 'Anuluj', undefined, false)}</div>`,
+    `<div class="selection-group selection-actions">${selectionButton('play-selected', playLabel, undefined, false, !canPlay)}${bluffSwitchButton}${selectionButton('cancel-selection', 'Anuluj', undefined, false)}</div>`,
   );
 
   const previewMarkup = canPlay
     ? (() => {
+        if (isBluffMode) {
+          const bluffDesc = describeBluffPlay(definition);
+          return `<div class="action-preview hidden-order-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku · Pusty rozkaz (blef)</strong><ul>${bluffDesc.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>`;
+        }
+        if (isRealHiddenOrder) {
+          const orderDesc = describeHiddenOrderPlay(state, definition);
+          return orderDesc
+            ? `<div class="action-preview hidden-order-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku · Ukryty rozkaz</strong><ul>${orderDesc.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>`
+            : '';
+        }
+        if (isRecon) {
+          const reconDesc = describeReconPlay(state, 'player', selection.row);
+          return `<div class="action-preview hidden-order-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku · Zwiad i podsłuch</strong><ul>${reconDesc.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>`;
+        }
         const plannedAction = playCardAction(selectedCardUid, selection);
         const preview = previewBattleAction(state, plannedAction);
         const formatDelta = (delta: number) =>
@@ -1103,15 +1336,22 @@ function animateArtilleryShot(
   root: HTMLElement,
   sourceUid: string,
   targetUid: string | null,
-  options?: { intercepted?: boolean; directFortification?: boolean; targetSide?: PlayerId },
+  options?: {
+    intercepted?: boolean;
+    directFortification?: boolean;
+    directHiddenOrder?: boolean;
+    targetSide?: PlayerId;
+  },
 ): void {
   const targetSide = options?.targetSide ?? 'ai';
   const source = root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(sourceUid)}"]`);
   const target = options?.directFortification
     ? root.querySelector<HTMLElement>(`.fortification-slot[data-side="${targetSide}"]`)
-    : targetUid
-      ? root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`)
-      : null;
+    : options?.directHiddenOrder
+      ? root.querySelector<HTMLElement>(`.hidden-order-slot[data-side="${targetSide}"]`)
+      : targetUid
+        ? root.querySelector<HTMLElement>(`.board-card[data-card-uid="${CSS.escape(targetUid)}"]`)
+        : null;
   if (!source || !target) return;
   const from = source.getBoundingClientRect();
   const to = target.getBoundingClientRect();
@@ -1851,6 +2091,7 @@ export function renderBattleScreen(
   confirmation: BattleConfirmation | null = null,
   mulliganSelected: ReadonlySet<string> = new Set(),
   bribeSelection: BribeSelection | null = null,
+  inspectedHiddenOrder: PlayerId | null = null,
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -2001,17 +2242,18 @@ export function renderBattleScreen(
     </header>
     <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
-      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}${state.sides.ai.passed ? ' side-passed' : ''}" id="enemyHalf">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
+      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}${state.sides.ai.passed ? ' side-passed' : ''}" id="enemyHalf"><div class="board-slots-bar">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${hiddenOrderSlotMarkup(state, 'ai', artilleryTargetSourceUid, inspectedHiddenOrder)}</div>${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
       <div class="center-strip${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}"><span class="ticker-text">${state.phase === 'AI_TURN' ? `⏳ Wróg wykonuje ruch… · <span id="roundBadge">Runda ${state.round}</span>` : battleContext ? `⚔️ ${escapeHtml(battleContext)} · <span id="roundBadge">Runda ${state.round}</span>` : `📜 <span id="roundBadge">Runda ${state.round}</span>`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
-      <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${fortificationSlotMarkup(state, 'player')}${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
+      <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf"><div class="board-slots-bar">${fortificationSlotMarkup(state, 'player')}${hiddenOrderSlotMarkup(state, 'player', undefined, inspectedHiddenOrder)}</div>${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
     </main>
     <footer class="player-console">
       <div class="player-bar">
         ${sideHeaderMarkup(state, 'player')}
-        <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
+        <div class="player-actions">${roundAction}${canUseLeader(state, 'player') ? '<button type="button" class="action-pill" data-action="use-leader">👑 Użyj Dowódcy</button>' : ''}<button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed || state.pendingHiddenOrderActivation !== null || state.pendingFortificationRetaliation !== null ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button></div>
       </div>
       ${mulliganMarkup(state, mulliganSelected)}
+      ${hiddenOrderActivationPanelMarkup(state)}
       ${retaliationPanelMarkup(state)}
       ${bribePanelMarkup(state, bribeSelection)}
       ${orderSelectionMarkup(state)}
@@ -2054,6 +2296,7 @@ export function mountBattleScreen(
   let selection: PlaySelection | null = null;
   let confirmation: BattleConfirmation | null = null;
   let bribeSelection: BribeSelection | null = null;
+  let inspectedHiddenOrder: PlayerId | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
@@ -2075,6 +2318,7 @@ export function mountBattleScreen(
       confirmation,
       mulliganSelected,
       bribeSelection,
+      inspectedHiddenOrder,
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -2142,6 +2386,7 @@ export function mountBattleScreen(
     selection = null;
     confirmation = null;
     bribeSelection = null;
+    inspectedHiddenOrder = null;
     errorMessage = '';
     render();
 
@@ -2157,6 +2402,7 @@ export function mountBattleScreen(
       );
       animateLeaderEvents(root, dispatchedEvents, snapshot.preBoardRects);
       animateMercenaryAndPolishEvents(root, dispatchedEvents, snapshot, action);
+      animateHiddenOrderEvents(root, dispatchedEvents, snapshot, action);
     }
     for (const visual of explosionVisuals) {
       animateLogisticsExplosion(
@@ -2241,6 +2487,8 @@ export function mountBattleScreen(
       }
       case 'cancel-selection':
         confirmation = null;
+        selectedCardUid = null;
+        selection = null;
         render();
         return;
       case 'maneuver-move':
@@ -2304,6 +2552,85 @@ export function mountBattleScreen(
           dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', targetFortification: true });
         }
         return;
+      case 'choose-artillery-hidden-order':
+        if (selection?.artillerySourceUid && state.sides.ai.hiddenOrder) {
+          const intercepted = state.sides.ai.fortification !== null;
+          animateArtilleryShot(root, selection.artillerySourceUid, null, {
+            directHiddenOrder: true,
+            intercepted,
+          });
+          const sourceCardUid = selection.artillerySourceUid;
+          selection = null;
+          dispatch({
+            type: 'FIRE_ARTILLERY',
+            actor: 'player',
+            sourceCardUid,
+            target: 'ai',
+            targetHiddenOrder: true,
+          });
+        }
+        return;
+      case 'inspect-hidden-order': {
+        const side = control.dataset.side;
+        if (side === 'player' || side === 'ai') {
+          inspectedHiddenOrder = inspectedHiddenOrder === side ? null : side;
+          render();
+        }
+        return;
+      }
+      case 'choose-hidden-order-row':
+        if (
+          state.pendingHiddenOrderActivation?.owner === 'player' &&
+          isBattleRow(control.dataset.row)
+        ) {
+          dispatch({
+            type: 'RESOLVE_HIDDEN_ORDER',
+            actor: 'player',
+            targetRow: control.dataset.row,
+          });
+        }
+        return;
+      case 'choose-hidden-order-unit':
+        if (
+          state.pendingHiddenOrderActivation?.owner === 'player' &&
+          isBattleRow(control.dataset.row) &&
+          control.dataset.cardUid
+        ) {
+          dispatch({
+            type: 'RESOLVE_HIDDEN_ORDER',
+            actor: 'player',
+            targetRow: control.dataset.row,
+            targetCardUid: control.dataset.cardUid,
+          });
+        }
+        return;
+      case 'select-bluff': {
+        const uid = control.dataset.bluffCardUid ?? control.dataset.cardUid;
+        if (!uid) return;
+        const card = state.sides.player.hand.find((c) => c.uid === uid);
+        if (!card || !canPlayCardAsBluff(state, 'player', card)) return;
+        selectedCardUid = uid;
+        selection = { row: 'close', playAsBluff: true };
+        bribeSelection = null;
+        confirmation = null;
+        inspectedHiddenOrder = null;
+        errorMessage = '';
+        render();
+        return;
+      }
+      case 'toggle-bluff-mode': {
+        if (!selectedCardUid || !selection) return;
+        const card = state.sides.player.hand.find((c) => c.uid === selectedCardUid);
+        if (!card) return;
+        const nextBluff = !selection.playAsBluff;
+        if (nextBluff && !canPlayCardAsBluff(state, 'player', card)) return;
+        selection = {
+          row: nextBluff ? 'close' : getPlayableRows(cardDefinition(card), state, 'player')[0]!,
+          ...(nextBluff ? { playAsBluff: true } : {}),
+        };
+        render();
+        return;
+      }
       case 'choose-retaliation-target':
         if (control.dataset.cardUid && state.pendingFortificationRetaliation?.chooser === 'player') {
           dispatch({
@@ -2366,7 +2693,9 @@ export function mountBattleScreen(
         if (
           state.phase !== 'PLAYER_TURN' ||
           state.activePlayer !== 'player' ||
-          state.sides.player.passed
+          state.sides.player.passed ||
+          state.pendingHiddenOrderActivation !== null ||
+          state.pendingFortificationRetaliation !== null
         ) {
           return;
         }
@@ -2393,11 +2722,12 @@ export function mountBattleScreen(
           if (!instance) return;
           const definition = cardDefinition(instance);
           selection = {
-            row: getPlayableRows(definition)[0],
+            row: getPlayableRows(definition, state, 'player')[0]!,
           };
         } else {
           selection = null;
         }
+        inspectedHiddenOrder = null;
         errorMessage = '';
         render();
         return;
@@ -2694,6 +3024,7 @@ export function mountBattleScreen(
       selectedCardUid = null;
       selection = null;
       bribeSelection = null;
+      inspectedHiddenOrder = null;
       errorMessage = '';
       render();
     },
@@ -2707,6 +3038,7 @@ export function mountBattleScreen(
           {
             intercepted,
             directFortification: action.targetFortification === true,
+            directHiddenOrder: action.targetHiddenOrder === true,
             targetSide: 'player',
           },
         );

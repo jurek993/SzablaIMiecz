@@ -1766,5 +1766,23 @@ export const CARD_DATA = [
   },
   {
     "source": "historical", "faction": "neutral", "id": "hist_nt_kompania_najemna", "name": "Kompania najemna", "str": 7, "row": "agile", "poolGroup": "neutral", "ability": "mercenary_nt", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik"], "effectIcon": "💰", "factionKey": "neutral", "desc": "Najemnik (Walka Wręcz albo Dystans): wybierz rząd przy zagraniu. Test lojalności (maks. raz na rundę) i przekupienie działają normalnie.", "flavor": "Kapitan kompanii pyta tylko o dwie rzeczy: ile i kiedy."
+  },
+  {
+    "source": "historical", "faction": "poland", "id": "hist_pl_zasadzka_las", "name": "Zasadzka w lesie", "str": 0, "row": "special", "special": true, "poolGroup": "poland", "ability": "hidden_order_pl", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "poland", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 5 obrażeń wybranej wrogiej jednostce (bohaterowi maks. 4). Na terenie Las: 7 obrażeń (bohaterowi maks. 5). Brak legalnego celu: przepada na cmentarz.", "flavor": "Las milczał za długo."
+  },
+  {
+    "source": "historical", "faction": "france", "id": "hist_fr_pajeczyna_richelieu", "name": "Pajęczyna Richelieugo", "str": 0, "row": "special", "special": true, "poolGroup": "france", "ability": "hidden_order_fr", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "france", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji obniża morale wybranego wrogiego rzędu o 2, a właściciel dobiera 1 kartę.", "flavor": "Kardynał nie wysyłał armii. Wysyłał listy."
+  },
+  {
+    "source": "historical", "faction": "spain", "id": "hist_es_emboscada", "name": "Emboscada", "str": 0, "row": "special", "special": true, "poolGroup": "spain", "ability": "hidden_order_es", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "spain", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 4 obrażenia wybranej wrogiej jednostce Dystansu albo Oblężenia i obniża morale jej rzędu o 1. Brak takich jednostek: 4 obrażenia dowolnej wrogiej jednostce i morale jej rzędu -1.", "flavor": "Droga była pusta. Za pusta."
+  },
+  {
+    "source": "historical", "faction": "ottoman", "id": "hist_os_rajd_akinci", "name": "Rajd akıncı", "str": 0, "row": "special", "special": true, "poolGroup": "ottoman", "ability": "hidden_order_os", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "ottoman", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji kradnie przeciwnikowi do 2 Prochu (właściciel zyskuje tyle samo, maks. 3, nadwyżka przepada) i zadaje 3 obrażenia wybranej wrogiej jednostce Oblężenia albo Dystansu (brak celu obrażeń: sama kradzież Prochu działa). Jeśli przeciwnik nie miał Prochu: zamiast tego 5 obrażeń wybranej wrogiej jednostce.", "flavor": "Przyszli po zapasy. Zostawili tylko kurz."
+  },
+  {
+    "source": "historical", "faction": "neutral", "id": "hist_nt_falszywy_odwrot", "name": "Fałszywy odwrót", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "hidden_order_nt", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "neutral", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji daje wybranemu własnemu rzędowi +4 do wyniku do końca rundy i morale tego rzędu +1.", "flavor": "Uciekają! …Dlaczego się odwracają?"
+  },
+  {
+    "source": "historical", "faction": "neutral", "id": "hist_nt_zwiad_podsluch", "name": "Zwiad i podsłuch", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "hidden_order_counter", "hiddenOrderCounter": true, "armTag": "Kontra", "effectIcon": "👁️", "factionKey": "neutral", "desc": "Kontra (zagrywana jawnie): przeciw Pustemu rozkazowi (blefowi) wysyła go na cmentarz i dobiera 1 kartę; przeciw prawdziwemu rozkazowi podnosi jego licznik o 1, daje +1 Proch (maks. 3) i odkrywa jego tożsamość dla właściciela Zwiadu do końca bitwy; bez zakrytej karty wroga daje +1 Proch (maks. 3) i morale wybranego własnego rzędu +1.", "flavor": "Jeden człowiek w krzakach wart jest kompanii."
   }
 ] as const;

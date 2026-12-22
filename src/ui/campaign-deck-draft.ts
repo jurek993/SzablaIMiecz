@@ -50,9 +50,13 @@ function formatSwapLimitNotice(
       return 'Możesz wybrać maksymalnie 1 frakcyjną kartę Najemnika.';
     case 'mercenary_total':
       return 'Możesz wybrać maksymalnie 2 karty Najemników w talii.';
+    case 'hidden_order_total':
+      return 'Możesz wybrać maksymalnie 1 Ukryty rozkaz w talii.';
+    case 'hidden_order_counter_total':
+      return 'Możesz wybrać maksymalnie 1 kartę Zwiad i podsłuch w talii.';
     case 'combined_total':
     default:
-      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki, 2 Najemników, 1 Umocnienie (po 1 frakcyjnej każdego typu) i 5 nowych kart łącznie.';
+      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki, 2 Najemników, 1 Umocnienie, 1 Ukryty rozkaz, 1 Zwiad i podsłuch (po 1 frakcyjnej każdego typu) i 5 nowych kart łącznie.';
   }
 }
 

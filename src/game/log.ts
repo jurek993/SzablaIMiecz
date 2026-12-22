@@ -86,8 +86,12 @@ function cardNamesByUid(state: BattleState): Map<string, string> {
       ...(side.fortification
         ? [{ uid: side.fortification.uid, definitionId: side.fortification.definitionId }]
         : []),
+      ...(side.hiddenOrder
+        ? [{ uid: side.hiddenOrder.uid, definitionId: side.hiddenOrder.definitionId }]
+        : []),
     ];
     for (const card of cards) {
+      if (card.definitionId === '__hidden_order_unknown__') continue;
       const definition = cardDefinitions.get(card.definitionId);
       if (!definition) {
         throw new RangeError(`Unknown card definition: ${card.definitionId}`);
@@ -105,6 +109,9 @@ function cardName(names: Map<string, string>, uid: string): string {
 }
 
 function definitionName(definitionId: string): string {
+  if (definitionId === '__hidden_order_unknown__') {
+    return 'Zakryty rozkaz';
+  }
   const definition = cardDefinitions.get(definitionId);
   if (!definition) {
     throw new RangeError(`Unknown card definition: ${definitionId}`);
@@ -138,7 +145,7 @@ function describeEvent(
     case 'powder-changed':
       return event.overflow
         ? `${playerName(event.actor)}: Proch na suficie, nadwyżka przepada (${event.powder}/3).`
-        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : event.reason === 'fortification' ? ' (Umocnienie)' : event.reason === 'mercenary' ? ' (Wołosi)' : ''}, ma ${event.powder}/3.`;
+        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : event.reason === 'fortification' ? ' (Umocnienie)' : event.reason === 'mercenary' ? ' (Wołosi)' : event.reason === 'hidden-order' ? ' (Rajd akıncı)' : event.reason === 'recon' ? ' (Zwiad)' : ''}, ma ${event.powder}/3.`;
     case 'mercenary-loyalty-tested': {
       const name = definitionName(event.definitionId);
       if (event.outcome === 'wavered') {
@@ -198,6 +205,40 @@ function describeEvent(
       return `${playerName(event.actor)} łamie Róg ${playerName(event.target)} w ${rowLocative(event.row)}.`;
     case 'row-debuff-changed':
       return `Osłabienie ${playerName(event.target)} w ${rowLocative(event.row)}: ${deltaText(event.delta)} (${event.rowDebuff}).`;
+    case 'row-bonus-changed':
+      return `${playerName(event.target)}: ${rowName(event.row)} zyskuje ${deltaText(event.delta)} do wyniku do końca rundy.`;
+    case 'hidden-order-played':
+      return event.actor === 'ai'
+        ? 'Przeciwnik zagrywa zakryty rozkaz.'
+        : 'Gracz zagrywa zakryty rozkaz.';
+    case 'hidden-order-ticked':
+      return `Licznik rozkazu (${event.owner === 'ai' ? 'Przeciwnik' : 'Gracz'}): ${event.counter}.`;
+    case 'hidden-order-pending':
+      return `Aktywacja rozkazu (${playerName(event.owner)}): ${definitionName(event.definitionId)} — wybór celu.`;
+    case 'hidden-order-activated':
+      return `Aktywacja rozkazu (${playerName(event.owner)}): ${definitionName(event.definitionId)}${event.targetRow ? ` (${rowName(event.targetRow)})` : ''}.`;
+    case 'hidden-order-fizzled':
+      return `Rozkaz bez celu przepada (${definitionName(event.definitionId)}).`;
+    case 'hidden-order-bluff-returned':
+      return 'Pusty rozkaz wraca na rękę.';
+    case 'hidden-order-expired':
+      return `Ukryty rozkaz (${playerName(event.owner)}) przepada bez efektu wraz z końcem bitwy.`;
+    case 'hidden-order-damaged':
+      return `${playerName(event.actor)} trafia zakryty rozkaz (${playerName(event.target)}): -${event.amount}, Wytrzymałość ${event.durabilityAfter}/${event.maxDurability}.`;
+    case 'hidden-order-destroyed':
+      return event.isBluff
+        ? `Zakryty rozkaz zniszczony: odkryto Pusty rozkaz (${definitionName(event.definitionId)}) — trafia na cmentarz.`
+        : `Zakryty rozkaz zniszczony: odkryto ${definitionName(event.definitionId)} — trafia na cmentarz.`;
+    case 'hidden-order-recon':
+      if (event.outcome === 'bluff-destroyed') {
+        return `Zwiad i podsłuch (${playerName(event.actor)}): ujawniono Pusty rozkaz — trafia na cmentarz, ${playerName(event.actor)} dobiera 1 kartę.`;
+      }
+      if (event.outcome === 'order-revealed') {
+        return event.actor === 'player' && event.definitionId
+          ? `Zwiad i podsłuch: odkryto ${definitionName(event.definitionId)}, licznik rośnie do ${event.newCounter}.`
+          : `Zwiad i podsłuch (${playerName(event.actor)}): licznik rozkazu rośnie do ${event.newCounter}, tożsamość odkryta dla właściciela Zwiadu.`;
+      }
+      return `Zwiad i podsłuch (${playerName(event.actor)}): brak zakrytej karty — +1 Proch i morale ${event.row ? rowGenitive(event.row) : ''} +1.`;
     case 'card-returned':
       return `${cardName(names, event.cardUid)} wraca na rękę ${playerName(event.actor)}.`;
     case 'card-discarded':
@@ -305,6 +346,7 @@ export function classifyBattleEvent(event: BattleEvent): {
     case 'boar-fled':
       return { icon: '💀', tone: 'death' };
     case 'card-boosted':
+    case 'row-bonus-changed':
     case 'unit-revived':
     case 'boar-helped':
       return { icon: '✨', tone: 'boost' };
@@ -319,7 +361,20 @@ export function classifyBattleEvent(event: BattleEvent): {
       };
     case 'order-selected':
     case 'order-triggered':
-      return { icon: '📣', tone: 'order' };
+    case 'hidden-order-played':
+    case 'hidden-order-ticked':
+    case 'hidden-order-pending':
+    case 'hidden-order-activated':
+    case 'hidden-order-bluff-returned':
+      return { icon: '📜', tone: 'order' };
+    case 'hidden-order-damaged':
+      return { icon: '💥', tone: 'damage' };
+    case 'hidden-order-destroyed':
+    case 'hidden-order-fizzled':
+    case 'hidden-order-expired':
+      return { icon: '💀', tone: 'death' };
+    case 'hidden-order-recon':
+      return { icon: '👁️', tone: 'order' };
     case 'leader-used':
       return { icon: '👑', tone: 'order' };
     case 'weather-changed':
@@ -425,8 +480,20 @@ export function groupBattleLogEntries(
       pushGroup('round', 'ROZSTRZYGNIĘCIE', false, visual, 'round-end');
       continue;
     }
-    if (event.type === 'card-played' || event.type === 'fortification-played') {
+    if (
+      event.type === 'card-played' ||
+      event.type === 'fortification-played' ||
+      event.type === 'hidden-order-played'
+    ) {
       pushGroup(event.actor, sideBadge(event.actor), true, visual, 'card-play');
+      continue;
+    }
+    if (
+      event.type === 'hidden-order-activated' ||
+      event.type === 'hidden-order-fizzled' ||
+      event.type === 'hidden-order-bluff-returned'
+    ) {
+      pushGroup(event.owner, sideBadge(event.owner), false, visual, 'action');
       continue;
     }
     if (
