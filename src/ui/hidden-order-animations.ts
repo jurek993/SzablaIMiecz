@@ -2,6 +2,7 @@ import { CARD_DEFINITIONS } from '../content/cards';
 import type { BattleAction, BattleEvent, BattleRow, PlayerId } from '../game/battle';
 import { getOptionalGraphicUrl } from './artwork';
 import type { BoardAnimationSnapshot } from './mercenary-animations';
+import { getBattleBannerQueue } from './toast-queue';
 
 const cardDefinitions = new Map(
   CARD_DEFINITIONS.map((definition) => [definition.id, definition]),
@@ -51,24 +52,13 @@ function showOrderBanner(
   tone: 'order' | 'bluff' | 'recon',
   durationMs = 800,
 ): void {
-  const battlefield = root.querySelector<HTMLElement>('.battlefield');
-  if (!battlefield) return;
-  battlefield
-    .querySelectorAll('.order-activation-banner')
-    .forEach((node) => node.remove());
-  const banner = document.createElement('div');
-  banner.className = `order-activation-banner banner-tone-${tone}`;
-  banner.setAttribute('aria-hidden', 'true');
-  const titleEl = document.createElement('strong');
-  titleEl.textContent = title;
-  const subEl = document.createElement('span');
-  subEl.textContent = subtitle;
-  banner.append(titleEl, subEl);
-  battlefield.append(banner);
-  globalThis.setTimeout(
-    () => banner.remove(),
-    isReducedMotion() ? Math.min(450, durationMs) : durationMs,
-  );
+  getBattleBannerQueue(root).enqueue({
+    kind: 'order',
+    title,
+    subtitle,
+    tone,
+    durationMs,
+  });
 }
 
 function slotCenter(
@@ -328,13 +318,30 @@ export function animateHiddenOrderEvents(
       const slot = root.querySelector<HTMLElement>(
         `.hidden-order-slot[data-side="${event.owner}"]`,
       );
+      const center = slotCenter(root, event.owner, rootBounds);
       slot?.classList.add('order-slot-activating');
+      if (center && !reduced) {
+        const art = getOptionalGraphicUrl(event.definitionId);
+        const flipCard = document.createElement('div');
+        flipCard.className = 'order-reveal-burst order-flip-500';
+        flipCard.setAttribute('aria-hidden', 'true');
+        flipCard.style.left = `${center.x}px`;
+        flipCard.style.top = `${center.y}px`;
+        if (art) {
+          const img = document.createElement('img');
+          img.src = art;
+          img.alt = '';
+          flipCard.append(img);
+        }
+        root.append(flipCard);
+        globalThis.setTimeout(() => flipCard.remove(), 520);
+      }
       showOrderBanner(
         root,
         `📜 ${def?.name ?? 'Ukryty rozkaz'}`,
-        event.owner === 'player' ? 'Wybierz cel aktywacji!' : 'Aktywacja rozkazu wroga!',
+        event.owner === 'player' ? 'Wybierz cel na planszy!' : 'Aktywacja rozkazu wroga!',
         'order',
-        850,
+        800,
       );
       globalThis.setTimeout(() => slot?.classList.remove('order-slot-activating'), 850);
     } else if (event.type === 'hidden-order-activated') {

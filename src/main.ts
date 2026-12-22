@@ -611,13 +611,24 @@ function startBattle(
     (finalView) => {
       battleController?.destroy();
       battleController = null;
-      clearBattleState(localStorage);
-      if (onComplete) onComplete(finalView);
-      else renderMainMenu();
+      if (finalView.phase === 'MATCH_END') {
+        clearBattleState(localStorage);
+        if (onComplete) onComplete(finalView);
+        else renderMainMenu();
+      } else {
+        // Mid-battle exit: preserve saved battle state for resume
+        renderMainMenu();
+      }
     },
     exitLabel,
     boardId,
     battleContext,
+    () => {
+      battleController?.destroy();
+      battleController = null;
+      clearBattleState(localStorage);
+      startBattle(options, onComplete, exitLabel, boardId, battleContext);
+    },
   );
 
   // Preload battle deck & portrait graphics with a progress bar (max 3s)

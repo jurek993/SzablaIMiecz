@@ -564,6 +564,14 @@ export function groupBattleLogEntries(
       pushGroup(event.owner, sideBadge(event.owner), false, visual, 'action');
       continue;
     }
+    if (event.type === 'hidden-order-recon') {
+      pushGroup(event.actor, sideBadge(event.actor), false, visual, 'action');
+      continue;
+    }
+    if (event.type === 'hidden-order-destroyed') {
+      pushGroup(event.target, sideBadge(event.target), false, visual, 'action');
+      continue;
+    }
     if (
       event.type === 'order-selected' ||
       event.type === 'leader-used' ||

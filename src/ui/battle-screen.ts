@@ -4,7 +4,6 @@ import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import {
   availableManeuverActions,
   canUseLeader,
-  getHiddenOrderActivationSpec,
   getMulliganLimit,
 } from '../game/battle';
 import type {
@@ -79,6 +78,17 @@ import {
   captureBoardAnimationSnapshot,
   type BoardAnimationSnapshot,
 } from './mercenary-animations';
+import {
+  resolveBoardTargetingContext,
+  TARGET_CROSSHAIR_SVG,
+  targetRefKey,
+  type BoardTargetRef,
+  type BoardTargetingContext,
+} from './battle-targeting';
+import {
+  destroyBattleBannerQueue,
+  getBattleBannerQueue,
+} from './toast-queue';
 
 const rows: readonly {
   id: BattleRow;
@@ -173,6 +183,8 @@ function cardMarkup(
   mulliganSelected = false,
   handIndex = 0,
   handCount = 1,
+  targeting: BoardTargetingContext | null = null,
+  carryoverUids?: ReadonlySet<string>,
 ): string {
   const definition = cardDefinition(instance);
   const faction = factionDefinitions.get(definition.faction);
@@ -319,24 +331,40 @@ function cardMarkup(
     const cardBtn = `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'aria-disabled="true"' : ''} ${cardTitle} ${fanStyle}>${contents}</button>`;
     return `<div class="hand-card-wrap${instance.uid === selectedCardUid ? ' is-selected' : ''}">${cardBtn}</div>`;
   }
-  if (player === 'ai' && artillerySourceUid) {
-    const artilleryStatus = getArtilleryFireStatus(
-      state,
-      'player',
-      artillerySourceUid,
-    );
-    const isTarget =
-      artilleryStatus.canFire &&
-      artilleryStatus.targets.some((target) => target.uid === instance.uid);
-    if (isTarget) {
-      const shotPreview = describeArtilleryShotPreview(
-        state,
-        'player',
-        artillerySourceUid,
-        { row, cardUid: instance.uid },
-      );
-      return `<button type="button" class="${classes} artillery-target-card${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(shotPreview.text)}" aria-label="${escapeHtml(shotPreview.text)}"><span class="artillery-target-preview">${escapeHtml(shotPreview.shortText)}</span>${contents}${artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span class="artillery-target-warning">Morale oblężenia −1</span>' : ''}</button>`;
+  if (row !== null && targeting?.active) {
+    const isLegalCard = targeting.legalCardUids.has(instance.uid);
+    const isSelectedTarget = targeting.selectedKey === `card:${instance.uid}`;
+    if (isLegalCard) {
+      let actionAttr = '';
+      let extraClasses = ' board-target-legal';
+      let quickPreview = '';
+      if (targeting.mode === 'artillery' && artillerySourceUid) {
+        const shotPreview = describeArtilleryShotPreview(
+          state,
+          'player',
+          artillerySourceUid,
+          { row, cardUid: instance.uid },
+        );
+        actionAttr = `data-side="ai" data-row="${row}" data-action="choose-artillery-target" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(shotPreview.text)}" aria-label="${escapeHtml(shotPreview.text)}"`;
+        extraClasses += ` artillery-target-card${shotPreview.intercepted ? ' artillery-behind-wall' : ''}`;
+        quickPreview = `<span class="artillery-target-preview">${escapeHtml(shotPreview.shortText)}</span>`;
+      } else if (targeting.mode === 'hidden-order-unit') {
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-hidden-order-unit" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel rozkazu: ${escapeHtml(definition.name)}"`;
+      } else if (targeting.mode === 'retaliation') {
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-retaliation-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel odwetu: ${escapeHtml(definition.name)}"`;
+      } else if (targeting.mode === 'card-unit') {
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}"`;
+      } else if (targeting.mode === 'salwa-unit') {
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-salwa-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel Salwy: ${escapeHtml(definition.name)}"`;
+      }
+      const popover =
+        isSelectedTarget && targeting.selectedPreview
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          : '';
+      return `<button type="button" class="${classes}${extraClasses}${isSelectedTarget ? ' board-target-selected' : ''}" ${actionAttr}>${TARGET_CROSSHAIR_SVG}${quickPreview}${contents}${popover}</button>`;
     }
+    const immuneHint = definition.hero ? 'Bohater: odporny na efekt' : '';
+    return `<div class="${classes} board-target-dimmed" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}"${immuneHint ? ` title="${escapeHtml(immuneHint)}"` : ''}>${contents}</div>`;
   }
   const strengthBreakdown = (() => {
     if (definition.traitor || definition.special) return '';
@@ -355,13 +383,18 @@ function cardMarkup(
     }
     return `Siła: ${strength} (${parts.join(', ')}). `;
   })();
-  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(strengthBreakdown + ([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name))}">${contents}</div>`;
+  const carryoverBadge =
+    carryoverUids?.has(instance.uid)
+      ? '<span class="carryover-badge" title="Jednostka zostaje na stole na kolejną rundę" aria-label="Zostaje między rundami">⚓</span>'
+      : '';
+  return `<div class="${classes}" data-side="${player}" data-row="${row}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(strengthBreakdown + ([definition.desc, definition.lore].filter(Boolean).join(' ') || definition.name))}">${contents}${carryoverBadge}</div>`;
 }
 
 function fortificationSlotMarkup(
   state: BattleView,
   player: PlayerId,
   artillerySourceUid?: string,
+  targeting: BoardTargetingContext | null = null,
 ): string {
   const side = state.sides[player];
   const fort = side.fortification;
@@ -418,7 +451,12 @@ function fortificationSlotMarkup(
         artillerySourceUid,
         { targetFortification: true },
       );
-      return `<button type="button" class="fortification-slot fort-active ${stageClass} fortification-true-target" data-side="ai" data-fort-state="active" data-fort-defense="${fort!.defense}" data-action="choose-artillery-fortification" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(name)}: ${escapeHtml(shotPreview.text)}">${inner}<span class="fort-target-preview">${escapeHtml(shotPreview.shortText)}</span></button>`;
+      const isSelected = targeting?.selectedKey === 'fort:ai';
+      const popover =
+        isSelected && targeting?.selectedPreview
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          : '';
+      return `<button type="button" class="fortification-slot fort-active ${stageClass} fortification-true-target board-target-legal${isSelected ? ' board-target-selected' : ''}" data-side="ai" data-fort-state="active" data-fort-defense="${fort!.defense}" data-action="choose-artillery-fortification" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(name)}: ${escapeHtml(shotPreview.text)}">${TARGET_CROSSHAIR_SVG}${inner}<span class="fort-target-preview">${escapeHtml(shotPreview.shortText)}</span>${popover}</button>`;
     }
   }
 
@@ -438,6 +476,7 @@ function hiddenOrderSlotMarkup(
   player: PlayerId,
   artillerySourceUid?: string,
   inspectedSide: PlayerId | null = null,
+  targeting: BoardTargetingContext | null = null,
 ): string {
   const side = state.sides[player];
   const order = side.hiddenOrder;
@@ -525,9 +564,18 @@ function hiddenOrderSlotMarkup(
         order.revealedToOpponent && revealedDef
           ? revealedDef.name
           : 'Zakryty rozkaz';
-      return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active hidden-order-target${urgentClass}${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="choose-artillery-hidden-order" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(targetLabel)}: ${escapeHtml(shotPreview.text)}">${cardBack}${revealedPill}<span class="order-target-preview">${escapeHtml(shotPreview.shortText)}</span></button></div>`;
+      const isSelected = targeting?.selectedKey === 'order:ai';
+      const popover =
+        isSelected && targeting?.selectedPreview
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          : '';
+      return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active hidden-order-target board-target-legal${isSelected ? ' board-target-selected' : ''}${urgentClass}${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="choose-artillery-hidden-order" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(targetLabel)}: ${escapeHtml(shotPreview.text)}">${TARGET_CROSSHAIR_SVG}${cardBack}${revealedPill}<span class="order-target-preview">${escapeHtml(shotPreview.shortText)}</span>${popover}</button></div>`;
     }
   }
+  const reconTargetClass =
+    player === 'ai' && targeting?.mode === 'recon-order'
+      ? ' board-target-legal board-target-selected'
+      : '';
 
   const tooltip =
     isOwner && revealedDef
@@ -543,70 +591,18 @@ function hiddenOrderSlotMarkup(
         ? `Odkryty rozkaz przeciwnika: ${revealedDef.name}, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`
         : `Zakryty rozkaz, licznik ${order.counter}, Wytrzymałość ${order.durability}/${order.maxDurability}`;
 
-  return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active${urgentClass}${!isOwner && order.revealedToOpponent ? ' hidden-order-revealed' : ''}" data-side="${player}" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="inspect-hidden-order" title="${escapeHtml(tooltip)}" aria-label="${escapeHtml(ariaLabel)}" aria-expanded="${inspectedSide === player}">${cardBack}${revealedPill}</button>${inspectPopover}</div>`;
+  return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active${urgentClass}${reconTargetClass}${!isOwner && order.revealedToOpponent ? ' hidden-order-revealed' : ''}" data-side="${player}" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="inspect-hidden-order" title="${escapeHtml(tooltip)}" aria-label="${escapeHtml(ariaLabel)}" aria-expanded="${inspectedSide === player}">${reconTargetClass ? TARGET_CROSSHAIR_SVG : ''}${cardBack}${revealedPill}</button>${inspectPopover}</div>`;
 }
 
-function hiddenOrderActivationPanelMarkup(state: BattleView): string {
-  const pending = state.pendingHiddenOrderActivation;
-  if (!pending || pending.owner !== 'player') return '';
-  const def = cardDefinitions.get(pending.definitionId);
-  const spec = getHiddenOrderActivationSpec(
-    state,
-    'player',
-    pending.definitionId,
-  );
-  const artwork = getOptionalGraphicUrl(pending.definitionId);
-  const artThumb = artwork
-    ? `<img class="activation-panel-art" src="${escapeHtml(artwork)}" alt="${escapeHtml(def?.name ?? 'Rozkaz')}" draggable="false">`
+function targetingBarMarkup(targeting: BoardTargetingContext): string {
+  if (!targeting.active) return '';
+  const confirmBtn = targeting.canConfirm
+    ? `<button type="button" class="action-pill targeting-confirm-btn" data-action="confirm-board-target">Potwierdź</button>`
     : '';
-
-  let buttons = '';
-  let prompt = 'Wybierz cel aktywacji rozkazu:';
-  if (spec.kind === 'choose-row') {
-    const sideLabel = spec.targetSide === 'ai' ? 'wroga' : 'własny';
-    prompt = `Wybierz ${sideLabel} rząd:`;
-    buttons = spec.rows
-      .map((row) => {
-        const morale = getMoraleInfo(state.sides[spec.targetSide].morale[row]);
-        const rowTotal = scoreBattleRow(state, spec.targetSide, row).total;
-        return `<button type="button" class="action-pill selection-option" data-action="choose-hidden-order-row" data-row="${row}">${escapeHtml(rowName(row))} (wynik ${rowTotal}, morale ${escapeHtml(morale.name)})</button>`;
-      })
-      .join('');
-  } else if (spec.kind === 'choose-unit') {
-    const opponent: PlayerId = 'ai';
-    prompt = spec.fallbackUsed
-      ? `Tryb zapasowy — wybierz wrogą jednostkę (${spec.damage} obr.):`
-      : `Wybierz wrogą jednostkę (${spec.damage} obr.${spec.heroMaxDamage !== undefined ? `, bohaterowi maks. ${spec.heroMaxDamage}` : ''}):`;
-    buttons = spec.candidates
-      .map(({ row, cardUid }) => {
-        const card = state.sides[opponent].board[row].find(
-          (c) => c.uid === cardUid,
-        );
-        if (!card) return '';
-        const targetDef = cardDefinition(card);
-        const strength = scoreBattleCard(state, opponent, row, card);
-        return `<button type="button" class="action-pill selection-option" data-action="choose-hidden-order-unit" data-row="${row}" data-card-uid="${escapeHtml(cardUid)}">${escapeHtml(targetDef.name)} — ${escapeHtml(rowName(row))} (siła ${strength})</button>`;
-      })
-      .join('');
-  }
-
-  return `<div class="selection-panel hidden-order-activation-panel" role="group" aria-label="Aktywacja Ukrytego rozkazu"><div class="activation-panel-head">${artThumb}<div><strong>📜 Aktywacja: ${escapeHtml(def?.name ?? pending.definitionId)}</strong><span class="selection-card-desc">${escapeHtml(def?.desc ?? '')}</span></div></div><span class="activation-prompt">${escapeHtml(prompt)}</span><div class="selection-group">${buttons}</div></div>`;
-}
-
-function retaliationPanelMarkup(state: BattleView): string {
-  const pending = state.pendingFortificationRetaliation;
-  if (!pending || pending.chooser !== 'player') return '';
-  const targetSide = state.sides[pending.targetSide];
-  const buttons = pending.candidateUids
-    .map((uid) => {
-      const card = targetSide.board[pending.row].find((c) => c.uid === uid);
-      if (!card) return '';
-      const def = cardDefinition(card);
-      const strength = scoreBattleCard(state, pending.targetSide, pending.row, card);
-      return `<button type="button" class="action-pill selection-option" data-action="choose-retaliation-target" data-card-uid="${escapeHtml(uid)}">${escapeHtml(def.name)} (siła ${strength})</button>`;
-    })
-    .join('');
-  return `<div class="selection-panel retaliation-panel" role="group" aria-label="Wybór celu odwetu Taboru janczarskiego"><strong>Tabor janczarski — remis siły! Wybierz cel odwetu (2 obrażenia):</strong><div class="selection-group">${buttons}</div></div>`;
+  const cancelBtn = targeting.canCancel
+    ? `<button type="button" class="action-pill targeting-cancel-btn" data-action="cancel-board-target">Anuluj</button>`
+    : '';
+  return `<div class="targeting-bar" role="status" aria-live="polite"><span class="targeting-bar-label">${TARGET_CROSSHAIR_SVG}<strong>${escapeHtml(targeting.prompt)}</strong></span><div class="targeting-bar-actions">${confirmBtn}${cancelBtn}</div></div>`;
 }
 
 function laneMarkup(
@@ -615,6 +611,8 @@ function laneMarkup(
   row: BattleRow,
   artillerySourceUid?: string,
   highlightedTarget?: { side: PlayerId; row: BattleRow } | null,
+  targeting: BoardTargetingContext | null = null,
+  carryoverUids?: ReadonlySet<string>,
 ): string {
   const side = state.sides[player];
   const rowInfo = rows.find((item) => item.id === row);
@@ -658,38 +656,51 @@ function laneMarkup(
     .map((instance) => {
       const def = cardDefinition(instance);
       const artilleryStatus =
-        player === 'player' && def.artillery
+        player === 'player' && def.artillery && !targeting?.active
           ? getArtilleryFireStatus(state, 'player', instance.uid)
           : null;
       const artilleryButton = artilleryStatus
-        ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(artilleryButtonTitle(artilleryStatus.reason))}" ${artilleryStatus.canFire ? '' : 'disabled'}>🎯 Celuj</button>`
+        ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(artilleryButtonTitle(artilleryStatus.reason))}" ${artilleryStatus.canFire ? '' : 'disabled'}><span>🎯 Celuj</span><small>${artilleryStatus.shotCost}💥 · ${instance.charges ?? def.charges ?? 0}</small></button>`
         : '';
       const bribeStatus =
-        player === 'ai' && def.mercenary && !artillerySourceUid
+        player === 'ai' && def.mercenary && !targeting?.active
           ? getMercenaryBribeStatus(state, 'player', row, instance.uid)
           : null;
       const bribeButton = bribeStatus
         ? `<button type="button" class="action-pill merc-bribe-btn" data-action="start-bribe" data-card-uid="${escapeHtml(instance.uid)}" data-row="${row}" title="${escapeHtml(bribeStatus.canBribe ? 'Przekup najemnika (odrzuć 1 kartę z ręki)' : (bribeStatus.blockMessage ?? 'Przekupienie niedostępne'))}" aria-label="Przekup ${escapeHtml(def.name)}${bribeStatus.canBribe ? '' : ` — ${escapeHtml(bribeStatus.blockMessage ?? 'niedostępne')}`}" ${bribeStatus.canBribe ? '' : 'disabled'}>💰 Przekup</button>`
         : '';
-      return cardMarkup(state, player, row, instance, null, artillerySourceUid) + artilleryButton + bribeButton;
+      return cardMarkup(state, player, row, instance, null, artillerySourceUid, false, 0, 1, targeting, carryoverUids) + artilleryButton + bribeButton;
     })
     .join('');
+  const isRowOrderTarget = targeting?.mode === 'hidden-order-row';
+  const rowKey = `${player}:${row}`;
+  const isLegalRow = isRowOrderTarget && targeting.legalRows.has(rowKey);
+  const isSelectedRow = isRowOrderTarget && targeting.selectedKey === `row:${rowKey}`;
+  const rowPreviewPopover =
+    isSelectedRow && targeting.selectedPreview
+      ? `<div class="target-preview-popover lane-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+      : '';
   const isHighlightedTarget =
     highlightedTarget?.side === player && highlightedTarget?.row === row;
   const rowClass = [
     player === 'ai' ? 'lane enemy-lane' : 'lane player-lane',
     isHighlightedTarget ? 'lane-target-highlight' : '',
+    isLegalRow ? 'lane-target-legal' : '',
+    isSelectedRow ? 'lane-target-selected' : '',
+    isRowOrderTarget && !isLegalRow ? 'lane-target-dimmed' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  const actionAttributes =
-    player === 'player'
+  const actionAttributes = isLegalRow
+    ? 'data-action="choose-hidden-order-row" role="button" tabindex="0"'
+    : player === 'player'
       ? 'data-action="play-row" role="button" tabindex="0"'
       : 'role="group"';
 
   return `<div class="${rowClass} ${weather}" data-side="${player}" data-row="${row}" ${actionAttributes} aria-label="${player === 'ai' ? 'Wróg' : 'Gracz'} — ${rowInfo.name}">
     <div class="lane-meta"><span class="lane-icon">${rowInfo.icon}</span><span class="lane-pts" id="pts-${player}-${row}" data-score="${score.total}">${score.total}</span><div class="lane-badges">${badges}</div></div>
     <div class="lane-cards" id="cards-${player}-${row}">${cards}</div>
+    ${isLegalRow ? TARGET_CROSSHAIR_SVG : ''}${rowPreviewPopover}
   </div>`;
 }
 
@@ -763,7 +774,8 @@ interface PlaySelection extends BattlePlaySelection {
 
 type BattleConfirmation =
   | { type: 'leader' }
-  | { type: 'order'; order: BattleOrder };
+  | { type: 'order'; order: BattleOrder }
+  | { type: 'exit-menu' };
 
 interface BribeSelection {
   targetCardUid: string;
@@ -915,7 +927,9 @@ function confirmationMarkup(
   const message =
     confirmation.type === 'leader'
       ? 'Użyć zdolności Dowódcy?'
-      : `Potwierdź rozkaz: ${orderDescriptions[confirmation.order].label}?`;
+      : confirmation.type === 'exit-menu'
+        ? 'Wyjść do menu? Zapis bitwy zostanie zachowany do wznowienia.'
+        : `Potwierdź rozkaz: ${orderDescriptions[confirmation.order].label}?`;
   const loyaltyWarnings =
     confirmation.type === 'leader'
       ? describeMercenaryLoyaltyWarnings(state, {
@@ -1103,20 +1117,17 @@ function playSelectionMarkup(
     : getCardTargetCandidates(state, 'player', definition);
   if (effectTargets.length > 0) {
     const multiTarget = isMultiTargetCard(definition);
-    controls.push(
-      `<div class="selection-group" aria-label="${ability === 'sp_white_flag' ? 'Wybierz do dwóch jednostek' : 'Wybierz cel'}">${effectTargets
-        .map((target) =>
-          selectionButton(
-            'choose-target',
-            `${target.definition.name} — ${rowName(target.row)}`,
-            target.uid,
-            multiTarget
-              ? selection.targetCardUids?.includes(target.uid) ?? false
-              : selection.targetCardUid === target.uid,
-          ),
-        )
-        .join('')}</div>`,
-    );
+    const pickedCount = multiTarget
+      ? (selection.targetCardUids?.length ?? 0)
+      : selection.targetCardUid
+        ? 1
+        : 0;
+    const hintText = multiTarget
+      ? `Kliknij do 2 podświetlonych kart na planszy (wybrano ${pickedCount}/2)`
+      : pickedCount > 0
+        ? 'Cel wybrany na planszy — potwierdź lub kliknij inną kartę'
+        : 'Kliknij podświetloną kartę celu na planszy';
+    controls.push(`<span class="target-board-hint">${escapeHtml(hintText)}</span>`);
   }
 
   const graveTargets = isBluffMode
@@ -1262,16 +1273,7 @@ function playSelectionMarkup(
       : [];
   if (salwaTargets.length > 1) {
     controls.push(
-      `<div class="selection-group" aria-label="Wybierz cel Salwy">${salwaTargets
-        .map((target) =>
-          selectionButton(
-            'choose-salwa-target',
-            `${target.definition.name} — ${rowName(target.row)}`,
-            target.uid,
-            selection.salwaTargetUid === target.uid,
-          ),
-        )
-        .join('')}</div>`,
+      `<span class="target-board-hint">${selection.salwaTargetUid ? 'Cel Salwy wybrany na planszy' : 'Salwa: kliknij podświetlony cel na planszy'}</span>`,
     );
   }
 
@@ -1712,19 +1714,100 @@ function showBattleActionToast(
   icon: string,
   text: string,
 ): void {
-  root
-    .querySelectorAll('.battle-action-toast, .leader-banner')
-    .forEach((node) => node.remove());
-  const battlefield = root.querySelector<HTMLElement>('.battlefield');
-  if (!battlefield) return;
+  getBattleBannerQueue(root).enqueue({
+    kind: 'toast',
+    side,
+    icon,
+    title: text,
+    durationMs: 1100,
+  });
+}
+
+function animateScoreCounters(
+  root: HTMLElement,
+  preScores: ReadonlyMap<string, number>,
+): void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const toast = document.createElement('div');
-  toast.className = `battle-action-toast toast-${side}`;
-  toast.setAttribute('aria-hidden', 'true');
-  const prefix = side === 'ai' ? 'Wróg' : side === 'player' ? 'Ty' : 'Bitwa';
-  toast.innerHTML = `<span class="toast-side">${escapeHtml(prefix)}</span><span class="toast-icon">${escapeHtml(icon)}</span><span class="toast-msg">${escapeHtml(text)}</span>`;
-  battlefield.append(toast);
-  window.setTimeout(() => toast.remove(), reduced ? 650 : 1250);
+  root.querySelectorAll<HTMLElement>('[data-score][id]').forEach((el) => {
+    const target = Number(el.dataset.score);
+    const prev = preScores.get(el.id);
+    if (prev === undefined || !Number.isFinite(target) || prev === target) return;
+    el.classList.add('score-ticking');
+    if (reduced) {
+      window.setTimeout(() => el.classList.remove('score-ticking'), 260);
+      return;
+    }
+    const start = performance.now();
+    const duration = 300;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const current = Math.round(prev + (target - prev) * eased);
+      el.textContent = String(current);
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = String(target);
+        el.classList.remove('score-ticking');
+      }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function spawnCardFlightAnimation(
+  root: HTMLElement,
+  rootBounds: DOMRect,
+  fromRect: { left: number; top: number; width: number; height: number },
+  targetEl: HTMLElement,
+  isAi: boolean,
+): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const toRect = targetEl.getBoundingClientRect();
+  const flyer = targetEl.cloneNode(true) as HTMLElement;
+  flyer.classList.remove('just-landed', 'ai-just-landed');
+  flyer.classList.add('card-flight-ghost');
+  flyer.removeAttribute('data-action');
+  flyer.removeAttribute('data-card-uid');
+  flyer.setAttribute('aria-hidden', 'true');
+  // AI cards always fly at board-card size, never enlarged across rows
+  const w = isAi ? toRect.width : Math.min(fromRect.width || toRect.width, toRect.width * 1.15);
+  const h = isAi ? toRect.height : Math.min(fromRect.height || toRect.height, toRect.height * 1.15);
+  const startX = fromRect.left - rootBounds.left;
+  const startY = fromRect.top - rootBounds.top;
+  const endX = toRect.left - rootBounds.left;
+  const endY = toRect.top - rootBounds.top;
+  flyer.style.left = `${startX}px`;
+  flyer.style.top = `${startY}px`;
+  flyer.style.width = `${w}px`;
+  flyer.style.height = `${h}px`;
+  flyer.style.setProperty('--flight-dx', `${endX - startX}px`);
+  flyer.style.setProperty('--flight-dy', `${endY - startY}px`);
+  flyer.style.setProperty('--flight-mid-x', `${(endX - startX) * 0.5}px`);
+  flyer.style.setProperty('--flight-mid-y', `${(endY - startY) * 0.5 - 26}px`);
+  flyer.style.setProperty('--flight-rot', isAi ? '-3.5deg' : '3.5deg');
+  root.append(flyer);
+
+  // Subtle landing dust (max 8 particles)
+  window.setTimeout(() => {
+    const cx = endX + toRect.width / 2;
+    const cy = endY + toRect.height * 0.72;
+    for (let i = 0; i < 8; i++) {
+      const p = document.createElement('span');
+      p.className = 'fx-particle fx-dust';
+      p.setAttribute('aria-hidden', 'true');
+      const angle = (Math.PI * 2 * i) / 8;
+      const dist = 14 + (i % 3) * 8;
+      p.style.left = `${cx}px`;
+      p.style.top = `${cy}px`;
+      p.style.setProperty('--px', `${Math.cos(angle) * dist}px`);
+      p.style.setProperty('--py', `${Math.sin(angle) * dist}px`);
+      root.append(p);
+      window.setTimeout(() => p.remove(), 420);
+    }
+  }, 340);
+
+  window.setTimeout(() => flyer.remove(), 430);
 }
 
 function spawnBoardFloatBadge(
@@ -1804,11 +1887,12 @@ function animateTableEvents(
   root: HTMLElement,
   events: readonly BattleEvent[],
   newEntries: readonly BattleLogEntry[],
-  preBoardRects: ReadonlyMap<string, DOMRect>,
-  preBoardClones: ReadonlyMap<string, HTMLElement>,
+  snapshot: BoardAnimationSnapshot,
   action?: BattleAction,
 ): void {
   if (events.length === 0) return;
+  const { preBoardRects, preBoardClones, preHandRects, preHandClones, preHandUids, preScores } =
+    snapshot;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const rootBounds = root.getBoundingClientRect();
   const isArtilleryAction = action?.type === 'FIRE_ARTILLERY';
@@ -1816,6 +1900,79 @@ function animateTableEvents(
   const leaderUsedEvent = events.find(
     (e): e is Extract<BattleEvent, { type: 'leader-used' }> => e.type === 'leader-used',
   );
+
+  // Animate numeric score counters smoothly
+  animateScoreCounters(root, preScores);
+
+  // Animate newly drawn cards in player hand
+  if (!reduced && events.some((e) => e.type === 'cards-drawn' && e.actor === 'player')) {
+    root.querySelectorAll<HTMLElement>('#playerHand .hand-card[data-card-uid]').forEach((card) => {
+      const uid = card.dataset.cardUid;
+      if (uid && !preHandUids.has(uid)) {
+        card.classList.add('hand-card-drawn');
+        window.setTimeout(() => card.classList.remove('hand-card-drawn'), 420);
+      }
+    });
+  }
+
+  // Animate card-played flight from hand / AI top bar to board slot
+  for (const ev of events) {
+    if (ev.type === 'card-played') {
+      const landed = root.querySelector<HTMLElement>(
+        `.board-card[data-card-uid="${CSS.escape(ev.cardUid)}"]`,
+      );
+      if (landed) {
+        const handRect = preHandRects.get(ev.cardUid);
+        const topHud = root.querySelector<HTMLElement>('.top-hud');
+        const fromRect =
+          ev.actor === 'player' && handRect
+            ? handRect
+            : topHud
+              ? {
+                  left: topHud.getBoundingClientRect().left + topHud.getBoundingClientRect().width * 0.42,
+                  top: topHud.getBoundingClientRect().top + 8,
+                  width: 56,
+                  height: 74,
+                }
+              : { left: rootBounds.left + rootBounds.width / 2, top: rootBounds.top + 16, width: 56, height: 74 };
+        spawnCardFlightAnimation(root, rootBounds, fromRect, landed, ev.actor === 'ai');
+      }
+    } else if (ev.type === 'card-discarded' && !reduced) {
+      const fromRect = preHandRects.get(ev.cardUid) ?? preBoardRects.get(ev.cardUid);
+      const clone = preHandClones.get(ev.cardUid) ?? preBoardClones.get(ev.cardUid);
+      if (fromRect && clone) {
+        const ghost = clone.cloneNode(true) as HTMLElement;
+        ghost.classList.add('card-discard-ghost');
+        ghost.removeAttribute('data-action');
+        ghost.removeAttribute('data-card-uid');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.left = `${fromRect.left - rootBounds.left}px`;
+        ghost.style.top = `${fromRect.top - rootBounds.top}px`;
+        ghost.style.width = `${fromRect.width}px`;
+        ghost.style.height = `${fromRect.height}px`;
+        root.append(ghost);
+        window.setTimeout(() => ghost.remove(), 420);
+      }
+    } else if (ev.type === 'round-resolved') {
+      const title =
+        ev.winner === 'player'
+          ? `🏆 Wygrywasz Rundę ${ev.round}!`
+          : ev.winner === 'ai'
+            ? `💀 Przegrywasz Rundę ${ev.round}`
+            : `⚖️ Remis w Rundzie ${ev.round}`;
+      getBattleBannerQueue(root).enqueue({
+        kind: 'round',
+        title,
+        subtitle: `Gracz ${ev.scores.player} : ${ev.scores.ai} AI`,
+        tone: 'round',
+        durationMs: 1200,
+      });
+      root.querySelectorAll<HTMLElement>('.gem:not(.lost)').forEach((gem) => {
+        gem.classList.add('gem-pulse-pop');
+        window.setTimeout(() => gem.classList.remove('gem-pulse-pop'), 750);
+      });
+    }
+  }
 
   // 1. Tactical callout banner for AI moves & key global events (leader-used uses dedicated Commander banner)
   const primaryToastEntry = leaderUsedEvent
@@ -2168,6 +2325,9 @@ export function renderBattleScreen(
   mulliganSelected: ReadonlySet<string> = new Set(),
   bribeSelection: BribeSelection | null = null,
   inspectedHiddenOrder: PlayerId | null = null,
+  pendingTarget: BoardTargetRef | null = null,
+  carryoverUids?: ReadonlySet<string>,
+  hasRematch = false,
 ): string {
   const state: BattleView = createBattleView(rawState, 'player');
   const terrain = terrainDefinitions.get(state.terrainId);
@@ -2247,13 +2407,33 @@ export function renderBattleScreen(
         : `<span>Rozegrane rundy: ${roundResult.round}.</span><span>Ostatnia runda: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>`
       : `<span>Wynik rundy: Gracz ${roundResult.scores.player} : ${roundResult.scores.ai} AI.</span>`
     : '';
+  const battleStats = (() => {
+    let unitsDestroyed = 0;
+    let artilleryShots = 0;
+    let ordersActivated = 0;
+    for (const { event } of logEntries) {
+      if (event.type === 'unit-died') unitsDestroyed += 1;
+      else if (event.type === 'powder-changed' && event.reason === 'shot') artilleryShots += 1;
+      else if (event.type === 'hidden-order-activated' || event.type === 'order-triggered') {
+        ordersActivated += 1;
+      }
+    }
+    return { rounds: state.round, unitsDestroyed, artilleryShots, ordersActivated };
+  })();
+  const matchEndStatsMarkup =
+    state.phase === 'MATCH_END'
+      ? `<div class="match-end-gems">${gemsMarkup(state.sides.player.gems, 'player')}<span>vs</span>${gemsMarkup(state.sides.ai.gems, 'ai')}</div><dl class="match-end-stats"><div><dt>Rundy</dt><dd>${battleStats.rounds}</dd></div><div><dt>Zniszczone</dt><dd>${battleStats.unitsDestroyed}</dd></div><div><dt>Artyleria</dt><dd>${battleStats.artilleryShots}</dd></div><div><dt>Rozkazy</dt><dd>${battleStats.ordersActivated}</dd></div></dl>`
+      : '';
+  const rematchBtn =
+    state.phase === 'MATCH_END' && hasRematch
+      ? '<button type="button" class="action-pill round-btn" data-action="rematch">🔄 Zagraj ponownie</button>'
+      : '';
   const roundResultMarkup =
     roundResult && (state.phase === 'ROUND_END' || state.phase === 'MATCH_END')
-      ? `<div class="round-result" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${roundScoreMarkup}${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}${roundAction ? `<div class="round-result-actions">${roundAction}</div>` : ''}</div>`
+      ? `<div class="round-result${state.phase === 'MATCH_END' ? ' match-end-modal' : ''}" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${matchEndStatsMarkup}${roundScoreMarkup}${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}${roundAction || rematchBtn ? `<div class="round-result-actions">${rematchBtn}${roundAction}</div>` : ''}</div>`
       : '';
-  const logGroups = groupBattleLogEntries(logEntries).slice(-16).reverse();
-  const latestLogEntry = logEntries.at(-1);
-  const latestLogMeta = latestLogEntry ? classifyBattleEvent(latestLogEntry.event) : null;
+  const logGroups = groupBattleLogEntries(logEntries).slice(-24).reverse();
+  const latestTwoEntries = logEntries.slice(-2);
   const battleLogGroupsMarkup = logGroups
     .map((group) => {
       const stepLabel =
@@ -2271,11 +2451,15 @@ export function renderBattleScreen(
       return `<li class="log-turn-group log-side-${group.side}"><div class="log-turn-head"><span class="log-step-badge log-badge-${group.side}">${escapeHtml(stepLabel)}</span><span class="log-headline log-tone-${group.headline.tone}"><span class="log-icon" aria-hidden="true">${escapeHtml(group.headline.icon)}</span><span>${escapeHtml(group.headline.text)}</span></span></div>${effectsMarkup}</li>`;
     })
     .join('');
-  const latestSummaryMarkup =
-    latestLogEntry && latestLogMeta
-      ? `<span class="battle-log-latest"><span aria-hidden="true">${escapeHtml(latestLogMeta.icon)}</span> ${escapeHtml(latestLogEntry.text)}</span>`
-      : '';
-  const battleLogMarkup = `<details class="battle-log"><summary><span class="battle-log-title">📜 Dziennik bitwy (${logEntries.length})</span>${latestSummaryMarkup}</summary><ul class="battle-log-groups" aria-live="polite">${battleLogGroupsMarkup || '<li class="log-empty">Brak zdarzeń.</li>'}</ul></details>`;
+  const latestSummaryMarkup = latestTwoEntries.length
+    ? `<span class="battle-log-latest">${latestTwoEntries
+        .map((entry) => {
+          const meta = classifyBattleEvent(entry.event);
+          return `<span class="battle-log-latest-line"><span aria-hidden="true">${escapeHtml(meta.icon)}</span> ${escapeHtml(entry.text)}</span>`;
+        })
+        .join('')}</span>`
+    : '';
+  const battleLogMarkup = `<details class="battle-log"><summary><span class="battle-log-title">📜 Dziennik (${logEntries.length})</span>${latestSummaryMarkup}</summary><ul class="battle-log-groups" aria-live="polite">${battleLogGroupsMarkup || '<li class="log-empty">Brak zdarzeń.</li>'}</ul></details>`;
   const boardArtwork = getGraphicUrl(boardArtworkByFaction[boardId] ?? 'bg_table');
   const musicEnabled = isMusicEnabled();
   const phaseLabel: Record<BattleState['phase'], string> = {
@@ -2288,16 +2472,15 @@ export function renderBattleScreen(
   };
 
   const artilleryTargetSourceUid = selection?.artillerySourceUid;
-  const artilleryStatus = artilleryTargetSourceUid
-    ? getArtilleryFireStatus(state, 'player', artilleryTargetSourceUid)
-    : undefined;
-  const artilleryAiming = Boolean(
-    artilleryStatus && artilleryStatus.reason !== 'invalid-source',
+  const targeting = resolveBoardTargetingContext(
+    state,
+    selectedCardUid,
+    selection,
+    pendingTarget,
   );
+  const artilleryAiming = targeting.mode === 'artillery';
   const enemyInterceptAim = artilleryAiming && state.sides.ai.fortification !== null;
-  const artilleryTargetBar = artilleryAiming
-    ? `<div class="artillery-target-bar" role="status"><strong>${enemyInterceptAim ? 'Wybierz cel (mur przechwytuje)' : 'Wybierz cel'}</strong>${artilleryStatus && artilleryStatus.ownSiegeMoraleDelta < 0 ? '<span>Po strzale morale własnego Oblężenia −1</span>' : ''}<button type="button" data-action="cancel-artillery">Anuluj</button></div>`
-    : '';
+  const targetingBar = targetingBarMarkup(targeting);
   const selectedCardForHighlight =
     selectedCardUid && selection && !selection.artillerySourceUid
       ? state.sides.player.hand.find((instance) => instance.uid === selectedCardUid)
@@ -2324,8 +2507,6 @@ export function renderBattleScreen(
     ? '<span class="order-counter-warning" role="status">Rozkaz aktywuje się po następnym ruchu przeciwnika</span>'
     : '';
   const overlayPanels = [
-    hiddenOrderActivationPanelMarkup(state),
-    retaliationPanelMarkup(state),
     bribePanelMarkup(state, bribeSelection),
     orderSelectionMarkup(state),
     confirmationMarkup(state, confirmation),
@@ -2343,36 +2524,40 @@ export function renderBattleScreen(
   const centerContextMarkup = battleContext
     ? `<span class="center-context">⚔️ ${escapeHtml(battleContext)}</span>`
     : '';
+  const exitMenuBtn =
+    state.phase !== 'MATCH_END'
+      ? '<button type="button" class="action-pill hud-menu-btn" data-action="request-exit-menu" aria-label="Menu bitwy" title="Wyjdź do menu (zapis zachowany)">☰</button>'
+      : '';
 
   return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
-    <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
     <div class="music-status" role="status" aria-live="polite"></div>
     <header class="top-hud">
       ${sideHeaderMarkup(state, 'ai', terrain, weather)}
       <div class="hud-controls"><button type="button" class="music-toggle" data-action="music-toggle" aria-label="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}" aria-pressed="${musicEnabled}" title="${musicEnabled ? 'Wycisz muzykę' : 'Włącz muzykę'}">${musicEnabled ? '♫' : '🔇'}</button></div>
     </header>
-    <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
-      ${artilleryTargetBar}
-      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}${state.sides.ai.passed ? ' side-passed' : ''}" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
+    <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}${targeting.active ? ' board-targeting-active' : ''}">
+      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}${state.sides.ai.passed ? ' side-passed' : ''}" id="enemyHalf">${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget, targeting, carryoverUids)}${fortificationDomeMarkup(state, 'ai')}</div>
       <div class="center-strip${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}">
-        <div class="center-slots center-slots-ai">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${hiddenOrderSlotMarkup(state, 'ai', artilleryTargetSourceUid, inspectedHiddenOrder)}</div>
+        <div class="center-slots center-slots-ai">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid, targeting)}${hiddenOrderSlotMarkup(state, 'ai', artilleryTargetSourceUid, inspectedHiddenOrder, targeting)}</div>
         <div class="center-score-block">
           <div class="center-round-score" aria-label="Wynik rundy ${playerScore} do ${aiScore}"><span class="center-score-val center-score-player">${playerScore}</span><span class="center-score-sep">:</span><span class="center-score-val center-score-ai">${aiScore}</span></div>
           <div class="center-meta"><span id="roundBadge">Runda ${state.round}</span>${centerContextMarkup}</div>
         </div>
-        <div class="center-slots center-slots-player">${fortificationSlotMarkup(state, 'player')}${hiddenOrderSlotMarkup(state, 'player', undefined, inspectedHiddenOrder)}</div>
+        <div class="center-slots center-slots-player">${fortificationSlotMarkup(state, 'player', undefined, targeting)}${hiddenOrderSlotMarkup(state, 'player', undefined, inspectedHiddenOrder, targeting)}</div>
       </div>
-      <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
+      <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget, targeting, carryoverUids)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
     </main>
     ${mulliganMarkup(state, mulliganSelected)}
     <footer class="player-console">
-      ${hasOverlay ? `<div class="battle-overlay-dock" data-overlay-dock>${overlayPanels}</div>` : ''}
+      ${hasOverlay ? `<div class="battle-overlay-dock${targeting.mode === 'card-unit' || targeting.mode === 'salwa-unit' ? ' is-board-targeting' : ''}" data-overlay-dock>${overlayPanels}</div>` : ''}
       <div class="player-bar">
         ${sideHeaderMarkup(state, 'player', terrain)}
-        ${roundAction && !roundResultMarkup ? `<div class="player-actions">${roundAction}</div>` : ''}
+        <div class="player-actions">${roundAction && !roundResultMarkup ? roundAction : ''}${exitMenuBtn}</div>
       </div>
       <div class="hand-tray-wrap">
+        ${targetingBar}
+        <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
         <div class="turn-status-bar${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}${orderCounterOne ? ' has-order-warning' : ''}">
           <div class="turn-status-main">
             <span class="phase-label" data-phase="${state.phase}">${phaseLabel[state.phase]}</span>
@@ -2417,6 +2602,7 @@ export function mountBattleScreen(
   exitLabel = 'Powrót do Menu Głównego',
   boardId = initialState.sides.player.factionId,
   battleContext = '',
+  onRematch?: () => void,
 ): BattleScreenController {
   let state: BattleView = createBattleView(initialState, 'player');
   let selectedCardUid: string | null = null;
@@ -2424,11 +2610,31 @@ export function mountBattleScreen(
   let confirmation: BattleConfirmation | null = null;
   let bribeSelection: BribeSelection | null = null;
   let inspectedHiddenOrder: PlayerId | null = null;
+  let pendingTarget: BoardTargetRef | null = null;
   let errorMessage = '';
+  let errorTimer: number | null = null;
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
+  const carryoverUids = new Set<string>();
   let renderedBoardCardUids: Set<string> | null = null;
   let logOpen = false;
+
+  const setTransientError = (msg: string) => {
+    if (errorTimer !== null) {
+      window.clearTimeout(errorTimer);
+      errorTimer = null;
+    }
+    errorMessage = msg;
+    if (msg) {
+      errorTimer = window.setTimeout(() => {
+        errorTimer = null;
+        if (errorMessage === msg) {
+          errorMessage = '';
+          render();
+        }
+      }, 2500);
+    }
+  };
 
   const syncHandScrollIndicators = () => {
     const handStrip = root.querySelector<HTMLElement>('#playerHand');
@@ -2464,6 +2670,9 @@ export function mountBattleScreen(
       mulliganSelected,
       bribeSelection,
       inspectedHiddenOrder,
+      pendingTarget,
+      carryoverUids,
+      Boolean(onRematch),
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -2545,12 +2754,24 @@ export function mountBattleScreen(
       state = createBattleView(outcome, 'player');
     }
 
+    if (dispatchedEvents.some((e) => e.type === 'round-started')) {
+      carryoverUids.clear();
+      for (const sideId of ['player', 'ai'] as const) {
+        for (const r of ['close', 'ranged', 'siege'] as const) {
+          for (const card of state.sides[sideId].board[r]) {
+            carryoverUids.add(card.uid);
+          }
+        }
+      }
+    }
+
     selectedCardUid = null;
     selection = null;
     confirmation = null;
     bribeSelection = null;
     inspectedHiddenOrder = null;
-    errorMessage = '';
+    pendingTarget = null;
+    setTransientError('');
     render();
 
     if (dispatchedEvents.length > 0) {
@@ -2559,8 +2780,7 @@ export function mountBattleScreen(
         root,
         dispatchedEvents,
         newEntries,
-        snapshot.preBoardRects,
-        snapshot.preBoardClones,
+        snapshot,
         action,
       );
       animateLeaderEvents(root, dispatchedEvents, snapshot.preBoardRects);
@@ -2588,8 +2808,92 @@ export function mountBattleScreen(
       if (!(error instanceof BattleActionError || error instanceof RangeError)) {
         throw error;
       }
-      errorMessage = error.message;
+      setTransientError(error.message);
       render();
+    }
+  };
+
+  const executePendingBoardTarget = (target: BoardTargetRef) => {
+    if (state.pendingHiddenOrderActivation?.owner === 'player') {
+      if (target.kind === 'card') {
+        pendingTarget = null;
+        dispatch({
+          type: 'RESOLVE_HIDDEN_ORDER',
+          actor: 'player',
+          targetRow: target.row,
+          targetCardUid: target.cardUid,
+        });
+        return;
+      }
+      if (target.kind === 'row') {
+        pendingTarget = null;
+        dispatch({
+          type: 'RESOLVE_HIDDEN_ORDER',
+          actor: 'player',
+          targetRow: target.row,
+        });
+        return;
+      }
+    }
+    if (state.pendingFortificationRetaliation?.chooser === 'player' && target.kind === 'card') {
+      pendingTarget = null;
+      dispatch({
+        type: 'RESOLVE_FORTIFICATION_RETALIATION',
+        actor: 'player',
+        targetCardUid: target.cardUid,
+      });
+      return;
+    }
+    if (selection?.artillerySourceUid) {
+      const sourceCardUid = selection.artillerySourceUid;
+      if (target.kind === 'card') {
+        const intercepted = state.sides.ai.fortification !== null;
+        animateArtilleryShot(root, sourceCardUid, target.cardUid, { intercepted });
+        selection = null;
+        pendingTarget = null;
+        dispatch({
+          type: 'FIRE_ARTILLERY',
+          actor: 'player',
+          sourceCardUid,
+          target: 'ai',
+          row: target.row,
+          cardUid: target.cardUid,
+        });
+        return;
+      }
+      if (target.kind === 'fortification') {
+        animateArtilleryShot(root, sourceCardUid, null, { directFortification: true });
+        selection = null;
+        pendingTarget = null;
+        dispatch({
+          type: 'FIRE_ARTILLERY',
+          actor: 'player',
+          sourceCardUid,
+          target: 'ai',
+          targetFortification: true,
+        });
+        return;
+      }
+      if (target.kind === 'hidden-order') {
+        const intercepted = state.sides.ai.fortification !== null;
+        animateArtilleryShot(root, sourceCardUid, null, {
+          directHiddenOrder: true,
+          intercepted,
+        });
+        selection = null;
+        pendingTarget = null;
+        dispatch({
+          type: 'FIRE_ARTILLERY',
+          actor: 'player',
+          sourceCardUid,
+          target: 'ai',
+          targetHiddenOrder: true,
+        });
+        return;
+      }
+    }
+    if (selectedCardUid && selection) {
+      dispatch(playCardAction(selectedCardUid, selection));
     }
   };
   const handleClick = (event: MouseEvent) => {
@@ -2653,10 +2957,21 @@ export function mountBattleScreen(
           render();
         }
         return;
+      case 'request-exit-menu':
+        confirmation = { type: 'exit-menu' };
+        render();
+        return;
+      case 'rematch':
+        if (state.phase === 'MATCH_END') onRematch?.();
+        return;
       case 'confirm-selection': {
         const confirmed = confirmation;
         if (!confirmed) return;
         confirmation = null;
+        if (confirmed.type === 'exit-menu') {
+          onExit?.(state);
+          return;
+        }
         dispatch(
           confirmed.type === 'leader'
             ? { type: 'USE_LEADER', actor: 'player' }
@@ -2672,6 +2987,28 @@ export function mountBattleScreen(
         confirmation = null;
         selectedCardUid = null;
         selection = null;
+        pendingTarget = null;
+        render();
+        return;
+      case 'confirm-board-target':
+        if (pendingTarget) {
+          executePendingBoardTarget(pendingTarget);
+          return;
+        }
+        if (selectedCardUid && selection) {
+          dispatch(playCardAction(selectedCardUid, selection));
+        }
+        return;
+      case 'cancel-board-target':
+        if (
+          state.pendingHiddenOrderActivation?.owner === 'player' ||
+          state.pendingFortificationRetaliation?.chooser === 'player'
+        ) {
+          return;
+        }
+        selection = null;
+        selectedCardUid = null;
+        pendingTarget = null;
         render();
         return;
       case 'maneuver-move':
@@ -2717,40 +3054,43 @@ export function mountBattleScreen(
         }
         return;
       case 'cancel-artillery':
-        selection = null; render(); return;
+        selection = null; pendingTarget = null; render(); return;
       case 'choose-artillery-target':
         if (selection?.artillerySourceUid && control.dataset.cardUid && isBattleRow(control.dataset.row)) {
-          const intercepted = state.sides.ai.fortification !== null;
-          animateArtilleryShot(root, selection.artillerySourceUid, control.dataset.cardUid, { intercepted });
-          const sourceCardUid = selection.artillerySourceUid;
-          selection = null;
-          dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', row: control.dataset.row, cardUid: control.dataset.cardUid });
+          const ref: BoardTargetRef = {
+            kind: 'card',
+            side: 'ai',
+            row: control.dataset.row,
+            cardUid: control.dataset.cardUid,
+          };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'choose-artillery-fortification':
         if (selection?.artillerySourceUid && state.sides.ai.fortification) {
-          animateArtilleryShot(root, selection.artillerySourceUid, null, { directFortification: true });
-          const sourceCardUid = selection.artillerySourceUid;
-          selection = null;
-          dispatch({ type: 'FIRE_ARTILLERY', actor: 'player', sourceCardUid, target: 'ai', targetFortification: true });
+          const ref: BoardTargetRef = { kind: 'fortification', side: 'ai' };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'choose-artillery-hidden-order':
         if (selection?.artillerySourceUid && state.sides.ai.hiddenOrder) {
-          const intercepted = state.sides.ai.fortification !== null;
-          animateArtilleryShot(root, selection.artillerySourceUid, null, {
-            directHiddenOrder: true,
-            intercepted,
-          });
-          const sourceCardUid = selection.artillerySourceUid;
-          selection = null;
-          dispatch({
-            type: 'FIRE_ARTILLERY',
-            actor: 'player',
-            sourceCardUid,
-            target: 'ai',
-            targetHiddenOrder: true,
-          });
+          const ref: BoardTargetRef = { kind: 'hidden-order', side: 'ai' };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'inspect-hidden-order': {
@@ -2766,11 +3106,14 @@ export function mountBattleScreen(
           state.pendingHiddenOrderActivation?.owner === 'player' &&
           isBattleRow(control.dataset.row)
         ) {
-          dispatch({
-            type: 'RESOLVE_HIDDEN_ORDER',
-            actor: 'player',
-            targetRow: control.dataset.row,
-          });
+          const side: PlayerId = control.dataset.side === 'player' ? 'player' : 'ai';
+          const ref: BoardTargetRef = { kind: 'row', side, row: control.dataset.row };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'choose-hidden-order-unit':
@@ -2779,12 +3122,18 @@ export function mountBattleScreen(
           isBattleRow(control.dataset.row) &&
           control.dataset.cardUid
         ) {
-          dispatch({
-            type: 'RESOLVE_HIDDEN_ORDER',
-            actor: 'player',
-            targetRow: control.dataset.row,
-            targetCardUid: control.dataset.cardUid,
-          });
+          const ref: BoardTargetRef = {
+            kind: 'card',
+            side: 'ai',
+            row: control.dataset.row,
+            cardUid: control.dataset.cardUid,
+          };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'select-bluff': {
@@ -2816,11 +3165,18 @@ export function mountBattleScreen(
       }
       case 'choose-retaliation-target':
         if (control.dataset.cardUid && state.pendingFortificationRetaliation?.chooser === 'player') {
-          dispatch({
-            type: 'RESOLVE_FORTIFICATION_RETALIATION',
-            actor: 'player',
-            targetCardUid: control.dataset.cardUid,
-          });
+          const ref: BoardTargetRef = {
+            kind: 'card',
+            side: state.pendingFortificationRetaliation.targetSide,
+            row: state.pendingFortificationRetaliation.row,
+            cardUid: control.dataset.cardUid,
+          };
+          if (targetRefKey(pendingTarget) === targetRefKey(ref)) {
+            executePendingBoardTarget(ref);
+          } else {
+            pendingTarget = ref;
+            render();
+          }
         }
         return;
       case 'start-bribe':
@@ -3230,6 +3586,11 @@ export function mountBattleScreen(
       commitOutcome(outcome, snapshot, action);
     },
     destroy() {
+      if (errorTimer !== null) {
+        window.clearTimeout(errorTimer);
+        errorTimer = null;
+      }
+      destroyBattleBannerQueue(root);
       root.removeEventListener('click', handleClick);
       root.removeEventListener('dragstart', handleDragStart);
       root.removeEventListener('dragend', handleDragEnd);

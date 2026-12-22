@@ -421,4 +421,139 @@ describe('engine-backed battle screen', () => {
     expect(html).toContain('Husaria');
     expect(html).toContain('card-str');
   });
+
+  it('uses board-card targeting with interception preview equal to engine result for hidden order activation', () => {
+    const base = createBattleState({
+      seed: 101,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const state = {
+      ...base,
+      pendingHiddenOrderActivation: {
+        owner: 'player' as const,
+        cardUid: 'ord-ambush',
+        definitionId: 'hist_pl_zasadzka_las',
+        resumeActivePlayer: 'player' as const,
+      },
+      sides: {
+        ...base.sides,
+        player: {
+          ...base.sides.player,
+          hiddenOrder: {
+            uid: 'ord-ambush',
+            definitionId: 'hist_pl_zasadzka_las',
+            isBluff: false,
+            counter: 0,
+            durability: 3,
+            maxDurability: 3,
+            revealedToOpponent: false,
+            sourceCard: { uid: 'ord-ambush', definitionId: 'hist_pl_zasadzka_las', damage: 0, bonus: 0 },
+          },
+        },
+        ai: {
+          ...base.sides.ai,
+          fortification: {
+            uid: 'ai-fort',
+            definitionId: 'hist_nt_tabor_wojenny',
+            defense: 4,
+            maxDefense: 4,
+            playedRound: 1,
+          },
+          board: {
+            close: [{ uid: 'ai-c1', definitionId: 'fr_halabardnik_kardynala', damage: 0, bonus: 0 }],
+            ranged: [{ uid: 'ai-r1', definitionId: 'fr_muszkieter_krolewski', damage: 0, bonus: 0 }],
+            siege: [],
+          },
+        },
+      },
+    };
+    const html = renderBattleScreen(
+      state,
+      null,
+      '',
+      null,
+      [],
+      'Powrót do Menu Głównego',
+      'poland',
+      '',
+      null,
+      new Set(),
+      null,
+      null,
+      { kind: 'card', side: 'ai', row: 'close', cardUid: 'ai-c1' },
+    );
+    expect(html).toContain('board-target-legal');
+    expect(html).toContain('target-crosshair-icon');
+    expect(html).toContain('targeting-bar');
+    expect(html).not.toContain('targeting-cancel-btn');
+    expect(html).toContain('Tabor wojenny przechwyci obrażenia, Obrona 4 → 0, cel nietknięty');
+
+    // Verify preview matches actual engine resolution
+    const resolved = applyBattleAction(state, {
+      type: 'RESOLVE_HIDDEN_ORDER',
+      actor: 'player',
+      targetRow: 'close',
+      targetCardUid: 'ai-c1',
+    });
+    expect(resolved.state.sides.ai.fortification).toBeNull();
+    expect(resolved.state.sides.ai.board.close[0]?.damage).toBe(0);
+  });
+
+  it('renders 2 latest entries in collapsed journal without leaking AI hidden cards and shows match-end stats', () => {
+    const base = createBattleState({
+      seed: 12,
+      terrainId: 'plain',
+      player: { factionId: 'poland', leaderId: 'pl_l1' },
+      ai: { factionId: 'france', leaderId: 'fr_l1' },
+    });
+    const endState = {
+      ...base,
+      phase: 'MATCH_END' as const,
+      round: 2,
+      roundResult: { round: 2, scores: { player: 16, ai: 10 }, winner: 'player' as const },
+      sides: { ...base.sides, ai: { ...base.sides.ai, gems: 0 } },
+    };
+    const entries = battleEventsToLog(
+      [
+        {
+          type: 'cards-drawn',
+          actor: 'ai',
+          count: 1,
+          cardUids: ['__hidden_card_unknown__'],
+        },
+        {
+          type: 'hidden-order-recon',
+          actor: 'player',
+          target: 'ai',
+          outcome: 'bluff-destroyed',
+        },
+      ],
+      endState,
+      'player',
+    );
+    const html = renderBattleScreen(
+      endState,
+      null,
+      '',
+      null,
+      entries,
+      'Menu',
+      'poland',
+      '',
+      null,
+      new Set(),
+      null,
+      null,
+      null,
+      undefined,
+      true,
+    );
+    expect(html).toContain('AI dobiera 1 kartę.');
+    expect(html).toContain('ujawniono Pusty rozkaz');
+    expect(html).toContain('match-end-stats');
+    expect(html).toContain('Zagraj ponownie');
+    expect(html).not.toContain('__hidden_card_unknown__');
+  });
 });
