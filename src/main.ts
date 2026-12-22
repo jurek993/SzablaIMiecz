@@ -562,7 +562,7 @@ function startBattle(
     const delay = reduced
       ? 160
       : playerPassed
-        ? 430
+        ? 520
         : isFollowUpStep
           ? 600
           : 780;

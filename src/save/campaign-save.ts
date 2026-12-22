@@ -29,7 +29,16 @@ function migrateBattleState(value: unknown): BattleState | undefined {
     const normalizeCards = (cards: unknown) => Array.isArray(cards) ? cards.map((instance) => {
       const card = instance as CardInstance;
       const definition = CARD_DEFINITIONS.find((item) => item.id === card.definitionId);
-      return definition?.artillery ? { ...card, charges: card.charges ?? definition.charges } : card;
+      let normalized: CardInstance = definition?.artillery ? { ...card, charges: card.charges ?? definition.charges } : { ...card };
+      if (definition?.mercenary) {
+        normalized = {
+          ...normalized,
+          ...(card.loyaltyTestedThisRound === true ? { loyaltyTestedThisRound: true } : {}),
+          ...(card.wavering === true ? { wavering: true } : {}),
+          ...(card.fledThisRound === true ? { fledThisRound: true } : {}),
+        };
+      }
+      return normalized;
     }) : cards;
     const board = side.board && typeof side.board === 'object' ? Object.fromEntries(Object.entries(side.board as Record<string, unknown>).map(([row, cards]) => [row, normalizeCards(cards)])) : side.board;
     const reserveSource = side.reserve && typeof side.reserve === 'object' ? side.reserve as Record<string, unknown> : null;

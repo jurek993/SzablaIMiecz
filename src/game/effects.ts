@@ -741,11 +741,14 @@ const decoyEffect: CardEffectHandler = (context) => {
       const definition = cardDefinitions.get(target.definitionId);
       if (!definition || definition.hero || definition.immovable) break;
 
-      const returned = {
-        ...target,
+      const returned: CardInstance = {
+        uid: target.uid,
+        definitionId: target.definitionId,
         bonus: 0,
         damage: 0,
         terrainPenalty: 0,
+        ...(target.charges !== undefined ? { charges: target.charges } : {}),
+        ...(target.loyaltyTestedThisRound ? { loyaltyTestedThisRound: true } : {}),
       };
       nextState = {
         ...state,
@@ -792,11 +795,14 @@ const whiteFlagEffect: CardEffectHandler = (context) => {
     const definition = cardDefinitions.get(target.definitionId);
     if (!definition || definition.hero || definition.immovable) continue;
 
-    const returned = {
-      ...target,
+    const returned: CardInstance = {
+      uid: target.uid,
+      definitionId: target.definitionId,
       bonus: 0,
       damage: 0,
       terrainPenalty: 0,
+      ...(target.charges !== undefined ? { charges: target.charges } : {}),
+      ...(target.loyaltyTestedThisRound ? { loyaltyTestedThisRound: true } : {}),
     };
     side = {
       ...side,

@@ -21,8 +21,10 @@ import {
   canPlayToReserve,
   canSpendFireBoost,
   describeArtilleryShotPreview,
+  describeBribePreview,
   describeFortificationPlay,
   describeLogisticsPlay,
+  describeMercenaryLoyaltyWarnings,
   doesPlayTriggerSalwa,
   getArtilleryFireStatus,
   getAvailableOrders,
@@ -33,6 +35,8 @@ import {
   getHandDiscardCandidates,
   getHandExchangeCandidates,
   getHerreruelosPositions,
+  getMercenaryBribeStatus,
+  getMercenaryPlayBlockReason,
   getPlayableRows,
   isMultiTargetCard,
   isPlaySelectionComplete,
@@ -56,6 +60,11 @@ import {
 import { isMusicEnabled } from '../audio/music';
 import { getGraphicUrl, getOptionalGraphicUrl } from './artwork';
 import { animateLeaderEvents } from './leader-animations';
+import {
+  animateMercenaryAndPolishEvents,
+  captureBoardAnimationSnapshot,
+  type BoardAnimationSnapshot,
+} from './mercenary-animations';
 
 const rows: readonly {
   id: BattleRow;
@@ -140,6 +149,8 @@ function cardMarkup(
     definition.factionSpecial ? 'faction-special-card' : '',
     definition.id === 'hist_nt_dzik' ? 'boar-card' : '',
     definition.unique && !definition.hero ? 'unique-hist' : '',
+    definition.mercenary ? 'mercenary-card' : '',
+    row !== null && instance.wavering ? 'mercenary-wavering' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -147,13 +158,49 @@ function cardMarkup(
     row === null
       ? definition.str
       : scoreBattleCard(state, player, row, instance);
+  const rowMorale = row !== null ? state.sides[player].morale[row] : 0;
+  const isRowWeathered =
+    row !== null &&
+    ((row === 'close' && state.weather.frost) ||
+      (row === 'ranged' && state.weather.fog) ||
+      (row === 'siege' && state.weather.rain));
+  const isLandsknechtZeal =
+    row !== null &&
+    definition.id === 'hist_es_landsknechci' &&
+    rowMorale >= 2 &&
+    !isRowWeathered &&
+    !instance.wavering;
   const strengthStateClass =
     row !== null && !definition.traitor && !definition.special
-      ? strength < definition.str
-        ? ' str-damaged'
-        : strength > definition.str
-          ? ' str-boosted'
-          : ''
+      ? isLandsknechtZeal
+        ? ' str-mercenary-zeal'
+        : strength < definition.str || instance.wavering
+          ? ' str-damaged'
+          : strength > definition.str
+            ? ' str-boosted'
+            : ''
+      : '';
+  const strengthDisplay = definition.traitor
+    ? '🗡️'
+    : row !== null && instance.wavering
+      ? `<s class="str-orig">${escapeHtml(definition.str)}</s><span class="str-arrow">→</span>${escapeHtml(strength)}`
+      : isLandsknechtZeal
+        ? `<s class="str-orig">${escapeHtml(definition.str)}</s><span class="str-arrow">→</span>${escapeHtml(strength)}`
+        : escapeHtml(strength);
+  const purseToneClass =
+    row === null
+      ? 'merc-purse-gold'
+      : rowMorale <= -2
+        ? 'merc-purse-red'
+        : rowMorale === -1
+          ? 'merc-purse-orange'
+          : 'merc-purse-gold';
+  const purseBadge = definition.mercenary
+    ? `<span class="merc-purse-badge ${purseToneClass}" data-merc-morale="${row === null ? 'hand' : rowMorale <= -2 ? 'panic' : rowMorale === -1 ? 'shaky' : 'stable'}" aria-label="Najemnik — lojalność ${row === null ? 'na ręce' : getMoraleInfo(rowMorale).name}" title="Najemnik · morale rzędu: ${escapeHtml(row === null ? 'na ręce' : getMoraleInfo(rowMorale).name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1.5 3.2c3.2 1.1 5.5 4 5.5 7.6 0 4-3.1 7.2-7 7.2s-7-3.2-7-7.2c0-3.6 2.3-6.5 5.5-7.6L9 3z" fill="currentColor"/><path d="M8.5 7.5h7" stroke="#180d04" stroke-width="1.8" stroke-linecap="round"/></svg></span>`
+    : '';
+  const waverBadge =
+    row !== null && instance.wavering
+      ? '<span class="merc-waver-badge" aria-label="Wahanie -2">-2</span>'
       : '';
   const rowIcon =
     definition.row === 'close'
@@ -167,7 +214,9 @@ function cardMarkup(
             : '';
   const badges = [
     rowIcon,
-    definition.effectIcon && definition.effectIcon !== rowIcon
+    definition.effectIcon &&
+    definition.effectIcon !== rowIcon &&
+    !definition.mercenary
       ? definition.effectIcon
       : '',
     definition.unique && !definition.hero ? '★' : '',
@@ -184,7 +233,9 @@ function cardMarkup(
     <div class="card-art-placeholder"${artwork ? ' hidden' : ''}><span>${escapeHtml(faction?.emblem ?? '🃏')} ${escapeHtml(faction?.name ?? 'Neutralna')}</span><strong>${escapeHtml(definition.name)}</strong></div>
     ${definition.artillery ? `<div class="artillery-charges" aria-label="Ładunki ${instance.charges ?? definition.charges}">${Array.from({ length: definition.charges ?? 0 }, (_, i) => `<span class="${i < (instance.charges ?? definition.charges ?? 0) ? 'loaded' : 'spent'}">●</span>`).join('')}</div>` : ''}
     <div class="card-vignette"></div>
-    <div class="card-str${strengthStateClass}">${definition.traitor ? '🗡️' : escapeHtml(strength)}</div>
+    <div class="card-str${strengthStateClass}">${strengthDisplay}</div>
+    ${purseBadge}
+    ${waverBadge}
     <div class="card-badges">${badges}</div>
     <div class="card-plate">
       <div class="card-plate-name">${escapeHtml(definition.name)}</div>
@@ -196,25 +247,26 @@ function cardMarkup(
       const selected = mulliganSelected;
       return `<button type="button" class="${classes} mulligan-card${selected ? ' mulligan-picked' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wymień kartę ${escapeHtml(definition.name)}" aria-pressed="${selected}">${contents}</button>`;
     }
-    const fortBlockReason =
+    const blockReason =
       player === 'player'
-        ? getFortificationPlayBlockReason(state, 'player', definition)
+        ? (getFortificationPlayBlockReason(state, 'player', definition) ??
+          getMercenaryPlayBlockReason(instance))
         : null;
     const canDrag =
-      !fortBlockReason &&
+      !blockReason &&
       player === 'player' &&
       state.phase === 'PLAYER_TURN' &&
       state.activePlayer === 'player' &&
       !state.sides.player.passed;
-    const cardTitle = fortBlockReason
-      ? `title="${escapeHtml(fortBlockReason)}"`
-      : definition.artillery || definition.fortification
+    const cardTitle = blockReason
+      ? `title="${escapeHtml(blockReason)}"`
+      : definition.artillery || definition.fortification || definition.mercenary
         ? `title="${escapeHtml([definition.desc, definition.flavor, definition.lore].filter(Boolean).join(' ') || definition.name)}"`
         : '';
-    const blockOverlay = fortBlockReason
-      ? `<span class="card-block-reason">${escapeHtml(fortBlockReason)}</span>`
+    const blockOverlay = blockReason
+      ? `<span class="card-block-reason">${escapeHtml(blockReason)}</span>`
       : '';
-    return `<button type="button" class="${classes}${fortBlockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${fortBlockReason ? ` — ${escapeHtml(fortBlockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${fortBlockReason ? 'disabled' : ''} ${cardTitle}>${contents}${blockOverlay}</button>`;
+    return `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'disabled' : ''} ${cardTitle}>${contents}${blockOverlay}</button>`;
   }
   if (player === 'ai' && artillerySourceUid) {
     const artilleryStatus = getArtilleryFireStatus(
@@ -243,6 +295,8 @@ function cardMarkup(
       parts.push(`teren ${instance.terrainPenalty}`);
     }
     if (instance.damage > 0) parts.push(`obrażenia −${instance.damage}`);
+    if (instance.wavering) parts.push('wahanie −2');
+    if (isLandsknechtZeal) parts.push('Zapał +2');
     const rowDebuff = state.sides[player].rowDebuff[row];
     if (rowDebuff > 0) parts.push(`osłabienie rzędu −${rowDebuff}`);
     if (state.sides[player].horn[row] && state.sides[player].morale[row] > -2) {
@@ -363,10 +417,7 @@ function laneMarkup(
   const moraleClass =
     morale.level > 0 ? 'pos' : morale.level < 0 ? 'neg' : 'neutral';
   const moraleTitle = `Morale rzędu (${morale.level}): ${morale.name} — ${moraleDelta}`;
-  const moraleBadge =
-    morale.level !== 0 || score.hasUnits
-      ? `<span class="lane-pill lane-morale ${moraleClass}" title="${escapeHtml(moraleTitle)}">${escapeHtml(moraleLabel)}</span>`
-      : '';
+  const moraleBadge = `<span class="lane-pill lane-morale ${moraleClass}" data-morale-level="${morale.level}" title="${escapeHtml(moraleTitle)}">${escapeHtml(moraleLabel)}</span>`;
   const weather =
     row === 'close'
       ? state.weather.frost
@@ -396,10 +447,17 @@ function laneMarkup(
         player === 'player' && def.artillery
           ? getArtilleryFireStatus(state, 'player', instance.uid)
           : null;
-      const button = artilleryStatus
+      const artilleryButton = artilleryStatus
         ? `<button type="button" class="action-pill artillery-fire" data-action="fire-artillery" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(artilleryButtonTitle(artilleryStatus.reason))}" ${artilleryStatus.canFire ? '' : 'disabled'}>🎯 Celuj</button>`
         : '';
-      return cardMarkup(state, player, row, instance, null, artillerySourceUid) + button;
+      const bribeStatus =
+        player === 'ai' && def.mercenary && !artillerySourceUid
+          ? getMercenaryBribeStatus(state, 'player', row, instance.uid)
+          : null;
+      const bribeButton = bribeStatus
+        ? `<button type="button" class="action-pill merc-bribe-btn" data-action="start-bribe" data-card-uid="${escapeHtml(instance.uid)}" data-row="${row}" title="${escapeHtml(bribeStatus.canBribe ? 'Przekup najemnika (odrzuć 1 kartę z ręki)' : (bribeStatus.blockMessage ?? 'Przekupienie niedostępne'))}" aria-label="Przekup ${escapeHtml(def.name)}${bribeStatus.canBribe ? '' : ` — ${escapeHtml(bribeStatus.blockMessage ?? 'niedostępne')}`}" ${bribeStatus.canBribe ? '' : 'disabled'}>💰 Przekup</button>`
+        : '';
+      return cardMarkup(state, player, row, instance, null, artillerySourceUid) + artilleryButton + bribeButton;
     })
     .join('');
   const isHighlightedTarget =
@@ -434,9 +492,11 @@ function sideHeaderMarkup(state: BattleState, player: PlayerId): string {
   const side = state.sides[player];
   const { faction, leader } = factionDetails(state, player);
   const score = scoreBattleSide(state, player);
+  const otherScore = scoreBattleSide(state, player === 'player' ? 'ai' : 'player');
+  const leading = score > otherScore;
   const enemy = player === 'ai';
   return `<div class="${enemy ? 'hud-enemy' : 'player-stats'}">
-    <div class="hud-score${enemy ? ' enemy' : ''}" id="${enemy ? 'enemyTotalScore' : 'playerTotalScore'}" data-score="${score}">${score}</div>
+    <div class="hud-score${enemy ? ' enemy' : ''}${leading ? ' leading' : ''}" id="${enemy ? 'enemyTotalScore' : 'playerTotalScore'}" data-score="${score}">${score}</div>
     <div class="side-info">
       <div class="side-name">${escapeHtml(faction.emblem)} ${escapeHtml(faction.name)}${side.passed ? ' (PAS)' : ''}</div>
       ${gemsMarkup(side.gems, player)}
@@ -456,6 +516,12 @@ interface PlaySelection extends BattlePlaySelection {
 type BattleConfirmation =
   | { type: 'leader' }
   | { type: 'order'; order: BattleOrder };
+
+interface BribeSelection {
+  targetCardUid: string;
+  targetRow: BattleRow;
+  discardCardUid?: string;
+}
 
 function playCardAction(
   cardUid: string,
@@ -592,13 +658,68 @@ function orderSelectionMarkup(state: BattleState): string {
     .join('')}</div></div>`;
 }
 
-function confirmationMarkup(confirmation: BattleConfirmation | null): string {
+function confirmationMarkup(
+  state: BattleState,
+  confirmation: BattleConfirmation | null,
+): string {
   if (!confirmation) return '';
   const message =
     confirmation.type === 'leader'
       ? 'Użyć zdolności Dowódcy?'
       : `Potwierdź rozkaz: ${orderDescriptions[confirmation.order].label}?`;
-  return `<div class="selection-panel confirmation-panel" role="group" aria-label="Potwierdzenie wyboru"><strong>${escapeHtml(message)}</strong><div class="selection-group"><button type="button" class="action-pill selection-option" data-action="confirm-selection">Potwierdź</button><button type="button" class="action-pill selection-option" data-action="cancel-selection">Anuluj</button></div></div>`;
+  const loyaltyWarnings =
+    confirmation.type === 'leader'
+      ? describeMercenaryLoyaltyWarnings(state, {
+          type: 'USE_LEADER',
+          actor: 'player',
+        })
+      : [];
+  const warningMarkup =
+    loyaltyWarnings.length > 0
+      ? `<ul class="loyalty-warning-list">${loyaltyWarnings.map((w) => `<li class="preview-loyalty-warning">⚠️ ${escapeHtml(w)}</li>`).join('')}</ul>`
+      : '';
+  return `<div class="selection-panel confirmation-panel" role="group" aria-label="Potwierdzenie wyboru"><strong>${escapeHtml(message)}</strong>${warningMarkup}<div class="selection-group"><button type="button" class="action-pill selection-option" data-action="confirm-selection">Potwierdź</button><button type="button" class="action-pill selection-option" data-action="cancel-selection">Anuluj</button></div></div>`;
+}
+
+function bribePanelMarkup(
+  state: BattleState,
+  bribeSelection: BribeSelection | null,
+): string {
+  if (!bribeSelection) return '';
+  const targetCard = state.sides.ai.board[bribeSelection.targetRow].find(
+    (card) => card.uid === bribeSelection.targetCardUid,
+  );
+  if (!targetCard) return '';
+  const targetDef = cardDefinition(targetCard);
+  const moraleInfo = getMoraleInfo(state.sides.ai.morale[bribeSelection.targetRow]);
+  const handButtons = state.sides.player.hand
+    .map((card) => {
+      const def = cardDefinition(card);
+      const selected = bribeSelection.discardCardUid === card.uid;
+      return selectionButton(
+        'choose-bribe-discard',
+        `${def.name}${def.special ? '' : ` (${def.str})`}`,
+        card.uid,
+        selected,
+      );
+    })
+    .join('');
+
+  const preview = bribeSelection.discardCardUid
+    ? describeBribePreview(
+        state,
+        'player',
+        bribeSelection.targetRow,
+        bribeSelection.targetCardUid,
+        bribeSelection.discardCardUid,
+      )
+    : null;
+  const formatDelta = (delta: number) => (delta > 0 ? `+${delta}` : `${delta}`);
+  const previewMarkup = preview
+    ? `<div class="action-preview bribe-preview" aria-label="Podgląd przekupienia"><strong>Podgląd przekupienia</strong><span>Gracz ${formatDelta(preview.scoreDeltaPlayer)} • AI ${formatDelta(preview.scoreDeltaAi)}</span><ul>${preview.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></div>`
+    : '';
+
+  return `<div class="selection-panel bribe-panel" role="group" aria-label="Przekupienie najemnika"><strong>💰 Przekup: ${escapeHtml(targetDef.name)} (${escapeHtml(rowName(bribeSelection.targetRow))} · morale: ${escapeHtml(moraleInfo.name)})</strong><span class="selection-card-desc">Wybierz 1 kartę z ręki do odrzucenia na cmentarz (zużywa turę):</span><div class="selection-group" aria-label="Wybierz kartę do odrzucenia">${handButtons}</div>${previewMarkup}<div class="selection-group selection-actions">${selectionButton('confirm-bribe', 'Potwierdź przekupienie', undefined, false, !bribeSelection.discardCardUid)}${selectionButton('cancel-bribe', 'Anuluj', undefined, false)}</div></div>`;
 }
 
 function maneuverPanelMarkup(state: BattleState): string {
@@ -935,12 +1056,19 @@ function playSelectionMarkup(
 
   const previewMarkup = canPlay
     ? (() => {
-        const preview = previewBattleAction(
-          state,
-          playCardAction(selectedCardUid, selection),
-        );
+        const plannedAction = playCardAction(selectedCardUid, selection);
+        const preview = previewBattleAction(state, plannedAction);
         const formatDelta = (delta: number) =>
           delta > 0 ? `+${delta}` : `${delta}`;
+        const loyaltyWarnings = describeMercenaryLoyaltyWarnings(
+          state,
+          plannedAction,
+        )
+          .map(
+            (warning) =>
+              `<li class="preview-loyalty-warning">⚠️ ${escapeHtml(warning)}</li>`,
+          )
+          .join('');
         const events = preview.log
           .map(({ text }) => `<li>${escapeHtml(text)}</li>`)
           .join('');
@@ -964,7 +1092,7 @@ function playSelectionMarkup(
               .map((line) => `<li>${escapeHtml(line)}</li>`)
               .join('')
           : '';
-        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${events || logistics || fortification ? `<ul>${fortification}${events}${logistics}</ul>` : ''}</div>`;
+        return `<div class="action-preview" aria-label="Podgląd wyniku"><strong>Podgląd wyniku</strong><span>Gracz ${formatDelta(preview.scores.delta.player)} • AI ${formatDelta(preview.scores.delta.ai)}</span>${loyaltyWarnings || events || logistics || fortification ? `<ul>${loyaltyWarnings}${fortification}${events}${logistics}</ul>` : ''}</div>`;
       })()
     : '';
 
@@ -1722,6 +1850,7 @@ export function renderBattleScreen(
   battleContext = '',
   confirmation: BattleConfirmation | null = null,
   mulliganSelected: ReadonlySet<string> = new Set(),
+  bribeSelection: BribeSelection | null = null,
 ): string {
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
@@ -1872,9 +2001,9 @@ export function renderBattleScreen(
     </header>
     <main class="battlefield${artilleryAiming ? ' artillery-aiming' : ''}">
       ${artilleryTargetBar}
-      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}" id="enemyHalf">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
+      <div class="board-half${enemyInterceptAim ? ' fortification-intercept-aim' : ''}${state.sides.ai.passed ? ' side-passed' : ''}" id="enemyHalf">${fortificationSlotMarkup(state, 'ai', artilleryTargetSourceUid)}${laneMarkup(state, 'ai', 'siege', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'ranged', artilleryTargetSourceUid, highlightedTarget)}${laneMarkup(state, 'ai', 'close', artilleryTargetSourceUid, highlightedTarget)}${fortificationDomeMarkup(state, 'ai')}</div>
       <div class="center-strip${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}"><span class="ticker-text">${state.phase === 'AI_TURN' ? `⏳ Wróg wykonuje ruch… · <span id="roundBadge">Runda ${state.round}</span>` : battleContext ? `⚔️ ${escapeHtml(battleContext)} · <span id="roundBadge">Runda ${state.round}</span>` : `📜 <span id="roundBadge">Runda ${state.round}</span>`}</span><span class="weather-pills" id="weatherPills">${weather}</span></div>
-      <div class="board-half" id="playerHalf">${fortificationSlotMarkup(state, 'player')}${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
+      <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${fortificationSlotMarkup(state, 'player')}${laneMarkup(state, 'player', 'close', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
     </main>
     <footer class="player-console">
@@ -1884,8 +2013,9 @@ export function renderBattleScreen(
       </div>
       ${mulliganMarkup(state, mulliganSelected)}
       ${retaliationPanelMarkup(state)}
+      ${bribePanelMarkup(state, bribeSelection)}
       ${orderSelectionMarkup(state)}
-      ${confirmationMarkup(confirmation)}
+      ${confirmationMarkup(state, confirmation)}
       ${maneuverPanelMarkup(state)}
       ${roundResultMarkup}
       <div class="tactical-res-bar">
@@ -1923,6 +2053,7 @@ export function mountBattleScreen(
   let selectedCardUid: string | null = null;
   let selection: PlaySelection | null = null;
   let confirmation: BattleConfirmation | null = null;
+  let bribeSelection: BribeSelection | null = null;
   let errorMessage = '';
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
@@ -1943,6 +2074,7 @@ export function mountBattleScreen(
       battleContext,
       confirmation,
       mulliganSelected,
+      bribeSelection,
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -1963,26 +2095,12 @@ export function mountBattleScreen(
     renderedBoardCardUids = nextBoardCardUids;
   };
 
-  const captureBoardSnapshot = () => {
-    const preBoardRects = new Map<string, DOMRect>();
-    const preBoardClones = new Map<string, HTMLElement>();
-    root
-      .querySelectorAll<HTMLElement>('.board-card[data-card-uid]')
-      .forEach((card) => {
-        const uid = card.dataset.cardUid;
-        if (!uid) return;
-        preBoardRects.set(uid, card.getBoundingClientRect());
-        preBoardClones.set(uid, card.cloneNode(true) as HTMLElement);
-      });
-    return { preBoardRects, preBoardClones };
-  };
+  const captureBoardSnapshot = (): BoardAnimationSnapshot =>
+    captureBoardAnimationSnapshot(root);
 
   const commitOutcome = (
     outcome: BattleScreenActionOutcome,
-    snapshot: {
-      preBoardRects: Map<string, DOMRect>;
-      preBoardClones: Map<string, HTMLElement>;
-    },
+    snapshot: BoardAnimationSnapshot,
     action?: BattleAction,
   ) => {
     const explosionVisuals: Array<{
@@ -2023,6 +2141,7 @@ export function mountBattleScreen(
     selectedCardUid = null;
     selection = null;
     confirmation = null;
+    bribeSelection = null;
     errorMessage = '';
     render();
 
@@ -2037,6 +2156,7 @@ export function mountBattleScreen(
         action,
       );
       animateLeaderEvents(root, dispatchedEvents, snapshot.preBoardRects);
+      animateMercenaryAndPolishEvents(root, dispatchedEvents, snapshot, action);
     }
     for (const visual of explosionVisuals) {
       animateLogisticsExplosion(
@@ -2193,12 +2313,69 @@ export function mountBattleScreen(
           });
         }
         return;
+      case 'start-bribe':
+        if (
+          control.dataset.cardUid &&
+          isBattleRow(control.dataset.row) &&
+          getMercenaryBribeStatus(
+            state,
+            'player',
+            control.dataset.row,
+            control.dataset.cardUid,
+          ).canBribe
+        ) {
+          bribeSelection = {
+            targetCardUid: control.dataset.cardUid,
+            targetRow: control.dataset.row,
+          };
+          selectedCardUid = null;
+          selection = null;
+          confirmation = null;
+          errorMessage = '';
+          render();
+        }
+        return;
+      case 'choose-bribe-discard':
+        if (bribeSelection && control.dataset.value) {
+          bribeSelection = {
+            ...bribeSelection,
+            discardCardUid: control.dataset.value,
+          };
+          render();
+        }
+        return;
+      case 'confirm-bribe':
+        if (bribeSelection?.discardCardUid) {
+          const pendingBribe = bribeSelection;
+          bribeSelection = null;
+          dispatch({
+            type: 'BRIBE_MERCENARY',
+            actor: 'player',
+            target: 'ai',
+            row: pendingBribe.targetRow,
+            cardUid: pendingBribe.targetCardUid,
+            discardCardUid: pendingBribe.discardCardUid!,
+          });
+        }
+        return;
+      case 'cancel-bribe':
+        bribeSelection = null;
+        render();
+        return;
       case 'select-card':
         if (
           state.phase !== 'PLAYER_TURN' ||
           state.activePlayer !== 'player' ||
           state.sides.player.passed
         ) {
+          return;
+        }
+        if (bribeSelection && control.dataset.cardUid) {
+          bribeSelection = {
+            ...bribeSelection,
+            discardCardUid: control.dataset.cardUid,
+          };
+          render();
           return;
         }
         if (control.dataset.cardUid === selectedCardUid) {
@@ -2516,6 +2693,7 @@ export function mountBattleScreen(
       state = nextState;
       selectedCardUid = null;
       selection = null;
+      bribeSelection = null;
       errorMessage = '';
       render();
     },

@@ -27,6 +27,14 @@ const FORTIFICATION_IDS = [
   'hist_nt_tabor_wojenny',
 ] as const;
 
+const MERCENARY_IDS = [
+  'hist_pl_szkoci_koronne',
+  'hist_fr_pulk_niemiecki',
+  'hist_es_landsknechci',
+  'hist_os_wolosi_hospodarscy',
+  'hist_nt_kompania_najemna',
+] as const;
+
 function readWebpDimensions(buffer: Buffer): { width: number; height: number } {
   if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') {
     throw new Error('Not a valid WebP file');
@@ -82,6 +90,19 @@ describe('card definitions', () => {
       const def = CARD_DEFINITIONS.find((card) => card.id === id);
       expect(def).toBeDefined();
       expect(def?.fortification).toBe(true);
+      expect(getOptionalGraphicUrl(id)).toBeDefined();
+      const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
+      expect(existsSync(fileUrl)).toBe(true);
+      expect(statSync(fileUrl).size).toBeGreaterThan(20_000);
+      expect(readWebpDimensions(readFileSync(fileUrl))).toEqual({ width: 478, height: 640 });
+    }
+  });
+
+  it('bundles 478x640 WebP art above 20 KB for each of the 5 mercenary cards', () => {
+    for (const id of MERCENARY_IDS) {
+      const def = CARD_DEFINITIONS.find((card) => card.id === id);
+      expect(def).toBeDefined();
+      expect(def?.mercenary).toBe(true);
       expect(getOptionalGraphicUrl(id)).toBeDefined();
       const fileUrl = new URL(`../../assets/graphics/${id}.webp`, import.meta.url);
       expect(existsSync(fileUrl)).toBe(true);

@@ -2,6 +2,7 @@ import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import {
   applyBattleAction,
   canFortificationIntercept,
+  type BattleAction,
   type BattleOrder,
   type BattlePhase,
   type BattleRow,
@@ -9,7 +10,7 @@ import {
   type CardInstance,
   type PlayerId,
 } from './battle';
-import { scoreBattleCard } from './scoring';
+import { getMoraleInfo, scoreBattleCard, scoreBattleSide } from './scoring';
 
 const BATTLE_ROWS: readonly BattleRow[] = ['close', 'ranged', 'siege'];
 const BATTLE_ORDERS: readonly BattleOrder[] = ['natarcie', 'salwa', 'manewr'];
@@ -168,6 +169,203 @@ export interface LogisticsPlayDescription {
   explosionDamage: number;
   explosionTargets: LogisticsExplosionTargetPreview[];
   lines: string[];
+}
+
+export const BRIBE_HIGH_MORALE_REASON =
+  'Dobrze prowadzeni najemnicy nie biorą łapówek';
+
+export type MercenaryBribeBlockReason =
+  | 'not-active-turn'
+  | 'passed'
+  | 'invalid-target'
+  | 'high-morale'
+  | 'no-hand-card';
+
+export interface MercenaryBribeStatus {
+  canBribe: boolean;
+  reason: MercenaryBribeBlockReason | null;
+  blockMessage: string | null;
+  moraleLevel: number;
+  moraleName: string;
+}
+
+export interface BribePreviewSummary {
+  targetName: string;
+  discardName: string;
+  row: BattleRow;
+  moraleName: string;
+  moraleLevel: number;
+  scoreDeltaPlayer: number;
+  scoreDeltaAi: number;
+  wolosiPowderNote: string | null;
+  lines: string[];
+}
+
+export function getMercenaryPlayBlockReason(
+  card: CardInstance,
+): string | null {
+  if (card.fledThisRound) return 'Uciekł w tej rundzie';
+  return null;
+}
+
+export function getMercenaryBribeStatus(
+  state: BattleState,
+  actor: PlayerId,
+  targetRow: BattleRow,
+  targetCardUid: string,
+): MercenaryBribeStatus {
+  const opponent = getOpponent(actor);
+  const side = state.sides[actor];
+  const oppSide = state.sides[opponent];
+  const moraleInfo = getMoraleInfo(oppSide.morale[targetRow]);
+  const targetCard = oppSide.board[targetRow].find(
+    (card) => card.uid === targetCardUid,
+  );
+  const targetDef = targetCard
+    ? cardDefinitions.get(targetCard.definitionId)
+    : undefined;
+
+  if (!targetCard || !targetDef?.mercenary) {
+    return {
+      canBribe: false,
+      reason: 'invalid-target',
+      blockMessage: 'Cel nie jest najemnikiem',
+      moraleLevel: moraleInfo.level,
+      moraleName: moraleInfo.name,
+    };
+  }
+  if (oppSide.morale[targetRow] >= 1) {
+    return {
+      canBribe: false,
+      reason: 'high-morale',
+      blockMessage: BRIBE_HIGH_MORALE_REASON,
+      moraleLevel: moraleInfo.level,
+      moraleName: moraleInfo.name,
+    };
+  }
+  if (side.passed) {
+    return {
+      canBribe: false,
+      reason: 'passed',
+      blockMessage: 'Po własnym pasie przekupienie jest niedostępne',
+      moraleLevel: moraleInfo.level,
+      moraleName: moraleInfo.name,
+    };
+  }
+  if (state.activePlayer !== actor || state.phase !== getTurnPhase(actor)) {
+    return {
+      canBribe: false,
+      reason: 'not-active-turn',
+      blockMessage: 'Nie Twoja tura',
+      moraleLevel: moraleInfo.level,
+      moraleName: moraleInfo.name,
+    };
+  }
+  if (side.hand.length === 0) {
+    return {
+      canBribe: false,
+      reason: 'no-hand-card',
+      blockMessage: 'Brak karty na ręce do odrzucenia',
+      moraleLevel: moraleInfo.level,
+      moraleName: moraleInfo.name,
+    };
+  }
+  return {
+    canBribe: true,
+    reason: null,
+    blockMessage: null,
+    moraleLevel: moraleInfo.level,
+    moraleName: moraleInfo.name,
+  };
+}
+
+export function describeBribePreview(
+  state: BattleState,
+  actor: PlayerId,
+  targetRow: BattleRow,
+  targetCardUid: string,
+  discardCardUid: string,
+): BribePreviewSummary | null {
+  const status = getMercenaryBribeStatus(state, actor, targetRow, targetCardUid);
+  if (!status.canBribe) return null;
+  const opponent = getOpponent(actor);
+  const targetCard = state.sides[opponent].board[targetRow].find(
+    (card) => card.uid === targetCardUid,
+  );
+  const discardCard = state.sides[actor].hand.find(
+    (card) => card.uid === discardCardUid,
+  );
+  if (!targetCard || !discardCard) return null;
+
+  const targetDef = getCardDefinition(targetCard);
+  const discardDef = getCardDefinition(discardCard);
+  const beforePlayer = scoreBattleSide(state, 'player');
+  const beforeAi = scoreBattleSide(state, 'ai');
+  const result = applyBattleAction(structuredClone(state), {
+    type: 'BRIBE_MERCENARY',
+    actor,
+    target: opponent,
+    row: targetRow,
+    cardUid: targetCardUid,
+    discardCardUid,
+  });
+  const afterPlayer = scoreBattleSide(result.state, 'player');
+  const afterAi = scoreBattleSide(result.state, 'ai');
+  const powderEvent = result.events.find(
+    (event): event is Extract<typeof event, { type: 'powder-changed' }> =>
+      event.type === 'powder-changed' && event.reason === 'mercenary',
+  );
+  const wolosiPowderNote = powderEvent
+    ? powderEvent.overflow
+      ? 'Wołosi: właściciel ma pełny Proch (3/3), nadwyżka przepadnie.'
+      : `Wołosi: właściciel zyska +1 Proch (${powderEvent.powder}/3).`
+    : null;
+  const rowLabels: Record<BattleRow, string> = {
+    close: 'Walka Wręcz',
+    ranged: 'Dystans',
+    siege: 'Oblężenie',
+  };
+  const lines = [
+    `Koszt: odrzuć ${discardDef.name} na cmentarz i zużyj turę`,
+    `Cel: ${targetDef.name} (${rowLabels[targetRow]} · morale: ${status.moraleName})`,
+    `Skutek: ${targetDef.name} ucieka na rękę właściciela i nie wraca w tej rundzie`,
+    ...(wolosiPowderNote ? [wolosiPowderNote] : []),
+  ];
+
+  return {
+    targetName: targetDef.name,
+    discardName: discardDef.name,
+    row: targetRow,
+    moraleName: status.moraleName,
+    moraleLevel: status.moraleLevel,
+    scoreDeltaPlayer: afterPlayer - beforePlayer,
+    scoreDeltaAi: afterAi - beforeAi,
+    wolosiPowderNote,
+    lines,
+  };
+}
+
+export function describeMercenaryLoyaltyWarnings(
+  state: BattleState,
+  action: BattleAction,
+): string[] {
+  try {
+    const result = applyBattleAction(structuredClone(state), action);
+    const warnings: string[] = [];
+    for (const event of result.events) {
+      if (event.type !== 'mercenary-loyalty-tested') continue;
+      const def = cardDefinitions.get(event.definitionId);
+      const name = def?.name ?? event.definitionId;
+      if (event.outcome === 'fled') {
+        warnings.push(`${name} w Panice ucieknie`);
+      } else if (event.outcome === 'wavered') {
+        warnings.push(`${name} zawaha się, -2 siły`);
+      }
+    }
+    return warnings;
+  } catch {
+    return [];
+  }
 }
 
 export function getFortificationPlayBlockReason(
@@ -620,6 +818,9 @@ export function isPlaySelectionComplete(
   const definition = cardDefinitions.get(card.definitionId);
   if (!definition) return false;
   if (getFortificationPlayBlockReason(state, actor, definition) !== null) {
+    return false;
+  }
+  if (getMercenaryPlayBlockReason(card) !== null) {
     return false;
   }
 

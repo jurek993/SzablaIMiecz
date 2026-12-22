@@ -291,6 +291,15 @@ const battleScoringEffects = new Map<string, BattleScoringEffect>([
       return firstVauban?.uid === source.uid ? 1 : 0;
     },
   ],
+  [
+    'mercenary_es',
+    ({ state, playerId, row, instance, sourcePlayerId, source }) =>
+      sourcePlayerId === playerId &&
+      source.uid === instance.uid &&
+      state.sides[playerId].morale[row] >= 2
+        ? 2
+        : 0,
+  ],
 ]);
 
 function getBattleScoringEffectModifier(
@@ -338,7 +347,11 @@ export function scoreCard(
   }
   if (definition.hero) return definition.str;
 
-  return Math.max(1, definition.str + instance.bonus - instance.damage);
+  const waveringDelta = instance.wavering ? -2 : 0;
+  return Math.max(
+    1,
+    definition.str + instance.bonus + waveringDelta - instance.damage,
+  );
 }
 
 export function scoreRow(
@@ -401,6 +414,7 @@ export function scoreBattleCard(
       ? 2
       : 0;
   const rowDebuff = state.sides[playerId].rowDebuff[row];
+  const waveringDelta = instance.wavering ? -2 : 0;
   const battleScoringModifier = getBattleScoringEffectModifier(
     state,
     playerId,
@@ -413,6 +427,7 @@ export function scoreBattleCard(
     1,
     baseStrength +
       instance.bonus +
+      waveringDelta +
       (instance.terrainPenalty || 0) -
       instance.damage -
       rowDebuff +

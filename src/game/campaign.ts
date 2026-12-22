@@ -146,6 +146,8 @@ export type HistoricalSwapLimitViolation =
   | 'logistics_total'
   | 'logistics_faction'
   | 'fortification_total'
+  | 'mercenary_total'
+  | 'mercenary_faction'
   | 'combined_total';
 
 export interface HistoricalSwapLimitResult {
@@ -155,7 +157,7 @@ export interface HistoricalSwapLimitResult {
 }
 
 export const HISTORICAL_SWAP_LIMIT_MESSAGE =
-  'A deck may contain at most two artillery and two logistics cards, at most one fortification card, at most one faction card of each type, and at most five cards of new types combined';
+  'A deck may contain at most two artillery and two logistics cards, at most two mercenary cards, at most one fortification card, at most one faction card of each type, and at most five cards of new types combined';
 
 export function validateHistoricalSwapLimits(
   factionId: string,
@@ -177,6 +179,12 @@ export function validateHistoricalSwapLimits(
   const fortificationCards = allIds
     .map((id) => historicalCardById.get(id))
     .filter((card) => card?.fortification === true);
+  const mercenaryCards = allIds
+    .map((id) => historicalCardById.get(id))
+    .filter((card) => card?.mercenary === true);
+  const factionMercenaries = mercenaryCards.filter(
+    (card) => card?.poolGroup === factionId,
+  );
 
   if (factionArtillery.length > 1) {
     return {
@@ -213,7 +221,27 @@ export function validateHistoricalSwapLimits(
       message: HISTORICAL_SWAP_LIMIT_MESSAGE,
     };
   }
-  if (artilleryCards.length + logisticsCards.length + fortificationCards.length > 5) {
+  if (factionMercenaries.length > 1) {
+    return {
+      valid: false,
+      violation: 'mercenary_faction',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (mercenaryCards.length > 2) {
+    return {
+      valid: false,
+      violation: 'mercenary_total',
+      message: HISTORICAL_SWAP_LIMIT_MESSAGE,
+    };
+  }
+  if (
+    artilleryCards.length +
+      logisticsCards.length +
+      fortificationCards.length +
+      mercenaryCards.length >
+    5
+  ) {
     return {
       valid: false,
       violation: 'combined_total',

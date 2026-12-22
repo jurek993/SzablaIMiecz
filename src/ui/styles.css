@@ -4173,3 +4173,493 @@ body {
     transition: none !important;
   }
 }
+
+/* === MERCENARIES (NAJEMNICY): PURSE BADGE, WAVERING, ZEAL, BRIBERY & POLISH ANIMATIONS === */
+.campaign-draft-card.draft-mercenary-card {
+  position: relative;
+  padding-right: 34px;
+}
+.campaign-draft-card.draft-mercenary-card .merc-purse-badge {
+  top: 8px;
+  right: 8px;
+  margin-top: 0;
+  display: inline-grid;
+}
+.merc-purse-badge {
+  position: absolute;
+  z-index: 6;
+  top: 3px;
+  right: 3px;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-width: 18px;
+  min-height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gold-bright);
+  background: rgba(14, 10, 7, .92);
+  color: var(--gold-bright);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .82);
+  pointer-events: none;
+  transition: color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.merc-purse-badge svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.merc-purse-badge.merc-purse-gold {
+  color: var(--gold-bright);
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 6px rgba(247, 218, 140, .55), 0 2px 5px rgba(0, 0, 0, .85);
+}
+.merc-purse-badge.merc-purse-orange {
+  color: #fb923c;
+  border-color: #fb923c;
+  box-shadow: 0 0 8px rgba(251, 146, 60, .85), 0 2px 5px rgba(0, 0, 0, .85);
+  animation: merc-purse-pulse 1s ease-in-out infinite;
+}
+.merc-purse-badge.merc-purse-red {
+  color: #f87171;
+  border-color: #ef4444;
+  background: rgba(48, 8, 8, .94);
+  box-shadow: 0 0 10px rgba(239, 68, 68, .95), 0 2px 5px rgba(0, 0, 0, .85);
+}
+@keyframes merc-purse-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 6px rgba(251, 146, 60, .65); }
+  50% { transform: scale(1.14); box-shadow: 0 0 12px rgba(251, 146, 60, 1); }
+}
+
+.card.mercenary-card .card-badges {
+  top: 25px;
+}
+.card.mercenary-card.mercenary-wavering {
+  opacity: .85;
+  border-color: #fb923c;
+}
+.merc-waver-badge {
+  position: absolute;
+  z-index: 7;
+  top: 26px;
+  left: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid #fb923c;
+  background: rgba(68, 18, 10, .94);
+  color: #fed7aa;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.card-str .str-orig {
+  opacity: .72;
+  font-size: .78em;
+  text-decoration: line-through;
+}
+.card-str .str-arrow {
+  margin: 0 1px;
+  font-size: .78em;
+}
+.card-str.str-mercenary-zeal {
+  border-color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(84, 56, 12, .96), rgba(44, 28, 7, .96));
+  color: #fef08a;
+  box-shadow: 0 0 9px rgba(247, 218, 140, .82);
+}
+
+.merc-bribe-btn {
+  min-height: 30px;
+  padding: 4px 7px;
+  margin-left: 2px;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(76, 52, 18, .95), rgba(38, 24, 10, .96));
+  color: var(--gold-bright);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.merc-bribe-btn:disabled {
+  border-color: rgba(148, 136, 120, .38);
+  background: rgba(34, 30, 27, .76);
+  color: rgba(203, 196, 184, .52);
+  cursor: not-allowed;
+}
+.bribe-panel {
+  max-height: 225px !important;
+  overflow-y: auto;
+  border-color: rgba(247, 218, 140, .65);
+  background: linear-gradient(180deg, rgba(36, 24, 12, .96), rgba(18, 12, 8, .98));
+  gap: 4px;
+}
+.bribe-panel .bribe-preview ul {
+  margin: 2px 0;
+  padding-left: 16px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+.loyalty-warning-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.preview-loyalty-warning {
+  color: #fde047;
+  font-weight: 700;
+}
+
+/* Mercenary animations: loyalty test (<=600ms), wavering, escape (<=800ms), bribe (<=900ms), powder flight */
+.board-card.merc-loyalty-testing {
+  animation: merc-loyalty-shake 560ms ease-in-out;
+}
+.board-card.merc-loyalty-testing .merc-purse-badge {
+  animation: merc-loyalty-purse 560ms ease-out;
+}
+.board-card.merc-waver-enter .merc-waver-badge {
+  animation: merc-waver-drop 380ms cubic-bezier(.16, .88, .3, 1) forwards;
+}
+.board-card.merc-reduced-highlight {
+  outline: 2px solid var(--gold-bright) !important;
+  outline-offset: 2px;
+}
+@keyframes merc-loyalty-shake {
+  0%, 100% { transform: translateX(0); }
+  24% { transform: translateX(-4px); }
+  56% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+@keyframes merc-loyalty-purse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+@keyframes merc-waver-drop {
+  0% { opacity: 0; transform: translateY(-14px) scale(1.15); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.merc-escape-ghost {
+  position: absolute !important;
+  z-index: 868;
+  margin: 0 !important;
+  pointer-events: none !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .75);
+  animation: merc-escape-slide var(--escape-dur, 760ms) cubic-bezier(.38, .04, .78, .92) forwards !important;
+}
+@keyframes merc-escape-slide {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate(var(--escape-dx, 0px), var(--escape-dy, 120px)) rotate(var(--escape-rot, 6deg)) scale(.84); }
+}
+.merc-escape-dust {
+  position: absolute;
+  z-index: 860;
+  width: 66px;
+  height: 52px;
+  margin: -26px 0 0 -33px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(ellipse, rgba(215, 206, 188, .82), rgba(145, 138, 126, .42) 52%, transparent 78%);
+  animation: merc-dust-puff 560ms ease-out forwards;
+}
+@keyframes merc-dust-puff {
+  0% { opacity: .85; transform: scale(.35); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+
+.merc-bribe-frozen-ghost {
+  position: absolute !important;
+  z-index: 866;
+  margin: 0 !important;
+  pointer-events: none !important;
+}
+.merc-bribe-frozen-ghost.merc-bribe-gold-flash {
+  box-shadow: 0 0 0 2.5px var(--gold-bright), 0 0 22px rgba(247, 218, 140, .95) !important;
+  filter: brightness(1.38);
+}
+.merc-bribe-purse-flight {
+  position: absolute;
+  z-index: 874;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--gold-bright);
+  background: radial-gradient(circle, rgba(64, 42, 12, .96), rgba(20, 12, 6, .96));
+  color: var(--gold-bright);
+  box-shadow: 0 0 18px rgba(247, 218, 140, .95), 0 4px 12px rgba(0, 0, 0, .85);
+  pointer-events: none;
+  animation: merc-purse-arc 450ms cubic-bezier(.22, .68, .35, 1) forwards;
+}
+.merc-bribe-purse-flight svg {
+  width: 20px;
+  height: 20px;
+}
+@keyframes merc-purse-arc {
+  0% { opacity: .95; transform: translate(0, 0) scale(.85); }
+  50% { opacity: 1; transform: translate(var(--purse-mid-x, 0px), var(--purse-mid-y, -40px)) scale(1.22); }
+  100% { opacity: 1; transform: translate(var(--purse-dx, 0px), var(--purse-dy, 0px)) scale(.95); }
+}
+
+.merc-powder-barrel-flight {
+  position: absolute;
+  z-index: 874;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid #fbbf24;
+  background: rgba(42, 24, 10, .95);
+  color: #fde68a;
+  box-shadow: 0 0 14px rgba(245, 158, 11, .9);
+  pointer-events: none;
+  animation: merc-barrel-arc 440ms cubic-bezier(.2, .68, .35, 1) forwards;
+}
+.merc-powder-barrel-flight svg {
+  width: 15px;
+  height: 18px;
+}
+@keyframes merc-barrel-arc {
+  0% { opacity: .95; transform: translate(0, 0) scale(.85); }
+  50% { opacity: 1; transform: translate(var(--barrel-mid-x, 0px), var(--barrel-mid-y, -28px)) scale(1.18); }
+  100% { opacity: .2; transform: translate(var(--barrel-dx, 0px), var(--barrel-dy, 0px)) scale(.75); }
+}
+.powder-hud-pulse {
+  animation: powder-hud-glow 560ms ease-out;
+}
+@keyframes powder-hud-glow {
+  0% { filter: brightness(1); text-shadow: none; }
+  40% { filter: brightness(1.5); text-shadow: 0 0 10px rgba(251, 191, 36, .95); }
+  100% { filter: brightness(1); text-shadow: none; }
+}
+.merc-powder-hud-float {
+  position: absolute;
+  z-index: 876;
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #fbbf24;
+  background: rgba(52, 32, 10, .95);
+  color: #fef08a;
+  font-size: 13px;
+  font-weight: 900;
+  pointer-events: none;
+  animation: board-badge-float 700ms ease-out forwards;
+}
+
+/* === EYE-CANDY BOARD POLISH: CARD FLIGHT, PARTICLES, SCORE COUNTERS, PASS, ROUND END, HOVER === */
+.board-card.card-in-flight {
+  opacity: 0 !important;
+}
+.board-card.card-land-overshoot {
+  animation: card-land-pop 120ms ease-out forwards;
+}
+@keyframes card-land-pop {
+  0% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+.card-flight-ghost {
+  position: absolute !important;
+  z-index: 870;
+  margin: 0 !important;
+  pointer-events: none !important;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, .82);
+  animation: card-arc-flight 380ms cubic-bezier(.18, .82, .32, 1) forwards !important;
+}
+@keyframes card-arc-flight {
+  0% { opacity: .94; transform: translate(0, 0) rotate(0deg) scale(1.04); }
+  52% { opacity: 1; transform: translate(var(--fly-mid-x, 0px), var(--fly-mid-y, -24px)) rotate(var(--fly-rot, 3deg)) scale(1.08); }
+  100% { opacity: 1; transform: translate(var(--fly-dx, 0px), var(--fly-dy, 0px)) rotate(0deg) scale(1.03); }
+}
+.hand-card.hand-card-drawn-in {
+  animation: hand-draw-slide 380ms cubic-bezier(.16, .84, .32, 1) forwards;
+}
+@keyframes hand-draw-slide {
+  0% { opacity: 0; transform: translateX(28px) scale(.92); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+.card-discard-ghost {
+  position: absolute !important;
+  z-index: 868;
+  margin: 0 !important;
+  pointer-events: none !important;
+  animation: card-discard-fade 400ms ease-in forwards !important;
+}
+@keyframes card-discard-fade {
+  0% { opacity: .95; transform: translate(0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate(24px, 32px) rotate(6deg) scale(.78); }
+}
+.round-clear-wave-ghost {
+  position: absolute !important;
+  z-index: 864;
+  margin: 0 !important;
+  pointer-events: none !important;
+  animation: round-wave-sweep 420ms ease-in var(--wave-delay, 0ms) forwards !important;
+}
+@keyframes round-wave-sweep {
+  0% { opacity: .95; transform: translateX(0) scale(1); }
+  100% { opacity: 0; transform: translateX(52px) scale(.84); }
+}
+
+.fx-particle {
+  position: absolute;
+  z-index: 864;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: fx-particle-burst 480ms ease-out forwards;
+}
+.fx-particle.fx-dust {
+  background: radial-gradient(circle, rgba(226, 214, 192, .85), rgba(148, 138, 122, .35) 60%, transparent 100%);
+}
+.fx-particle.fx-gold-dust {
+  background: radial-gradient(circle, #fffbeb 0 25%, var(--gold-bright) 62%, transparent 100%);
+  box-shadow: 0 0 6px rgba(247, 218, 140, .85);
+}
+@keyframes fx-particle-burst {
+  0% { opacity: .95; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--px, 0px), var(--py, -12px)) scale(.35); }
+}
+
+.score-bumped {
+  animation: score-bump-pop 340ms ease-out;
+}
+@keyframes score-bump-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+.lane-morale.morale-changed-pop {
+  animation: score-bump-pop 440ms ease-out;
+}
+
+.board-half.side-passed {
+  opacity: .72;
+  transition: opacity 240ms ease;
+}
+.pass-callout-banner {
+  position: absolute;
+  z-index: 874;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 18px;
+  border: 1.5px solid var(--gold);
+  border-radius: 999px;
+  background: rgba(16, 11, 7, .94);
+  color: var(--gold-bright);
+  font: 700 14px var(--font-serif);
+  letter-spacing: .04em;
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .82);
+  animation: battle-toast-pop 750ms ease-out forwards;
+}
+.round-center-banner {
+  position: absolute;
+  z-index: 878;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 20px);
+  padding: 10px 18px;
+  border: 2px solid var(--gold-bright);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(28, 18, 10, .97), rgba(14, 9, 6, .97));
+  color: var(--gold-bright);
+  font: 700 15px var(--font-serif);
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .9), 0 0 24px rgba(217, 177, 95, .45);
+  animation: round-banner-pop 1200ms ease-out forwards;
+}
+.round-center-banner.winner-ai {
+  border-color: var(--crimson-bright);
+  color: #fecaca;
+}
+@keyframes round-banner-pop {
+  0% { opacity: 0; transform: translate(-50%, -44%) scale(.88); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(.96); }
+}
+.gem.gem-pulse {
+  animation: score-bump-pop 680ms ease-out;
+}
+
+/* Desktop hover & Mobile touch card lift + button tactile micro-motion */
+@media (hover: hover) {
+  .hand-card {
+    transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
+  }
+  .hand-card:hover:not(:disabled) {
+    transform: translateY(-8px) scale(1.06);
+    z-index: 12;
+  }
+  .action-pill:hover:not(:disabled),
+  .menu-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+.action-pill,
+.menu-btn {
+  transition: transform 120ms ease-out, background-color 140ms ease, border-color 140ms ease;
+}
+.action-pill:active:not(:disabled),
+.menu-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+@media (max-width: 560px) {
+  .hand-card.selected {
+    transform: translateY(-8px) scale(1.1);
+  }
+  .merc-bribe-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .merc-purse-badge.merc-purse-orange,
+  .board-card.merc-loyalty-testing,
+  .board-card.merc-loyalty-testing .merc-purse-badge,
+  .board-card.merc-waver-enter .merc-waver-badge,
+  .merc-escape-ghost,
+  .merc-escape-dust,
+  .merc-bribe-purse-flight,
+  .merc-powder-barrel-flight,
+  .powder-hud-pulse,
+  .merc-powder-hud-float,
+  .board-card.card-land-overshoot,
+  .card-flight-ghost,
+  .hand-card.hand-card-drawn-in,
+  .card-discard-ghost,
+  .round-clear-wave-ghost,
+  .fx-particle,
+  .score-bumped,
+  .lane-morale.morale-changed-pop,
+  .pass-callout-banner,
+  .round-center-banner,
+  .gem.gem-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+  .pass-callout-banner,
+  .round-center-banner,
+  .merc-powder-hud-float {
+    opacity: 1 !important;
+  }
+}

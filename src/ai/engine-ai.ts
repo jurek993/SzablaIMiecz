@@ -17,6 +17,8 @@ import {
   getFortificationPlayBlockReason,
   getHandExchangeCandidates,
   getHerreruelosPositions,
+  getMercenaryBribeStatus,
+  getMercenaryPlayBlockReason,
   getPlayableRows,
   type BattleTargetCandidate,
   type TargetCandidateOptions,
@@ -76,6 +78,13 @@ function getPlayRow(
     playableRows.includes('ranged') &&
     !playableRows.includes('siege')
   ) {
+    if (definition.mercenary) {
+      const closeMorale = state.sides[actor].morale.close;
+      const rangedMorale = state.sides[actor].morale.ranged;
+      if (closeMorale !== rangedMorale) {
+        return closeMorale > rangedMorale ? 'close' : 'ranged';
+      }
+    }
     if (state.sides[actor].activeOrder === 'natarcie') return 'close';
     const closeScore = scoreBattleRow(state, actor, 'close').total;
     const rangedScore = scoreBattleRow(state, actor, 'ranged').total;
@@ -397,7 +406,136 @@ function rateAction(
 ): number {
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
   const preview = previewBattleAction(state, action);
-  return preview.scores.delta[actor] - preview.scores.delta[opponent];
+  let score = preview.scores.delta[actor] - preview.scores.delta[opponent];
+
+  if (action.type === 'PLAY_CARD') {
+    const card = state.sides[actor].hand.find((c) => c.uid === action.cardUid);
+    const def = card ? definitionFor(card.definitionId) : undefined;
+    if (def?.mercenary) {
+      const targetMorale = state.sides[actor].morale[action.row];
+      if (targetMorale <= -2) {
+        score -= 1000;
+      } else if (
+        targetMorale === -1 &&
+        def.id !== 'hist_pl_szkoci_koronne'
+      ) {
+        score -= 2;
+      }
+    }
+  }
+
+  return score;
+}
+
+function wouldMercenaryFleeFromAvailableTest(
+  state: BattleState,
+  actor: PlayerId,
+  targetCardUid: string,
+): boolean {
+  const side = state.sides[actor];
+  const testActions: BattleAction[] = [];
+  if (canUseLeader(state, actor)) {
+    testActions.push({ type: 'USE_LEADER', actor });
+  }
+  for (const card of side.hand) {
+    if (card.fledThisRound) continue;
+    const def = definitionFor(card.definitionId);
+    if (!def.hero) continue;
+    testActions.push(playAction(state, actor, card.uid));
+  }
+  for (const testAction of testActions) {
+    try {
+      const preview = previewBattleAction(state, testAction);
+      if (
+        preview.events.some(
+          (event) =>
+            event.type === 'mercenary-loyalty-tested' &&
+            event.cardUid === targetCardUid &&
+            event.outcome === 'fled',
+        )
+      ) {
+        return true;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+function chooseBribeAction(
+  state: BattleState,
+  actor: PlayerId,
+): Extract<BattleAction, { type: 'BRIBE_MERCENARY' }> | undefined {
+  const side = state.sides[actor];
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  if (side.hand.length === 0) return undefined;
+
+  const lowValueDiscard = [...side.hand]
+    .filter((card) => {
+      const def = definitionFor(card.definitionId);
+      if (def.hero || def.mercenary || def.fortification) return false;
+      if (def.special) return ['sp_rain', 'sp_fog', 'sp_frost', 'sp_clear'].includes(def.id);
+      return def.str <= 4;
+    })
+    .sort((left, right) => {
+      const lDef = definitionFor(left.definitionId);
+      const rDef = definitionFor(right.definitionId);
+      const lVal = lDef.special ? 2 : lDef.str;
+      const rVal = rDef.special ? 2 : rDef.str;
+      return lVal - rVal || left.uid.localeCompare(right.uid);
+    })[0];
+  if (!lowValueDiscard) return undefined;
+
+  const beforeScores = {
+    player: scoreBattleSide(state, 'player', { includeDzik: true }),
+    ai: scoreBattleSide(state, 'ai', { includeDzik: true }),
+  };
+  const beforeWinner = getBattleWinner(state, beforeScores);
+
+  const enemyMercs = (['close', 'ranged', 'siege'] as const)
+    .flatMap((row) =>
+      state.sides[opponent].board[row].map((card) => ({
+        row,
+        card,
+        def: definitionFor(card.definitionId),
+        strength: scoreBattleCard(state, opponent, row, card),
+      })),
+    )
+    .filter(
+      ({ row, card, def, strength }) =>
+        def.mercenary === true &&
+        strength >= 7 &&
+        getMercenaryBribeStatus(state, actor, row, card.uid).canBribe &&
+        !wouldMercenaryFleeFromAvailableTest(state, actor, card.uid),
+    )
+    .sort((left, right) => right.strength - left.strength);
+
+  for (const target of enemyMercs) {
+    const action: Extract<BattleAction, { type: 'BRIBE_MERCENARY' }> = {
+      type: 'BRIBE_MERCENARY',
+      actor,
+      target: opponent,
+      row: target.row,
+      cardUid: target.card.uid,
+      discardCardUid: lowValueDiscard.uid,
+    };
+    const preview = previewBattleAction(state, action);
+    const afterWinner = getBattleWinner(preview.state, {
+      player: scoreBattleSide(preview.state, 'player', { includeDzik: true }),
+      ai: scoreBattleSide(preview.state, 'ai', { includeDzik: true }),
+    });
+    const flipsOutcome = beforeWinner !== actor && afterWinner === actor;
+    const securesLead =
+      state.sides[opponent].passed &&
+      beforeWinner !== actor &&
+      afterWinner === actor;
+    if (flipsOutcome || securesLead) {
+      return action;
+    }
+  }
+
+  return undefined;
 }
 
 export function chooseAiAction(
@@ -496,31 +634,76 @@ export function chooseAiAction(
     return playAction(state, actor, playableFortification.uid);
   }
 
-  const candidateActions = side.hand
+  const candidateActions: Array<{
+    action: BattleAction;
+    value: number;
+    tieStr: number;
+    tieId: string;
+  }> = side.hand
     .filter(
       (card) =>
         getFortificationPlayBlockReason(
           state,
           actor,
           definitionFor(card.definitionId),
-        ) === null,
+        ) === null && getMercenaryPlayBlockReason(card) === null,
     )
     .map((card) => {
       const action = playAction(state, actor, card.uid);
+      const definition = definitionFor(card.definitionId);
       return {
         action,
         value: rateAction(state, actor, action),
-        definition: definitionFor(card.definitionId),
+        tieStr: definition.str,
+        tieId: action.cardUid,
       };
     });
+
+  const bribeAction = chooseBribeAction(state, actor);
+  if (bribeAction) {
+    candidateActions.push({
+      action: bribeAction,
+      value: rateAction(state, actor, bribeAction) + 1,
+      tieStr: 8,
+      tieId: bribeAction.cardUid,
+    });
+  }
+
+  if (canUseLeader(state, actor)) {
+    const leaderAction: BattleAction = { type: 'USE_LEADER', actor };
+    const leaderPreview = previewBattleAction(state, leaderAction);
+    const causesEnemyMercFlee = leaderPreview.events.some(
+      (event) =>
+        event.type === 'mercenary-loyalty-tested' &&
+        event.owner === opponent &&
+        event.outcome === 'fled',
+    );
+    if (causesEnemyMercFlee) {
+      candidateActions.push({
+        action: leaderAction,
+        value:
+          leaderPreview.scores.delta[actor] -
+          leaderPreview.scores.delta[opponent],
+        tieStr: 10,
+        tieId: 'leader',
+      });
+    }
+  }
+
   const selected = candidateActions
     .sort(
       (left, right) =>
         right.value - left.value ||
-        right.definition.str - left.definition.str ||
-        left.action.cardUid.localeCompare(right.action.cardUid),
+        right.tieStr - left.tieStr ||
+        left.tieId.localeCompare(right.tieId),
     )[0];
   if (!selected) return { type: 'PASS', actor };
+  if (selected.value <= -500) {
+    const nonMercExists = candidateActions.some((c) => c.value > -500);
+    if (!nonMercExists && candidateActions.length === 1) {
+      return selected.action;
+    }
+  }
   return selected.action;
 }
 

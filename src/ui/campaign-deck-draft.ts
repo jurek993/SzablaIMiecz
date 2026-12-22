@@ -46,9 +46,13 @@ function formatSwapLimitNotice(
       return 'Możesz wybrać maksymalnie 2 karty logistyki.';
     case 'fortification_total':
       return 'Możesz wybrać maksymalnie 1 Umocnienie w talii.';
+    case 'mercenary_faction':
+      return 'Możesz wybrać maksymalnie 1 frakcyjną kartę Najemnika.';
+    case 'mercenary_total':
+      return 'Możesz wybrać maksymalnie 2 karty Najemników w talii.';
     case 'combined_total':
     default:
-      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki, 1 Umocnienie (po 1 frakcyjnej każdego typu) i 5 łącznie.';
+      return 'Talia może zawierać maksymalnie 2 karty artylerii, 2 logistyki, 2 Najemników, 1 Umocnienie (po 1 frakcyjnej każdego typu) i 5 nowych kart łącznie.';
   }
 }
 
@@ -110,7 +114,10 @@ export function mountCampaignDeckDraft(
       .map((card) => {
         const selected = selections.includes(card.id);
         const value = card.special ? 'Taktyka' : `Siła ${card.str}`;
-        return `<button type="button" class="campaign-draft-card${selected ? ' selected' : ''}" data-pool="${pool}" data-card-id="${escapeHtml(card.id)}" aria-pressed="${selected}"><strong>${escapeHtml(card.name)}</strong><span>${escapeHtml(value)} · ${escapeHtml(card.armTag ?? '')}</span><p>${escapeHtml(card.desc ?? '')}</p></button>`;
+        const purseBadge = card.mercenary
+          ? '<span class="merc-purse-badge merc-purse-gold" aria-label="Najemnik"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1.5 3.2c3.2 1.1 5.5 4 5.5 7.6 0 4-3.1 7.2-7 7.2s-7-3.2-7-7.2c0-3.6 2.3-6.5 5.5-7.6L9 3z" fill="currentColor"/><path d="M8.5 7.5h7" stroke="#180d04" stroke-width="1.8" stroke-linecap="round"/></svg></span>'
+          : '';
+        return `<button type="button" class="campaign-draft-card${selected ? ' selected' : ''}${card.mercenary ? ' draft-mercenary-card' : ''}" data-pool="${pool}" data-card-id="${escapeHtml(card.id)}" aria-pressed="${selected}">${purseBadge}<strong>${escapeHtml(card.name)}</strong><span>${escapeHtml(value)} · ${escapeHtml(card.armTag ?? '')}</span><p>${escapeHtml(card.desc ?? '')}</p></button>`;
       })
       .join('') || '<p>Brak odblokowanych kart.</p>';
 

@@ -47,6 +47,9 @@ export interface CardInstance {
   bonus: number;
   terrainPenalty?: number;
   charges?: number;
+  loyaltyTestedThisRound?: boolean;
+  wavering?: boolean;
+  fledThisRound?: boolean;
 }
 
 export interface BattleSideState {
@@ -194,6 +197,13 @@ export type BattleAction = {
   actor: PlayerId;
   targetCardUid: string;
 } | {
+  type: 'BRIBE_MERCENARY';
+  actor: PlayerId;
+  target: PlayerId;
+  row: BattleRow;
+  cardUid: string;
+  discardCardUid: string;
+} | {
   type: 'PLAY_CARD';
   actor: PlayerId;
   cardUid: string;
@@ -266,7 +276,27 @@ export type BattleEvent =
       delta: number;
       powder: number;
       overflow?: boolean;
-      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics' | 'fortification';
+      reason?: 'round-start' | 'salwa' | 'shot' | 'logistics' | 'fortification' | 'mercenary';
+    }
+  | {
+      type: 'mercenary-loyalty-tested';
+      owner: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+      definitionId: string;
+      trigger: 'hero-or-leader' | 'morale-drop' | 'strong-unit';
+      outcome: 'stood' | 'wavered' | 'fled';
+      morale: number;
+    }
+  | {
+      type: 'mercenary-bribed';
+      actor: PlayerId;
+      target: PlayerId;
+      row: BattleRow;
+      cardUid: string;
+      definitionId: string;
+      discardedCardUid: string;
+      discardedDefinitionId: string;
     }
   | {
       type: 'fortification-played';
@@ -498,7 +528,10 @@ export type BattleActionErrorCode =
   | 'CARD_NOT_IN_DECK'
   | 'FORTIFICATION_ALREADY_ACTIVE'
   | 'FORTIFICATION_ALREADY_DESTROYED'
-  | 'INVALID_RETALIATION_TARGET';
+  | 'INVALID_RETALIATION_TARGET'
+  | 'MERCENARY_FLED_THIS_ROUND'
+  | 'INVALID_BRIBE_TARGET'
+  | 'BRIBE_BLOCKED_BY_MORALE';
 
 export class BattleActionError extends Error {
   constructor(
@@ -770,6 +803,282 @@ function findOwnedCard(
   );
 }
 
+function cleanCardForNextRound(instance: CardInstance): CardInstance {
+  return {
+    uid: instance.uid,
+    definitionId: instance.definitionId,
+    damage: 0,
+    bonus: 0,
+    ...(instance.charges !== undefined ? { charges: instance.charges } : {}),
+  };
+}
+
+function fleeMercenaryToHand(
+  state: BattleState,
+  owner: PlayerId,
+  row: BattleRow,
+  cardUid: string,
+): { state: BattleState; events: BattleEvent[] } {
+  const side = state.sides[owner];
+  const card = side.board[row].find((instance) => instance.uid === cardUid);
+  if (!card) return { state, events: [] };
+
+  const escapedCard: CardInstance = {
+    uid: card.uid,
+    definitionId: card.definitionId,
+    damage: 0,
+    bonus: 0,
+    ...(card.charges !== undefined ? { charges: card.charges } : {}),
+    loyaltyTestedThisRound: true,
+    wavering: false,
+    fledThisRound: true,
+  };
+
+  let powder = side.powder;
+  const events: BattleEvent[] = [];
+  if (card.definitionId === 'hist_os_wolosi_hospodarscy') {
+    const before = powder;
+    powder = Math.min(3, before + 1);
+    const delta = powder - before;
+    const overflow = before + 1 > 3;
+    events.push({
+      type: 'powder-changed',
+      actor: owner,
+      delta,
+      powder,
+      ...(overflow ? { overflow: true } : {}),
+      reason: 'mercenary',
+    });
+  }
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [owner]: {
+          ...side,
+          powder,
+          board: {
+            ...side.board,
+            [row]: side.board[row].filter((instance) => instance.uid !== cardUid),
+          },
+          hand: [...side.hand, escapedCard],
+        },
+      },
+    },
+    events,
+  };
+}
+
+interface LoyaltyTriggerContext {
+  heroOrLeaderOpponent?: PlayerId;
+  strongUnitOpponent?: { side: PlayerId; row: BattleRow };
+}
+
+function resolveMercenaryLoyaltyTests(
+  state: BattleState,
+  priorEvents: readonly BattleEvent[],
+  triggers: LoyaltyTriggerContext = {},
+): BattleActionResult {
+  const moraleDropRows = new Set<string>();
+  for (const event of priorEvents) {
+    if (
+      event.type === 'morale-changed' &&
+      event.delta < 0 &&
+      event.morale <= -1
+    ) {
+      moraleDropRows.add(`${event.target}:${event.row}`);
+    }
+  }
+
+  const rowOrder: readonly BattleRow[] = ['close', 'ranged', 'siege'];
+  interface PendingLoyaltyCandidate {
+    owner: PlayerId;
+    row: BattleRow;
+    cardUid: string;
+    definitionId: string;
+    strength: number;
+    rowIndex: number;
+    colIndex: number;
+    trigger: 'hero-or-leader' | 'morale-drop' | 'strong-unit';
+  }
+
+  const candidates: PendingLoyaltyCandidate[] = [];
+  for (const owner of ['player', 'ai'] as const) {
+    const side = state.sides[owner];
+    for (let rowIndex = 0; rowIndex < rowOrder.length; rowIndex++) {
+      const row = rowOrder[rowIndex]!;
+      const morale = side.morale[row];
+      const hasMoraleDrop = moraleDropRows.has(`${owner}:${row}`);
+      const hasHeroOrLeader = triggers.heroOrLeaderOpponent === owner;
+      const hasStrongUnit =
+        triggers.strongUnitOpponent?.side === owner &&
+        triggers.strongUnitOpponent.row === row;
+
+      if (!hasMoraleDrop && !hasHeroOrLeader && !hasStrongUnit) continue;
+
+      side.board[row].forEach((card, colIndex) => {
+        if (card.loyaltyTestedThisRound) return;
+        const def = cardDefinitions.get(card.definitionId);
+        if (!def?.mercenary) return;
+
+        let trigger: 'hero-or-leader' | 'morale-drop' | 'strong-unit' | null =
+          null;
+        if (def.id === 'hist_pl_szkoci_koronne') {
+          if (hasHeroOrLeader) trigger = 'hero-or-leader';
+          else if (hasMoraleDrop && morale <= -2) trigger = 'morale-drop';
+        } else if (def.id === 'hist_fr_pulk_niemiecki') {
+          if (hasMoraleDrop && !hasHeroOrLeader) trigger = 'morale-drop';
+          else if (hasHeroOrLeader) trigger = 'hero-or-leader';
+          else if (hasStrongUnit) trigger = 'strong-unit';
+        } else {
+          if (hasHeroOrLeader) trigger = 'hero-or-leader';
+          else if (hasMoraleDrop) trigger = 'morale-drop';
+          else if (hasStrongUnit) trigger = 'strong-unit';
+        }
+
+        if (!trigger) return;
+
+        candidates.push({
+          owner,
+          row,
+          cardUid: card.uid,
+          definitionId: card.definitionId,
+          strength: scoreBattleCard(state, owner, row, card),
+          rowIndex,
+          colIndex,
+          trigger,
+        });
+      });
+    }
+  }
+
+  if (candidates.length === 0) return { state, events: [] };
+
+  candidates.sort(
+    (left, right) =>
+      right.strength - left.strength ||
+      left.rowIndex - right.rowIndex ||
+      left.colIndex - right.colIndex,
+  );
+
+  let nextState = state;
+  const events: BattleEvent[] = [];
+
+  for (const candidate of candidates) {
+    const ownerSide = nextState.sides[candidate.owner];
+    const currentCard = ownerSide.board[candidate.row].find(
+      (instance) => instance.uid === candidate.cardUid,
+    );
+    if (!currentCard || currentCard.loyaltyTestedThisRound) continue;
+
+    const morale = ownerSide.morale[candidate.row];
+    let outcome: 'stood' | 'wavered' | 'fled';
+
+    if (candidate.definitionId === 'hist_pl_szkoci_koronne') {
+      outcome = morale <= -2 ? 'fled' : 'stood';
+    } else if (candidate.definitionId === 'hist_fr_pulk_niemiecki') {
+      if (morale >= 0) outcome = 'stood';
+      else if (morale === -1) outcome = 'wavered';
+      else outcome = candidate.trigger === 'hero-or-leader' ? 'wavered' : 'fled';
+    } else {
+      if (morale >= 0) outcome = 'stood';
+      else if (morale === -1) outcome = 'wavered';
+      else outcome = 'fled';
+    }
+
+    events.push({
+      type: 'mercenary-loyalty-tested',
+      owner: candidate.owner,
+      row: candidate.row,
+      cardUid: candidate.cardUid,
+      definitionId: candidate.definitionId,
+      trigger: candidate.trigger,
+      outcome,
+      morale,
+    });
+
+    if (outcome === 'fled') {
+      const fled = fleeMercenaryToHand(
+        nextState,
+        candidate.owner,
+        candidate.row,
+        candidate.cardUid,
+      );
+      nextState = fled.state;
+      events.push(...fled.events);
+    } else {
+      nextState = {
+        ...nextState,
+        sides: {
+          ...nextState.sides,
+          [candidate.owner]: {
+            ...ownerSide,
+            board: {
+              ...ownerSide.board,
+              [candidate.row]: ownerSide.board[candidate.row].map((instance) =>
+                instance.uid === candidate.cardUid
+                  ? {
+                      ...instance,
+                      loyaltyTestedThisRound: true,
+                      ...(outcome === 'wavered' ? { wavering: true } : {}),
+                    }
+                  : instance,
+              ),
+            },
+          },
+        },
+      };
+    }
+  }
+
+  return { state: nextState, events };
+}
+
+function applyMoraleChangeInternal(
+  state: BattleState,
+  actor: PlayerId,
+  target: PlayerId,
+  row: BattleRow,
+  deltaAmount: number,
+): BattleActionResult {
+  if (!Number.isInteger(deltaAmount)) {
+    throw new BattleActionError(
+      'INVALID_MORALE_DELTA',
+      `Morale change must be an integer: ${deltaAmount}`,
+    );
+  }
+  const targetState = state.sides[target];
+  const before = targetState.morale[row];
+  const morale = Math.max(-2, Math.min(2, before + deltaAmount));
+  const delta = morale - before;
+  if (delta === 0) return { state, events: [] };
+
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [target]: {
+          ...targetState,
+          morale: { ...targetState.morale, [row]: morale },
+        },
+      },
+    },
+    events: [
+      {
+        type: 'morale-changed',
+        actor,
+        target,
+        row,
+        delta,
+        morale,
+      },
+    ],
+  };
+}
+
 function prepareSideForNextRound(
   side: BattleSideState,
   nextRound: number,
@@ -780,9 +1089,10 @@ function prepareSideForNextRound(
 } {
   const discarded = Object.values(side.board)
     .flat()
-    .map((instance) => ({ ...instance, damage: 0, bonus: 0 }));
+    .map(cleanCardForNextRound);
   const deck = [...side.deck];
   const nextCard = deck.pop();
+  const refreshedHand = side.hand.map(cleanCardForNextRound);
   let fortification = side.fortification ? { ...side.fortification } : null;
   let regeneratedFortification: ActiveFortification | null = null;
   if (
@@ -816,7 +1126,7 @@ function prepareSideForNextRound(
       morale: { close: 0, ranged: 0, siege: 0 },
       rowDebuff: { close: 0, ranged: 0, siege: 0 },
       deck,
-      hand: nextCard ? [...side.hand, { ...nextCard }] : [...side.hand],
+      hand: nextCard ? [...refreshedHand, cleanCardForNextRound(nextCard)] : refreshedHand,
       grave: [...side.grave, ...discarded],
       board: { close: [], ranged: [], siege: [] },
       reserve: null,
@@ -1543,6 +1853,10 @@ export function applyBattleAction(
       }
     }
 
+    const endRoundLoyalty = resolveMercenaryLoyaltyTests(resolvedState, events);
+    resolvedState = endRoundLoyalty.state;
+    events.push(...endRoundLoyalty.events);
+
     const scores = {
       player: scoreBattleSide(resolvedState, 'player', {
         includeDzikUids: countedDzikUids,
@@ -1709,15 +2023,16 @@ export function applyBattleAction(
       source: 'ranged',
       resumeActivePlayer: pending.resumeActivePlayer,
     });
-    const nextPending = damageResult.state.pendingFortificationRetaliation;
+    const loyalty = resolveMercenaryLoyaltyTests(damageResult.state, damageResult.events);
+    const nextPending = loyalty.state.pendingFortificationRetaliation;
     const nextActor = nextPending ? nextPending.chooser : pending.resumeActivePlayer;
     return {
       state: {
-        ...damageResult.state,
+        ...loyalty.state,
         activePlayer: nextActor,
         phase: turnPhase(nextActor),
       },
-      events: damageResult.events,
+      events: [...damageResult.events, ...loyalty.events],
     };
   }
 
@@ -1948,6 +2263,12 @@ export function applyBattleAction(
       }
     }
 
+    const loyaltyResult = resolveMercenaryLoyaltyTests(nextState, events, {
+      heroOrLeaderOpponent: opponent,
+    });
+    nextState = loyaltyResult.state;
+    events.push(...loyaltyResult.events);
+
     const nextActor: PlayerId = state.sides[opponent].passed
       ? action.actor
       : opponent;
@@ -2154,40 +2475,21 @@ export function applyBattleAction(
   }
 
   if (action.type === 'ADJUST_MORALE') {
-    if (!Number.isInteger(action.delta)) {
-      throw new BattleActionError(
-        'INVALID_MORALE_DELTA',
-        `Morale change must be an integer: ${action.delta}`,
-      );
-    }
-
-    const targetState = state.sides[action.target];
-    const before = targetState.morale[action.row];
-    const morale = Math.max(-2, Math.min(2, before + action.delta));
-    const delta = morale - before;
-    if (delta === 0) return { state, events: [] };
-
+    const moraleResult = applyMoraleChangeInternal(
+      state,
+      action.actor,
+      action.target,
+      action.row,
+      action.delta,
+    );
+    if (moraleResult.events.length === 0) return moraleResult;
+    const loyaltyResult = resolveMercenaryLoyaltyTests(
+      moraleResult.state,
+      moraleResult.events,
+    );
     return {
-      state: {
-        ...state,
-        sides: {
-          ...state.sides,
-          [action.target]: {
-            ...targetState,
-            morale: { ...targetState.morale, [action.row]: morale },
-          },
-        },
-      },
-      events: [
-        {
-          type: 'morale-changed',
-          actor: action.actor,
-          target: action.target,
-          row: action.row,
-          delta,
-          morale,
-        },
-      ],
+      state: loyaltyResult.state,
+      events: [...moraleResult.events, ...loyaltyResult.events],
     };
   }
 
@@ -2291,63 +2593,152 @@ export function applyBattleAction(
     const moraleDelta = morale - damagedActor.morale.siege;
     const pending = damageResult.state.pendingFortificationRetaliation;
     const nextActor = pending ? pending.chooser : action.actor;
-    return {
-      state: {
-        ...damageResult.state,
-        activePlayer: nextActor,
-        phase: turnPhase(nextActor),
-        sides: {
-          ...damageResult.state.sides,
-          [action.actor]: {
-            ...damagedActor,
-            board,
-            powder,
-            morale: { ...damagedActor.morale, siege: morale },
-            artilleryShotUsedRound: true,
-          },
+    const artilleryState: BattleState = {
+      ...damageResult.state,
+      activePlayer: nextActor,
+      phase: turnPhase(nextActor),
+      sides: {
+        ...damageResult.state.sides,
+        [action.actor]: {
+          ...damagedActor,
+          board,
+          powder,
+          morale: { ...damagedActor.morale, siege: morale },
+          artilleryShotUsedRound: true,
         },
       },
-      events: [
-        { type: 'powder-changed', actor: action.actor, delta: -sourceDefinition.shotCost, powder, reason: 'shot' },
-        ...(moraleDelta ? [{ type: 'morale-changed' as const, actor: action.actor, target: action.actor, row: 'siege' as const, delta: moraleDelta, morale }] : []),
-        ...damageResult.events,
-      ],
+    };
+    const artilleryEvents: BattleEvent[] = [
+      { type: 'powder-changed', actor: action.actor, delta: -sourceDefinition.shotCost, powder, reason: 'shot' },
+      ...(moraleDelta ? [{ type: 'morale-changed' as const, actor: action.actor, target: action.actor, row: 'siege' as const, delta: moraleDelta, morale }] : []),
+      ...damageResult.events,
+    ];
+    const artilleryLoyalty = resolveMercenaryLoyaltyTests(artilleryState, artilleryEvents);
+    return {
+      state: artilleryLoyalty.state,
+      events: [...artilleryEvents, ...artilleryLoyalty.events],
     };
   }
 
   if (action.type === 'DEAL_DAMAGE') {
     const result = applyUnitDamageInternal(state, action);
-    if (result.state.pendingFortificationRetaliation) {
-      const pending = result.state.pendingFortificationRetaliation;
+    const loyalty = resolveMercenaryLoyaltyTests(result.state, result.events);
+    const combinedState = loyalty.state;
+    const combinedEvents = [...result.events, ...loyalty.events];
+    if (combinedState.pendingFortificationRetaliation) {
+      const pending = combinedState.pendingFortificationRetaliation;
       return {
         state: {
-          ...result.state,
+          ...combinedState,
           activePlayer: pending.chooser,
           phase: turnPhase(pending.chooser),
         },
-        events: result.events,
+        events: combinedEvents,
       };
     }
-    return result;
+    return { state: combinedState, events: combinedEvents };
   }
 
   if (action.type === 'DEAL_ROW_DAMAGE') {
     const result = applyRowDamageInternal(state, action);
-    if (result.state.pendingFortificationRetaliation) {
-      const pending = result.state.pendingFortificationRetaliation;
+    const loyalty = resolveMercenaryLoyaltyTests(result.state, result.events);
+    const combinedState = loyalty.state;
+    const combinedEvents = [...result.events, ...loyalty.events];
+    if (combinedState.pendingFortificationRetaliation) {
+      const pending = combinedState.pendingFortificationRetaliation;
       return {
         state: {
-          ...result.state,
+          ...combinedState,
           activePlayer: pending.chooser,
           phase: turnPhase(pending.chooser),
         },
-        events: result.events,
+        events: combinedEvents,
       };
     }
-    return result;
+    return { state: combinedState, events: combinedEvents };
   }
 
   const opponent: PlayerId = action.actor === 'player' ? 'ai' : 'player';
+  if (action.type === 'BRIBE_MERCENARY') {
+    if (action.target !== opponent) {
+      throw new BattleActionError(
+        'INVALID_BRIBE_TARGET',
+        'Bribery must target an opposing mercenary',
+      );
+    }
+    const discardIndex = actorState.hand.findIndex(
+      (instance) => instance.uid === action.discardCardUid,
+    );
+    if (discardIndex < 0) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_HAND',
+        `Card instance ${action.discardCardUid} is not in ${action.actor}'s hand`,
+      );
+    }
+    const targetSide = state.sides[opponent];
+    const targetCard = targetSide.board[action.row].find(
+      (instance) => instance.uid === action.cardUid,
+    );
+    const targetDef = targetCard
+      ? cardDefinitions.get(targetCard.definitionId)
+      : undefined;
+    if (!targetCard || !targetDef?.mercenary) {
+      throw new BattleActionError(
+        'INVALID_BRIBE_TARGET',
+        `Card ${action.cardUid} is not a valid mercenary bribe target`,
+      );
+    }
+    if (targetSide.morale[action.row] >= 1) {
+      throw new BattleActionError(
+        'BRIBE_BLOCKED_BY_MORALE',
+        'Dobrze prowadzeni najemnicy nie biorą łapówek',
+      );
+    }
+
+    const discardedCard = actorState.hand[discardIndex]!;
+    const actorHand = actorState.hand.filter((_, index) => index !== discardIndex);
+    const actorGrave = [...actorState.grave, cleanCardForNextRound(discardedCard)];
+    const afterDiscard: BattleState = {
+      ...state,
+      sides: {
+        ...state.sides,
+        [action.actor]: {
+          ...actorState,
+          hand: actorHand,
+          grave: actorGrave,
+        },
+      },
+    };
+    const fled = fleeMercenaryToHand(
+      afterDiscard,
+      opponent,
+      action.row,
+      targetCard.uid,
+    );
+    const remainsActive = state.sides[opponent].passed;
+    const nextActor = remainsActive ? action.actor : opponent;
+    return {
+      state: {
+        ...fled.state,
+        activePlayer: nextActor,
+        phase: turnPhase(nextActor),
+      },
+      events: [
+        {
+          type: 'mercenary-bribed',
+          actor: action.actor,
+          target: opponent,
+          row: action.row,
+          cardUid: targetCard.uid,
+          definitionId: targetCard.definitionId,
+          discardedCardUid: discardedCard.uid,
+          discardedDefinitionId: discardedCard.definitionId,
+        },
+        ...fled.events,
+      ],
+    };
+  }
+
   if (action.type === 'PLAY_CARD') {
     const handIndex = actorState.hand.findIndex(
       (instance) => instance.uid === action.cardUid,
@@ -2360,6 +2751,12 @@ export function applyBattleAction(
     }
 
     const instance = actorState.hand[handIndex];
+    if (instance.fledThisRound) {
+      throw new BattleActionError(
+        'MERCENARY_FLED_THIS_ROUND',
+        'Ten najemnik uciekł w tej rundzie i nie może wrócić na pole bitwy przed następną rundą',
+      );
+    }
     const definition = cardDefinitions.get(instance.definitionId);
     if (!definition) {
       throw new BattleActionError(
@@ -2502,13 +2899,13 @@ export function applyBattleAction(
             resumeActivePlayer,
           }),
         adjustMorale: (currentState, target, row, delta) =>
-          applyBattleAction(currentState, {
-            type: 'ADJUST_MORALE',
-            actor: action.actor,
+          applyMoraleChangeInternal(
+            currentState,
+            action.actor,
             target,
             row,
             delta,
-          }),
+          ),
       });
       if (!effectResult) {
         throw new BattleActionError(
@@ -2517,11 +2914,16 @@ export function applyBattleAction(
         );
       }
 
-      const pending = effectResult.state.pendingFortificationRetaliation;
+      const loyaltyResult = resolveMercenaryLoyaltyTests(
+        effectResult.state,
+        effectResult.events,
+      );
+      const afterLoyaltyState = loyaltyResult.state;
+      const pending = afterLoyaltyState.pendingFortificationRetaliation;
       const nextActor = pending ? pending.chooser : resumeActivePlayer;
       return {
         state: {
-          ...effectResult.state,
+          ...afterLoyaltyState,
           ...(pending
             ? {
                 pendingFortificationRetaliation: {
@@ -2533,7 +2935,7 @@ export function applyBattleAction(
           phase: turnPhase(nextActor),
           activePlayer: nextActor,
         },
-        events: effectResult.events,
+        events: [...effectResult.events, ...loyaltyResult.events],
       };
     }
 
@@ -2749,15 +3151,56 @@ export function applyBattleAction(
           resumeActivePlayer,
         }),
       adjustMorale: (currentState, target, row, delta) =>
-        applyBattleAction(currentState, {
-          type: 'ADJUST_MORALE',
-          actor: action.actor,
+        applyMoraleChangeInternal(
+          currentState,
+          action.actor,
           target,
           row,
           delta,
-        }),
+        ),
     });
-    const finalState = effectResult?.state ?? stateBeforeNextTurn;
+    const postEffectState = effectResult?.state ?? stateBeforeNextTurn;
+    const preLoyaltyEvents: BattleEvent[] = [
+      {
+        type: 'card-played',
+        actor: action.actor,
+        cardUid: instance.uid,
+        definitionId: instance.definitionId,
+        row: action.row,
+      },
+      ...fireEvents,
+      ...(triggersNatarcie
+        ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'natarcie' as const }]
+        : []),
+      ...(triggersSalwa
+        ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'salwa' as const }]
+        : []),
+      ...(salwaDamageResult?.events ?? []),
+      ...(effectResult?.events ?? []),
+    ];
+    const placedOnBoard = postEffectState.sides[action.actor].board[
+      action.row
+    ].find((candidate) => candidate.uid === instance.uid);
+    const triggersStrongUnit =
+      !definition.hero &&
+      placedOnBoard !== undefined &&
+      scoreBattleCard(
+        postEffectState,
+        action.actor,
+        action.row,
+        placedOnBoard,
+      ) >= 9;
+    const loyaltyResult = resolveMercenaryLoyaltyTests(
+      postEffectState,
+      preLoyaltyEvents,
+      {
+        ...(definition.hero ? { heroOrLeaderOpponent: opponent } : {}),
+        ...(triggersStrongUnit
+          ? { strongUnitOpponent: { side: opponent, row: action.row } }
+          : {}),
+      },
+    );
+    const finalState = loyaltyResult.state;
     const pending = finalState.pendingFortificationRetaliation;
     const nextActor = pending ? pending.chooser : resumeActivePlayer;
     return {
@@ -2774,24 +3217,7 @@ export function applyBattleAction(
         phase: turnPhase(nextActor),
         activePlayer: nextActor,
       },
-      events: [
-        {
-          type: 'card-played',
-          actor: action.actor,
-          cardUid: instance.uid,
-          definitionId: instance.definitionId,
-          row: action.row,
-        },
-        ...fireEvents,
-        ...(triggersNatarcie
-          ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'natarcie' as const }]
-          : []),
-        ...(triggersSalwa
-          ? [{ type: 'order-triggered' as const, actor: action.actor, order: 'salwa' as const }]
-          : []),
-        ...(salwaDamageResult?.events ?? []),
-        ...(effectResult?.events ?? []),
-      ],
+      events: [...preLoyaltyEvents, ...loyaltyResult.events],
     };
   }
 

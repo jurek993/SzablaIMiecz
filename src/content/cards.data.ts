@@ -1751,5 +1751,20 @@ export const CARD_DATA = [
   },
   {
     "source": "historical", "faction": "neutral", "id": "hist_nt_tabor_wojenny", "name": "Tabor wojenny", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "fortification_nt", "fortification": true, "defense": 4, "powderOnPlay": 1, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "neutral", "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Przy zagraniu +1 Proch (maks. 3).", "flavor": "Łańcuch, wozy w krąg i cisza przed szarżą."
+  },
+  {
+    "source": "historical", "faction": "poland", "id": "hist_pl_szkoci_koronne", "name": "Szkoci w służbie koronnej", "str": 7, "row": "close", "poolGroup": "poland", "ability": "mercenary_pl", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "poland", "desc": "Najemnik (Walka Wręcz): testuje lojalność tylko przy Panice lub zagraniu bohatera/Dowódcy przeciwnika. Chwiejne go nie rusza i wahanie go nie dotyczy — albo stoi, albo ucieka. Przekupienie działa normalnie.", "flavor": "Szkoci nie uciekają. Szkoci zmieniają pracodawcę — ale nie w środku bitwy."
+  },
+  {
+    "source": "historical", "faction": "france", "id": "hist_fr_pulk_niemiecki", "name": "Pułk niemiecki", "str": 8, "row": "close", "poolGroup": "france", "ability": "mercenary_fr", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "france", "desc": "Najemnik (Walka Wręcz): przy teście z bohatera lub Dowódcy przeciwnika nigdy nie ucieka (w najgorszym razie waha się -2 siły). Ucieka tylko przy Panice. Przekupienie działa normalnie.", "flavor": "Pułk niemiecki maszeruje za króla. I za zaległy żołd."
+  },
+  {
+    "source": "historical", "faction": "spain", "id": "hist_es_landsknechci", "name": "Landsknechci cesarscy", "str": 8, "row": "close", "poolGroup": "spain", "ability": "mercenary_es", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "spain", "desc": "Najemnik (Walka Wręcz): przy morale rzędu Zapał otrzymuje +2 siły (łącznie 10); bonus znika, gdy morale spadnie. Test lojalności, Panika i przekupienie działają normalnie.", "flavor": "Doppelsöldner bierze podwójny żołd i idzie pierwszy. Zawsze."
+  },
+  {
+    "source": "historical", "faction": "ottoman", "id": "hist_os_wolosi_hospodarscy", "name": "Wołosi hospodarscy", "str": 7, "row": "ranged", "poolGroup": "ottoman", "ability": "mercenary_os", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "jazda"], "effectIcon": "💰", "factionKey": "ottoman", "desc": "Najemnik (Dystans): gdy ucieka przez Panikę albo przekupienie, właściciel zyskuje +1 Proch (maks. 3; nadwyżka przepada). Test lojalności i przekupienie działają normalnie.", "flavor": "Odjechali. Ale beczki z prochem zostały u nas."
+  },
+  {
+    "source": "historical", "faction": "neutral", "id": "hist_nt_kompania_najemna", "name": "Kompania najemna", "str": 7, "row": "agile", "poolGroup": "neutral", "ability": "mercenary_nt", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik"], "effectIcon": "💰", "factionKey": "neutral", "desc": "Najemnik (Walka Wręcz albo Dystans): wybierz rząd przy zagraniu. Test lojalności (maks. raz na rundę) i przekupienie działają normalnie.", "flavor": "Kapitan kompanii pyta tylko o dwie rzeczy: ile i kiedy."
   }
 ] as const;

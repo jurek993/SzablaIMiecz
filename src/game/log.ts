@@ -138,7 +138,19 @@ function describeEvent(
     case 'powder-changed':
       return event.overflow
         ? `${playerName(event.actor)}: Proch na suficie, nadwyżka przepada (${event.powder}/3).`
-        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : event.reason === 'fortification' ? ' (Umocnienie)' : ''}, ma ${event.powder}/3.`;
+        : `${playerName(event.actor)}: ${deltaText(event.delta)} Proch${event.reason === 'round-start' ? ' (start rundy)' : event.reason === 'salwa' ? ' (Salwa)' : event.reason === 'shot' ? ' (strzał)' : event.reason === 'fortification' ? ' (Umocnienie)' : event.reason === 'mercenary' ? ' (Wołosi)' : ''}, ma ${event.powder}/3.`;
+    case 'mercenary-loyalty-tested': {
+      const name = definitionName(event.definitionId);
+      if (event.outcome === 'wavered') {
+        return `${name} waha się, -2 siły.`;
+      }
+      if (event.outcome === 'fled') {
+        return `${name} ucieka z pola bitwy.`;
+      }
+      return `${name} utrzymuje szyk.`;
+    }
+    case 'mercenary-bribed':
+      return `${definitionName(event.definitionId)} przekupiony, wraca na rękę właściciela (odrzucono ${definitionName(event.discardedDefinitionId)}).`;
     case 'fortification-played':
       return `${playerName(event.actor)} zagrywa ${definitionName(event.definitionId)} (Obrona ${event.defense}/${event.defense}).`;
     case 'fortification-damaged':
@@ -319,6 +331,13 @@ export function classifyBattleEvent(event: BattleEvent): {
         icon: event.reason === 'shot' ? '🎯' : '🛢️',
         tone: event.reason === 'shot' ? 'order' : 'info',
       };
+    case 'mercenary-loyalty-tested':
+      return {
+        icon: '💰',
+        tone: event.outcome === 'fled' ? 'death' : event.outcome === 'wavered' ? 'damage' : 'info',
+      };
+    case 'mercenary-bribed':
+      return { icon: '💰', tone: 'order' };
     case 'spy-placed':
     case 'scout-revealed':
     case 'hand-card-revealed':
@@ -413,7 +432,8 @@ export function groupBattleLogEntries(
     if (
       event.type === 'order-selected' ||
       event.type === 'leader-used' ||
-      event.type === 'side-passed'
+      event.type === 'side-passed' ||
+      event.type === 'mercenary-bribed'
     ) {
       pushGroup(event.actor, sideBadge(event.actor), true, visual, 'action');
       continue;
@@ -459,8 +479,13 @@ export function battleEventsToLog(
   state: BattleState,
 ): BattleLogEntry[] {
   const names = cardNamesByUid(state);
-  return events.map((event) => ({
-    event: structuredClone(event),
-    text: describeEvent(event, names),
-  }));
+  return events
+    .filter(
+      (event) =>
+        !(event.type === 'mercenary-loyalty-tested' && event.outcome === 'stood'),
+    )
+    .map((event) => ({
+      event: structuredClone(event),
+      text: describeEvent(event, names),
+    }));
 }

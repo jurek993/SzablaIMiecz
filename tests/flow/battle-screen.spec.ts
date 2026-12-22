@@ -987,3 +987,97 @@ test('renders distinct commander banner and FX without duplicate toasts, horizon
   await expect(page.locator('.leader-banner')).toHaveCount(0);
   await expect(page.locator('.leader-fx-layer')).toHaveCount(0);
 });
+
+test('mercenary bribery UI supports cancel without cost, preview, confirmation, and disables bribery at high morale on 390px mobile', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const loadModule = <T>(url: string): Promise<T> =>
+      import(/* @vite-ignore */ url) as Promise<T>;
+    const [{ applyBattleAction, createBattleState }, { mountBattleScreen }] =
+      await Promise.all([
+        loadModule<typeof import('../../src/game/battle')>(
+          `${window.location.origin}/src/game/battle.ts`,
+        ),
+        loadModule<typeof import('../../src/ui/battle-screen')>(
+          `${window.location.origin}/src/ui/battle-screen.ts`,
+        ),
+      ]);
+    const base = createBattleState({
+      seed: 77,
+      terrainId: 'plain',
+      player: {
+        factionId: 'poland',
+        leaderId: 'pl_l1',
+        hand: [
+          { uid: 'p-szkoci', definitionId: 'hist_pl_szkoci_koronne', damage: 0, bonus: 0 },
+          { uid: 'p-discard', definitionId: 'pl_szlachcic', damage: 0, bonus: 0 },
+        ],
+      },
+      ai: { factionId: 'ottoman', leaderId: 'os_l1' },
+    });
+    let state = {
+      ...base,
+      sides: {
+        ...base.sides,
+        ai: {
+          ...base.sides.ai,
+          morale: { close: 1, ranged: 0, siege: 0 },
+          board: {
+            ...base.sides.ai.board,
+            close: [{ uid: 'ai-pewne', definitionId: 'hist_fr_pulk_niemiecki', damage: 0, bonus: 0 }],
+            ranged: [{ uid: 'ai-wolosi', definitionId: 'hist_os_wolosi_hospodarscy', damage: 0, bonus: 0 }],
+          },
+        },
+      },
+    };
+    mountBattleScreen(document.querySelector<HTMLElement>('#app')!, state, (action) => {
+      const result = applyBattleAction(state, action);
+      state = result.state;
+      return result;
+    });
+  });
+
+  // Purse badge >= 18x18px and no horizontal overflow
+  const metrics = await page.evaluate(() => {
+    const app = document.querySelector<HTMLElement>('#app')!;
+    const purse = document.querySelector<HTMLElement>('#playerHand .merc-purse-badge')!;
+    const rect = purse.getBoundingClientRect();
+    return {
+      overflow: app.scrollWidth > app.clientWidth,
+      purseW: rect.width,
+      purseH: rect.height,
+    };
+  });
+  expect(metrics.overflow).toBe(false);
+  expect(metrics.purseW).toBeGreaterThanOrEqual(18);
+  expect(metrics.purseH).toBeGreaterThanOrEqual(18);
+
+  // Enemy mercenary at Pewne has disabled bribe button with exact reason
+  const disabledBribe = page.locator('.merc-bribe-btn[data-card-uid="ai-pewne"]');
+  await expect(disabledBribe).toBeDisabled();
+  await expect(disabledBribe).toHaveAttribute(
+    'title',
+    'Dobrze prowadzeni najemnicy nie biorą łapówek',
+  );
+
+  // Start bribery on Stabilne Wołosi, cancel without cost
+  await page.locator('.merc-bribe-btn[data-card-uid="ai-wolosi"]').click();
+  await expect(page.locator('.bribe-panel')).toBeVisible();
+  await page.locator('[data-action="cancel-bribe"]').click();
+  await expect(page.locator('.bribe-panel')).toHaveCount(0);
+  await expect(page.locator('#playerHand .hand-card')).toHaveCount(2);
+
+  // Start bribery again, pick discard card, verify preview, confirm
+  await page.locator('.merc-bribe-btn[data-card-uid="ai-wolosi"]').click();
+  await page.locator('[data-action="choose-bribe-discard"][data-value="p-discard"]').click();
+  await expect(page.locator('.bribe-preview')).toContainText('Koszt:');
+  await expect(page.locator('.bribe-preview')).toContainText('Wołosi');
+  await page.locator('[data-action="confirm-bribe"]').click();
+
+  await expect(page.locator('#cards-ai-ranged .board-card')).toHaveCount(0);
+  await expect(page.locator('#playerHand .hand-card')).toHaveCount(1);
+  await expect(page.locator('.battle-log')).toContainText('przekupiony');
+});
