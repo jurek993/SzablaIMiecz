@@ -3,6 +3,16 @@ import { expect, test } from '@playwright/test';
 test('mobile setup and battle actions stay visible without horizontal overflow', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window.crypto, 'getRandomValues', {
+      value: <T extends ArrayBufferView>(array: T): T => {
+        if (array instanceof Uint32Array) {
+          array.fill(20260412);
+        }
+        return array;
+      },
+    });
+  });
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto('/');
   await page.getByRole('button', { name: /Rozpocznij rozgrywkę/ }).click();
@@ -81,15 +91,32 @@ test('mobile setup and battle actions stay visible without horizontal overflow',
   expect(expandedViewport).not.toBeNull();
   expect(expandedViewport!.height).toBeGreaterThan(collapsedViewport!.height + 50);
 
-  const card = page.locator('#playerHand [data-card-uid]').first();
-  await card.click();
+  const handCards = page.locator('#playerHand [data-card-uid]');
+  const cardCount = await handCards.count();
+  let selectedCard = handCards.first();
+  for (let index = 0; index < cardCount; index += 1) {
+    const candidate = handCards.nth(index);
+    await candidate.click();
+    const hasPreview = await page.getByLabel('Podgląd wyniku').isVisible();
+    const hasPlayButton = await page
+      .getByRole('button', { name: 'Zagraj', exact: true })
+      .isVisible();
+    if (hasPreview && hasPlayButton) {
+      selectedCard = candidate;
+      break;
+    }
+    const cancelBtn = page.getByRole('button', { name: 'Anuluj' }).first();
+    if (await cancelBtn.isVisible()) {
+      await cancelBtn.click();
+    }
+  }
   const preview = page.getByLabel('Podgląd wyniku');
   await expect(preview).toBeVisible();
   await expect(preview.locator('strong')).toContainText('Podgląd wyniku');
   const previewName = await page
     .locator('.selection-panel[aria-label="Opcje zagrania"] > strong')
     .textContent();
-  const cardLabel = await card.getAttribute('aria-label');
+  const cardLabel = await selectedCard.getAttribute('aria-label');
   expect(previewName?.trim()).toBe(cardLabel?.replace(/^Wybierz kartę /, ''));
   await expect(page.getByRole('button', { name: 'Zagraj', exact: true })).toBeVisible();
 });
@@ -326,10 +353,14 @@ test('battle weather animates frost, fog, and rain above the board', async ({
       player: { factionId: 'poland', leaderId: 'pl_l1' },
       ai: { factionId: 'france', leaderId: 'fr_l1' },
     });
+    const weathered = {
+      ...state,
+      weather: { frost: true, fog: true, rain: true },
+    };
     mountBattleScreen(
       document.querySelector<HTMLElement>('#app')!,
-      { ...state, weather: { frost: true, fog: true, rain: true } },
-      () => state,
+      weathered,
+      () => weathered,
     );
   });
 
