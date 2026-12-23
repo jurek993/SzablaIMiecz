@@ -2466,7 +2466,7 @@ describe('registered weather card effects', () => {
     },
   );
 
-  it('uses the seeded RNG to select a target for a general ally boost', () => {
+  it('boosts the selected ally for a general ally boost', () => {
     const effectCard = CARD_DEFINITIONS.find(
       (card) => card.ability === 'boost_ally_2',
     );
@@ -2504,31 +2504,29 @@ describe('registered weather card effects', () => {
         },
       },
     };
-    const random = nextRandom(initial.rngState);
-    const expectedUid = ['close-ally', 'siege-ally'][
-      Math.floor(random.value * 2)
-    ];
     const result = applyBattleAction(initial, {
       type: 'PLAY_CARD',
       actor: 'player',
       cardUid: 'effect-card',
       row: 'ranged',
+      targetCardUid: 'siege-ally',
     });
 
-    expect(result.state.rngState).toBe(random.nextState);
+    expect(
+      result.state.sides.player.board.siege.find(
+        (card) => card.uid === 'siege-ally',
+      )?.bonus,
+    ).toBe(2);
     expect(
       result.state.sides.player.board.close.find(
-        (card) => card.uid === expectedUid,
-      )?.bonus ??
-        result.state.sides.player.board.siege.find(
-          (card) => card.uid === expectedUid,
-        )?.bonus,
-    ).toBe(2);
+        (card) => card.uid === 'close-ally',
+      )?.bonus,
+    ).toBe(0);
     expect(result.events).toContainEqual({
       type: 'card-boosted',
       actor: 'player',
-      row: expectedUid === 'close-ally' ? 'close' : 'siege',
-      cardUid: expectedUid,
+      row: 'siege',
+      cardUid: 'siege-ally',
       delta: 2,
     });
   });
@@ -2703,21 +2701,24 @@ describe('registered weather card effects', () => {
         },
       },
     };
-    const random = nextRandom(initial.rngState);
-    const expectedTargetUid = `close-target-${Math.floor(random.value * 2)}`;
     const result = applyBattleAction(initial, {
       type: 'PLAY_CARD',
       actor: 'player',
       cardUid: 'szlachcic',
       row: 'close',
+      targetCardUid: 'close-target-1',
     });
 
-    expect(result.state.rngState).toBe(random.nextState);
     expect(
       result.state.sides.ai.board.close.find(
-        (card) => card.uid === expectedTargetUid,
+        (card) => card.uid === 'close-target-1',
       )?.damage,
     ).toBe(2);
+    expect(
+      result.state.sides.ai.board.close.find(
+        (card) => card.uid === 'close-target-0',
+      )?.damage,
+    ).toBe(0);
     expect(result.state.sides.ai.board.ranged[0]?.damage).toBe(0);
     expect(result.state.sides.player.board.close[0]?.bonus).toBe(1);
   });
@@ -2904,36 +2905,27 @@ describe('registered weather card effects', () => {
         },
       },
     };
-    const shuffled = shuffleWithSeed(
-      targets.map((target) => target.card),
-      initial.rngState,
-    );
-    const expectedHits = shuffled.items.slice(0, 2);
     const result = applyBattleAction(initial, {
       type: 'PLAY_CARD',
       actor: 'player',
       cardUid: 'volley',
       row: 'siege',
+      targetCardUids: ['target-close', 'target-ranged'],
     });
 
-    expect(result.state.rngState).toBe(shuffled.nextState);
     expect(result.state.sides.player.firstSiegeDmgReduced).toBe(true);
-    for (const [index, target] of expectedHits.entries()) {
-      const boardCard = result.state.sides.ai.board[
-        targets.find((entry) => entry.card.uid === target.uid)!.row
-      ].find((card) => card.uid === target.uid);
-      expect(boardCard?.damage).toBe(index === 0 ? 1 : 2);
-    }
-    const hitUids = expectedHits.map((target) => target.uid);
-    for (const target of targets.map((entry) => entry.card)) {
-      if (!hitUids.includes(target.uid)) {
-        expect(
-          result.state.sides.ai.board[
-            targets.find((entry) => entry.card.uid === target.uid)!.row
-          ].find((card) => card.uid === target.uid)?.damage,
-        ).toBe(0);
-      }
-    }
+    expect(
+      result.state.sides.ai.board.close.find((card) => card.uid === 'target-close')
+        ?.damage,
+    ).toBe(1);
+    expect(
+      result.state.sides.ai.board.ranged.find((card) => card.uid === 'target-ranged')
+        ?.damage,
+    ).toBe(2);
+    expect(
+      result.state.sides.ai.board.siege.find((card) => card.uid === 'target-siege')
+        ?.damage,
+    ).toBe(0);
   });
 
   it.each([

@@ -19,6 +19,7 @@ import {
   getCardTargetCandidates,
   getCountermarchPositions,
   getFortificationPlayBlockReason,
+  getGraveTargetCandidates,
   getHandExchangeCandidates,
   getHerreruelosPositions,
   getHiddenOrderPlayBlockReason,
@@ -441,9 +442,80 @@ function playAction(
     definition.ability === 'hist_conde' ||
     definition.ability === 'hist_galeon' ||
     definition.ability === 'hist_humbaraci' ||
-    definition.ability === 'hist_deliler'
+    definition.ability === 'hist_deliler' ||
+    definition.ability === 'siege_dmg_2' ||
+    definition.ability === 'siege_dmg_3' ||
+    definition.ability === 'charge_dmg_2' ||
+    definition.ability === 'traitor_pl' ||
+    definition.ability === 'traitor_os'
   ) {
     action.targetCardUid = bestEnemyTarget(state, actor, definition)?.uid;
+  }
+  if (
+    definition.ability === 'boost_ally_2' ||
+    definition.ability === 'boost_ranged_2' ||
+    definition.ability === 'boost_siege_2' ||
+    definition.ability === 'agile_boost_1'
+  ) {
+    const allies = [...getCardTargetCandidates(state, actor, definition, { row: action.row })]
+      .sort(
+        (left, right) =>
+          scoreBattleCard(state, actor, right.row, right.card) -
+          scoreBattleCard(state, actor, left.row, left.card) ||
+          left.uid.localeCompare(right.uid),
+      );
+    if (allies[0]) action.targetCardUid = allies[0].uid;
+  }
+  if (
+    definition.ability === 'volley_2' ||
+    definition.ability === 'sp_barb_ambush' ||
+    definition.ability === 'traitor_br'
+  ) {
+    const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+    const enemies = [...getCardTargetCandidates(state, actor, definition)]
+      .filter((candidate) => candidate.owner === opponent)
+      .sort(
+        (left, right) =>
+          scoreBattleCard(state, opponent, right.row, right.card) -
+          scoreBattleCard(state, opponent, left.row, left.card) ||
+          left.uid.localeCompare(right.uid),
+      );
+    if (definition.id === 'pl_tatarzy' && enemies.length > 0) {
+      const splitAction: Extract<BattleAction, { type: 'PLAY_CARD' }> = {
+        ...action,
+        volleyMode: 'split',
+        targetCardUids: enemies.slice(0, 2).map(({ uid }) => uid),
+      };
+      const singleAction: Extract<BattleAction, { type: 'PLAY_CARD' }> = {
+        ...action,
+        volleyMode: 'single',
+        targetCardUid: enemies[0]!.uid,
+      };
+      const splitPreview = previewBattleAction(state, splitAction);
+      const singlePreview = previewBattleAction(state, singleAction);
+      const splitScore =
+        splitPreview.scores.delta[actor] - splitPreview.scores.delta[opponent];
+      const singleScore =
+        singlePreview.scores.delta[actor] - singlePreview.scores.delta[opponent];
+      if (singleScore > splitScore) {
+        action.volleyMode = 'single';
+        action.targetCardUid = enemies[0]!.uid;
+      } else {
+        action.volleyMode = 'split';
+        action.targetCardUids = enemies.slice(0, 2).map(({ uid }) => uid);
+      }
+    } else if (enemies.length > 0) {
+      action.targetCardUids = enemies.slice(0, 2).map(({ uid }) => uid);
+    }
+  }
+  if (definition.ability === 'medic') {
+    const revivable = [...getGraveTargetCandidates(state, actor, definition)]
+      .sort(
+        (left, right) =>
+          right.definition.str - left.definition.str ||
+          left.uid.localeCompare(right.uid),
+      )[0];
+    if (revivable) action.targetCardUid = revivable.uid;
   }
   if (doesPlayTriggerSalwa(state, actor, definition, action.row)) {
     action.salwaTargetUid = bestEnemyTarget(state, actor, definition, {

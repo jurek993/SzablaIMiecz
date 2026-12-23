@@ -11,6 +11,11 @@ import {
   doesReconNeedRowChoice,
   getArtilleryFireStatus,
   getCardTargetCandidates,
+  getGraveTargetCandidates,
+  getPlayableRows,
+  hasVolleyModeChoice,
+  isMultiTargetCard,
+  isPlaySelectionComplete,
   type BattlePlaySelection,
 } from '../game/battle-queries';
 import { previewBattleAction } from '../game/preview';
@@ -95,9 +100,11 @@ export function describeEngineTargetPreview(
         lines.push(`Siła: ${beforeStr} → 0 (Zginie)`);
       } else {
         const afterStr = scoreBattleCard(preview.state, target.side, target.row, afterCard);
-        shortText = beforeStr === afterStr ? `${beforeStr}` : `${beforeStr} → ${afterStr}`;
+        const diff = afterStr - beforeStr;
+        const diffLabel = diff > 0 ? ` (+${diff})` : diff < 0 ? ` (${diff})` : '';
+        shortText = beforeStr === afterStr ? `${beforeStr}` : `${beforeStr} → ${afterStr}${diffLabel}`;
         if (beforeStr !== afterStr) {
-          lines.push(`Siła: ${beforeStr} → ${afterStr}`);
+          lines.push(`Siła: ${beforeStr} → ${afterStr}${diffLabel}`);
         }
       }
       if (def?.hero && options?.heroMaxDamage !== undefined) {
@@ -163,18 +170,25 @@ export interface BoardTargetingContext {
     | 'artillery'
     | 'card-unit'
     | 'salwa-unit'
-    | 'recon-order';
+    | 'recon-order'
+    | 'medic-grave';
   prompt: string;
   canCancel: boolean;
   legalCardUids: Set<string>;
+  pickedCardUids: Set<string>;
   legalRows: Set<string>;
   legalFortificationSide: PlayerId | null;
   legalHiddenOrderSide: PlayerId | null;
   selectedKey: string | null;
   selectedPreview: TargetPreviewResult | null;
+  cardPreviews: Map<string, TargetPreviewResult>;
   canConfirm: boolean;
   heroMaxDamage?: number;
   powderCost?: number;
+  hasVolleyModeToggle?: boolean;
+  volleyMode?: 'split' | 'single';
+  targetStep?: { current: number; total: number };
+  rowChoice?: { rows: BattleRow[]; selected: BattleRow };
 }
 
 export function resolveBoardTargetingContext(
@@ -189,11 +203,13 @@ export function resolveBoardTargetingContext(
     prompt: '',
     canCancel: true,
     legalCardUids: new Set(),
+    pickedCardUids: new Set(),
     legalRows: new Set(),
     legalFortificationSide: null,
     legalHiddenOrderSide: null,
     selectedKey: null,
     selectedPreview: null,
+    cardPreviews: new Map(),
     canConfirm: false,
   };
 
@@ -376,12 +392,25 @@ export function resolveBoardTargetingContext(
     }
   }
 
-  // 4. Selected hand card requiring a board target (unit effect, Salwa, or Recon)
+  // 4. Selected hand card requiring a board target (medic, unit effect, Salwa, or Recon)
   if (selectedCardUid && selection && !selection.playAsBluff) {
     const card = state.sides.player.hand.find((c) => c.uid === selectedCardUid);
     if (card) {
       const def = cardDefinitions.get(card.definitionId);
       if (def) {
+        if (def.ability === 'medic') {
+          const graveTargets = getGraveTargetCandidates(state, 'player', def);
+          if (graveTargets.length > 0) {
+            return {
+              ...empty,
+              active: true,
+              mode: 'medic-grave',
+              prompt: `${def.name}: wybierz kartę do wskrzeszenia z cmentarza`,
+              canCancel: true,
+              canConfirm: false,
+            };
+          }
+        }
         if (def.hiddenOrderCounter && !doesReconNeedRowChoice(state, 'player')) {
           return {
             ...empty,
@@ -394,11 +423,69 @@ export function resolveBoardTargetingContext(
             canConfirm: true,
           };
         }
-        const unitTargets = getCardTargetCandidates(state, 'player', def);
+        const unitTargets = getCardTargetCandidates(state, 'player', def, {
+          row: selection.row,
+        });
         if (unitTargets.length > 0) {
+          const volleyToggle = hasVolleyModeChoice(def);
+          const volleyMode: 'split' | 'single' =
+            selection.volleyMode ?? 'split';
+          const multiTarget = isMultiTargetCard(def, volleyMode);
+          const pickedUids = multiTarget
+            ? new Set(selection.targetCardUids ?? [])
+            : new Set<string>();
+          const maxTargets = multiTarget ? Math.min(2, unitTargets.length) : 1;
           const legalCardUids = new Set(unitTargets.map((t) => t.uid));
-          const chosenUid =
-            selection.targetCardUid ?? selection.targetCardUids?.at(-1) ?? null;
+
+          const buildPreviewAction = (candidateUid: string): BattleAction => {
+            const base: Extract<BattleAction, { type: 'PLAY_CARD' }> = {
+              type: 'PLAY_CARD',
+              actor: 'player',
+              cardUid: selectedCardUid,
+              row: selection.row,
+              ...(selection.spendFireBoost ? { spendFireBoost: true } : {}),
+              ...(selection.salwaTargetUid ? { salwaTargetUid: selection.salwaTargetUid } : {}),
+              ...(selection.discardCardUid ? { discardCardUid: selection.discardCardUid } : {}),
+              ...(selection.swapHandCardUid ? { swapHandCardUid: selection.swapHandCardUid } : {}),
+              ...(selection.marketChoice ? { marketChoice: selection.marketChoice } : {}),
+              ...(selection.portChoice ? { portChoice: selection.portChoice } : {}),
+              ...(volleyToggle ? { volleyMode } : {}),
+            };
+            if (multiTarget) {
+              const current = selection.targetCardUids ?? [];
+              const nextUids = current.includes(candidateUid)
+                ? [...current]
+                : [...current.slice(0, maxTargets - 1), candidateUid];
+              return { ...base, targetCardUids: nextUids };
+            }
+            return { ...base, targetCardUid: candidateUid };
+          };
+
+          const cardPreviews = new Map<string, TargetPreviewResult>();
+          for (const candidate of unitTargets) {
+            const ref: BoardTargetRef = {
+              kind: 'card',
+              side: candidate.owner,
+              row: candidate.row,
+              cardUid: candidate.uid,
+            };
+            try {
+              cardPreviews.set(
+                candidate.uid,
+                describeEngineTargetPreview(
+                  state,
+                  buildPreviewAction(candidate.uid),
+                  ref,
+                ),
+              );
+            } catch {
+              // Some cards require extra choices (e.g. portChoice/position) before previewing
+            }
+          }
+
+          const chosenUid = multiTarget
+            ? (selection.targetCardUids?.at(-1) ?? null)
+            : (selection.targetCardUid ?? null);
           const chosenCandidate = chosenUid
             ? unitTargets.find((t) => t.uid === chosenUid)
             : undefined;
@@ -410,15 +497,57 @@ export function resolveBoardTargetingContext(
                 cardUid: chosenCandidate.uid,
               }
             : null;
+          const selectedPreview = chosenUid
+            ? (cardPreviews.get(chosenUid) ?? null)
+            : null;
+
+          const pickedCount = multiTarget ? pickedUids.size : chosenUid ? 1 : 0;
+          const targetStep =
+            multiTarget && maxTargets > 1
+              ? {
+                  current: Math.min(pickedCount + 1, maxTargets),
+                  total: maxTargets,
+                }
+              : undefined;
+          const stepSuffix = targetStep
+            ? pickedCount >= maxTargets
+              ? ` (wybrano ${maxTargets} z ${maxTargets})`
+              : ` — cel ${targetStep.current} z ${targetStep.total}`
+            : '';
+          const actionHint =
+            def.ability === 'boost_ally_2' ||
+            def.ability === 'boost_ranged_2' ||
+            def.ability === 'boost_siege_2' ||
+            def.ability === 'agile_boost_1'
+              ? 'wybierz sojusznika'
+              : 'wybierz cel';
+          const playableRows = getPlayableRows(def, state, 'player');
+          const rowChoice =
+            playableRows.length > 1
+              ? { rows: playableRows, selected: selection.row }
+              : undefined;
+
           return {
             ...empty,
             active: true,
             mode: 'card-unit',
-            prompt: `${def.name}: kliknij cel na planszy`,
+            prompt: `${def.name}: ${actionHint}${stepSuffix}`,
             canCancel: true,
             legalCardUids,
+            pickedCardUids: pickedUids,
             selectedKey: targetRefKey(selectedRef),
-            canConfirm: selectedRef !== null,
+            selectedPreview,
+            cardPreviews,
+            canConfirm: isPlaySelectionComplete(
+              state,
+              'player',
+              selectedCardUid,
+              selection,
+            ),
+            hasVolleyModeToggle: volleyToggle,
+            volleyMode: volleyToggle ? volleyMode : undefined,
+            targetStep,
+            rowChoice,
           };
         }
         if (doesPlayTriggerSalwa(state, 'player', def, selection.row)) {
@@ -427,6 +556,33 @@ export function resolveBoardTargetingContext(
           });
           if (salwaTargets.length > 1) {
             const legalCardUids = new Set(salwaTargets.map((t) => t.uid));
+            const cardPreviews = new Map<string, TargetPreviewResult>();
+            for (const candidate of salwaTargets) {
+              const ref: BoardTargetRef = {
+                kind: 'card',
+                side: candidate.owner,
+                row: candidate.row,
+                cardUid: candidate.uid,
+              };
+              try {
+                cardPreviews.set(
+                  candidate.uid,
+                  describeEngineTargetPreview(
+                    state,
+                    {
+                      type: 'PLAY_CARD',
+                      actor: 'player',
+                      cardUid: selectedCardUid,
+                      row: selection.row,
+                      salwaTargetUid: candidate.uid,
+                    },
+                    ref,
+                  ),
+                );
+              } catch {
+                // ignore
+              }
+            }
             const chosenCandidate = selection.salwaTargetUid
               ? salwaTargets.find((t) => t.uid === selection.salwaTargetUid)
               : undefined;
@@ -446,6 +602,10 @@ export function resolveBoardTargetingContext(
               canCancel: true,
               legalCardUids,
               selectedKey: targetRefKey(selectedRef),
+              selectedPreview: selection.salwaTargetUid
+                ? (cardPreviews.get(selection.salwaTargetUid) ?? null)
+                : null,
+              cardPreviews,
               canConfirm: selectedRef !== null,
             };
           }

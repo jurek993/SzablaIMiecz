@@ -188,6 +188,10 @@ function describeEvent(
       return `${playerName(event.actor)} pasuje.`;
     case 'card-played':
       return `${playerName(event.actor)} zagrywa ${definitionName(event.definitionId)} — ${rowName(event.row)}.`;
+    case 'effect-no-target':
+      return event.reason === 'no-revive'
+        ? `${definitionName(event.definitionId)}: brak karty do wskrzeszenia.`
+        : `${definitionName(event.definitionId)}: brak legalnego celu — efekt nie działa.`;
     case 'morale-changed':
       return `Morale: ${playerName(event.target)}, ${rowName(event.row)} ${deltaText(event.delta)} (${event.morale}).`;
     case 'damage-applied':
@@ -526,6 +530,7 @@ export function classifyBattleEvent(event: BattleEvent): {
     case 'cards-drawn':
     case 'reserve-set':
     case 'reserve-revealed':
+    case 'effect-no-target':
       return { icon: '⇄', tone: 'info' };
   }
 }

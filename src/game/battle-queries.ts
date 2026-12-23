@@ -26,6 +26,28 @@ const ROW_CHOICE_ABILITIES = new Set([
 const MULTI_TARGET_ABILITIES = new Set([
   'sp_white_flag',
   'hist_kontrmarsz',
+  'volley_2',
+  'sp_barb_ambush',
+  'traitor_br',
+]);
+
+const REQUIRED_SINGLE_TARGET_ABILITIES = new Set([
+  'decoy',
+  'siege_dmg_2',
+  'siege_dmg_3',
+  'charge_dmg_2',
+  'boost_ally_2',
+  'boost_ranged_2',
+  'boost_siege_2',
+  'agile_boost_1',
+  'traitor_pl',
+  'traitor_os',
+]);
+
+const REQUIRED_EXACT_MULTI_TARGET_ABILITIES = new Set([
+  'volley_2',
+  'sp_barb_ambush',
+  'traitor_br',
 ]);
 
 const TARGET_ABILITIES = new Set([
@@ -41,6 +63,18 @@ const TARGET_ABILITIES = new Set([
   'hist_kontrmarsz',
   'sp_white_flag',
   'sp_aztec_gold',
+  'siege_dmg_2',
+  'siege_dmg_3',
+  'charge_dmg_2',
+  'volley_2',
+  'sp_barb_ambush',
+  'boost_ally_2',
+  'boost_ranged_2',
+  'boost_siege_2',
+  'agile_boost_1',
+  'traitor_pl',
+  'traitor_os',
+  'traitor_br',
 ]);
 
 const cardDefinitions = new Map(
@@ -65,6 +99,17 @@ function getTurnPhase(actor: PlayerId): BattlePhase {
 
 export interface TargetCandidateOptions {
   salwa?: boolean;
+  row?: BattleRow;
+}
+
+export interface MedicGraveEntry {
+  uid: string;
+  card: CardInstance;
+  definition: CardDefinition;
+  eligible: boolean;
+  disabledReason: string | null;
+  targetRow: BattleRow | null;
+  revivedStrength: number | null;
 }
 
 export interface BattleTargetCandidate {
@@ -162,6 +207,7 @@ export interface BattlePlaySelection {
   playAsBluff?: boolean;
   targetCardUid?: string;
   targetCardUids?: readonly string[];
+  volleyMode?: 'split' | 'single';
   targetPosition?: number;
   targetPositions?: readonly (number | undefined)[];
   salwaTargetUid?: string;
@@ -469,7 +515,17 @@ export function getPlayableRows(
   return ['close'];
 }
 
-export function isMultiTargetCard(definition: CardDefinition): boolean {
+export function hasVolleyModeChoice(definition: CardDefinition): boolean {
+  return definition.id === 'pl_tatarzy';
+}
+
+export function isMultiTargetCard(
+  definition: CardDefinition,
+  volleyMode?: 'split' | 'single',
+): boolean {
+  if (definition.id === 'pl_tatarzy' && volleyMode === 'single') {
+    return false;
+  }
   return MULTI_TARGET_ABILITIES.has(definition.ability);
 }
 
@@ -562,14 +618,18 @@ export function getGraveTargetCandidates(
   actor: PlayerId,
   definition?: CardDefinition,
 ): BattleTargetCandidate[] {
-  if (definition?.ability !== 'hist_chirurg') return [];
+  if (definition?.ability !== 'hist_chirurg' && definition?.ability !== 'medic') {
+    return [];
+  }
+  const isMedic = definition.ability === 'medic';
   return state.sides[actor].grave.flatMap((card) => {
     const targetDefinition = getCardDefinition(card);
     if (
       targetDefinition.hero ||
       targetDefinition.special ||
       targetDefinition.traitor ||
-      targetDefinition.str > 6
+      (isMedic && targetDefinition.ability === 'spy') ||
+      (!isMedic && targetDefinition.str > 6)
     ) {
       return [];
     }
@@ -586,6 +646,67 @@ export function getGraveTargetCandidates(
         definition: targetDefinition,
       },
     ];
+  });
+}
+
+export function getMedicGraveEntries(
+  state: BattleState,
+  actor: PlayerId,
+  medicCardUid: string,
+): MedicGraveEntry[] {
+  const safeView = createBattleView(state, actor);
+  return state.sides[actor].grave.map((card) => {
+    const definition = getCardDefinition(card);
+    let disabledReason: string | null = null;
+    if (definition.hero) {
+      disabledReason = 'Bohatera nie można wskrzesić';
+    } else if (definition.special) {
+      disabledReason = 'Karty specjalnej nie można wskrzesić';
+    } else if (definition.traitor) {
+      disabledReason = 'Zdrajcy nie można wskrzesić';
+    } else if (definition.ability === 'spy') {
+      disabledReason = 'Szpiega nie można wskrzesić';
+    }
+
+    const targetRow: BattleRow | null =
+      definition.row === 'ranged'
+        ? 'ranged'
+        : definition.row === 'siege'
+          ? 'siege'
+          : definition.row === 'close' || definition.row === 'agile'
+            ? 'close'
+            : null;
+
+    let revivedStrength: number | null = null;
+    if (!disabledReason && targetRow) {
+      try {
+        const result = applyBattleAction(structuredClone(safeView), {
+          type: 'PLAY_CARD',
+          actor,
+          cardUid: medicCardUid,
+          row: 'ranged',
+          targetCardUid: card.uid,
+        });
+        const revived = result.state.sides[actor].board[targetRow].find(
+          (instance) => instance.uid === card.uid,
+        );
+        revivedStrength = revived
+          ? scoreBattleCard(result.state, actor, targetRow, revived)
+          : definition.str;
+      } catch {
+        revivedStrength = definition.str;
+      }
+    }
+
+    return {
+      uid: card.uid,
+      card,
+      definition,
+      eligible: disabledReason === null && targetRow !== null,
+      disabledReason,
+      targetRow,
+      revivedStrength,
+    };
   });
 }
 
@@ -612,29 +733,119 @@ export function getCardTargetCandidates(
     return [];
   }
 
+  if (!salwa && ability === 'charge_dmg_2') {
+    const closeEnemy = opposingSide.board.close.flatMap((card) => {
+      const targetDefinition = getCardDefinition(card);
+      if (targetDefinition.hero) return [];
+      return [{ uid: card.uid, owner: opponent, row: 'close' as const, card, definition: targetDefinition }];
+    });
+    if (closeEnemy.length > 0) return closeEnemy;
+    return BATTLE_ROWS.flatMap((row) =>
+      opposingSide.board[row].flatMap((card) => {
+        const targetDefinition = getCardDefinition(card);
+        if (targetDefinition.hero) return [];
+        return [{ uid: card.uid, owner: opponent, row, card, definition: targetDefinition }];
+      }),
+    );
+  }
+
+  if (!salwa && ability === 'traitor_pl') {
+    const collect = (rows: readonly BattleRow[]) =>
+      rows.flatMap((row) =>
+        opposingSide.board[row].flatMap((card) => {
+          const targetDefinition = getCardDefinition(card);
+          if (
+            targetDefinition.hero ||
+            targetDefinition.immovable ||
+            scoreBattleCard(state, opponent, row, card) > 6
+          ) {
+            return [];
+          }
+          return [{ uid: card.uid, owner: opponent, row, card, definition: targetDefinition }];
+        }),
+      );
+    const closeCandidates = collect(['close']);
+    return closeCandidates.length > 0 ? closeCandidates : collect(BATTLE_ROWS);
+  }
+
+  if (!salwa && ability === 'traitor_os') {
+    const siegeTargets = opposingSide.board.siege.flatMap((card) => {
+      const targetDefinition = getCardDefinition(card);
+      if (
+        targetDefinition.hero ||
+        scoreBattleCard(state, opponent, 'siege', card) > 9
+      ) {
+        return [];
+      }
+      return [{ uid: card.uid, owner: opponent, row: 'siege' as const, card, definition: targetDefinition }];
+    });
+    if (siegeTargets.length > 0) return siegeTargets;
+    return BATTLE_ROWS.flatMap((row) =>
+      opposingSide.board[row].flatMap((card) => {
+        const targetDefinition = getCardDefinition(card);
+        if (targetDefinition.hero) return [];
+        return [{ uid: card.uid, owner: opponent, row, card, definition: targetDefinition }];
+      }),
+    );
+  }
+
+  if (!salwa && ability === 'traitor_br') {
+    let bestRow: BattleRow | null = null;
+    let bestStrength = -1;
+    for (const row of BATTLE_ROWS) {
+      const cards = opposingSide.board[row].filter(
+        (instance) => !getCardDefinition(instance).hero,
+      );
+      if (cards.length === 0) continue;
+      const strength = cards.reduce(
+        (total, card) => total + scoreBattleCard(state, opponent, row, card),
+        0,
+      );
+      if (strength > bestStrength) {
+        bestStrength = strength;
+        bestRow = row;
+      }
+    }
+    if (!bestRow) return [];
+    return opposingSide.board[bestRow].flatMap((card) => {
+      const targetDefinition = getCardDefinition(card);
+      if (targetDefinition.hero) return [];
+      return [{ uid: card.uid, owner: opponent, row: bestRow!, card, definition: targetDefinition }];
+    });
+  }
+
   const targetRows: readonly BattleRow[] = salwa
     ? BATTLE_ROWS
-    : ability === 'hist_herreruelos'
+    : ability === 'hist_herreruelos' || ability === 'boost_ranged_2'
       ? ['ranged']
-      : ability === 'decoy' ||
-          ability === 'sp_white_flag' ||
-          ability === 'hist_kontrmarsz'
-        ? BATTLE_ROWS
-        : ability === 'hist_conde' || ability === 'hist_deliler'
-          ? ['close']
-          : ability === 'hist_lisowczycy' ||
-              ability === 'hist_tatarzy_kr' ||
-              ability === 'hist_potosi' ||
-              ability === 'sp_aztec_gold'
-            ? ['ranged']
-            : BATTLE_ROWS;
+      : ability === 'boost_siege_2'
+        ? ['siege']
+        : ability === 'agile_boost_1'
+          ? [options.row ?? 'close']
+          : ability === 'decoy' ||
+              ability === 'sp_white_flag' ||
+              ability === 'hist_kontrmarsz' ||
+              ability === 'boost_ally_2'
+            ? BATTLE_ROWS
+            : ability === 'hist_conde' || ability === 'hist_deliler'
+              ? ['close']
+              : ability === 'hist_lisowczycy' ||
+                  ability === 'hist_tatarzy_kr' ||
+                  ability === 'hist_potosi' ||
+                  ability === 'sp_aztec_gold'
+                ? ['ranged']
+                : BATTLE_ROWS;
 
   const owner: PlayerId =
     !salwa &&
     (ability === 'hist_herreruelos' ||
       ability === 'decoy' ||
       ability === 'sp_white_flag' ||
-      ability === 'hist_kontrmarsz')
+      ability === 'hist_kontrmarsz' ||
+      ability === 'boost_ally_2' ||
+      ability === 'boost_ranged_2' ||
+      ability === 'boost_siege_2' ||
+      ability === 'agile_boost_1')
       ? actor
       : opponent;
 
@@ -644,7 +855,13 @@ export function getCardTargetCandidates(
     ownerSide.board[row].flatMap((card) => {
       const targetDefinition = getCardDefinition(card);
       if (targetDefinition.hero) return [];
-      if (salwa && (targetDefinition.special || targetDefinition.traitor)) {
+      if (
+        (salwa ||
+          ability === 'siege_dmg_2' ||
+          ability === 'siege_dmg_3' ||
+          ability === 'volley_2') &&
+        (targetDefinition.special || targetDefinition.traitor)
+      ) {
         return [];
       }
       if (
@@ -996,7 +1213,7 @@ export function isPlaySelectionComplete(
   }
 
   if (
-    ability === 'hist_chirurg' &&
+    (ability === 'hist_chirurg' || ability === 'medic') &&
     graveCandidates.length > 0 &&
     (!selection.targetCardUid ||
       !graveCandidates.some(
@@ -1041,10 +1258,14 @@ export function isPlaySelectionComplete(
     return false;
   }
 
-  const effectTargets = getCardTargetCandidates(state, actor, definition);
+  const effectTargets = getCardTargetCandidates(state, actor, definition, {
+    row: selection.row,
+  });
+  const multiTarget = isMultiTargetCard(definition, selection.volleyMode);
 
   if (
-    ability === 'decoy' &&
+    (REQUIRED_SINGLE_TARGET_ABILITIES.has(ability) ||
+      (definition.id === 'pl_tatarzy' && selection.volleyMode === 'single')) &&
     effectTargets.length > 0 &&
     !selection.targetCardUid
   ) {
@@ -1052,13 +1273,27 @@ export function isPlaySelectionComplete(
   }
 
   if (
-    !isMultiTargetCard(definition) &&
+    !multiTarget &&
     TARGET_ABILITIES.has(ability) &&
     selection.targetCardUid !== undefined &&
     selection.targetCardUid !== 'RESERVE' &&
     !effectTargets.some((candidate) => candidate.uid === selection.targetCardUid)
   ) {
     return false;
+  }
+
+  if (multiTarget && REQUIRED_EXACT_MULTI_TARGET_ABILITIES.has(ability)) {
+    const selectedUids = selection.targetCardUids ?? [];
+    const requiredCount = Math.min(2, effectTargets.length);
+    if (
+      selectedUids.length !== requiredCount ||
+      new Set(selectedUids).size !== selectedUids.length ||
+      !selectedUids.every((uid) =>
+        effectTargets.some((candidate) => candidate.uid === uid),
+      )
+    ) {
+      return false;
+    }
   }
 
   if (ability === 'hist_herreruelos') {

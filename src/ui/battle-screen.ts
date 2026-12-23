@@ -47,9 +47,11 @@ import {
   getHandExchangeCandidates,
   getHerreruelosPositions,
   getHiddenOrderPlayBlockReason,
+  getMedicGraveEntries,
   getMercenaryBribeStatus,
   getMercenaryPlayBlockReason,
   getPlayableRows,
+  hasVolleyModeChoice,
   isMultiTargetCard,
   isPlaySelectionComplete,
   type ArtilleryBlockReason,
@@ -344,8 +346,9 @@ function cardMarkup(
     const cardBtn = `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}${isReconPicked ? ' recon-picked' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'aria-disabled="true"' : ''} ${cardTitle} ${fanStyle}>${contents}</button>`;
     return `<div class="hand-card-wrap${instance.uid === selectedCardUid ? ' is-selected' : ''}${isReconPicked ? ' is-recon-picked' : ''}">${cardBtn}</div>`;
   }
-  if (row !== null && targeting?.active) {
+  if (row !== null && targeting?.active && targeting.mode !== 'medic-grave') {
     const isLegalCard = targeting.legalCardUids.has(instance.uid);
+    const isPicked = targeting.pickedCardUids.has(instance.uid);
     const isSelectedTarget = targeting.selectedKey === `card:${instance.uid}`;
     if (isLegalCard) {
       let actionAttr = '';
@@ -366,9 +369,37 @@ function cardMarkup(
       } else if (targeting.mode === 'retaliation') {
         actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-retaliation-target" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel odwetu: ${escapeHtml(definition.name)}"`;
       } else if (targeting.mode === 'card-unit') {
-        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel: ${escapeHtml(definition.name)}"`;
+        const cardPreview = targeting.cardPreviews.get(instance.uid);
+        const pickedIdx = isPicked
+          ? [...targeting.pickedCardUids].indexOf(instance.uid) + 1
+          : 0;
+        if (isPicked) {
+          extraClasses += ' board-target-picked';
+        }
+        if (cardPreview?.intercepted) {
+          extraClasses += ' artillery-behind-wall';
+        }
+        const previewSummary = cardPreview
+          ? `${definition.name}: ${cardPreview.lines.join(' · ') || cardPreview.shortText}`
+          : `Cel: ${definition.name}`;
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(previewSummary)}" aria-label="${escapeHtml(previewSummary)}"`;
+        if (isPicked) {
+          quickPreview = `<span class="artillery-target-preview target-picked-badge">✓ Cel ${pickedIdx}</span>`;
+        } else if (cardPreview) {
+          quickPreview = `<span class="artillery-target-preview">${escapeHtml(cardPreview.shortText)}</span>`;
+        }
       } else if (targeting.mode === 'salwa-unit') {
-        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-salwa-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Cel Salwy: ${escapeHtml(definition.name)}"`;
+        const cardPreview = targeting.cardPreviews.get(instance.uid);
+        if (cardPreview?.intercepted) {
+          extraClasses += ' artillery-behind-wall';
+        }
+        const previewSummary = cardPreview
+          ? `Salwa — ${definition.name}: ${cardPreview.lines.join(' · ') || cardPreview.shortText}`
+          : `Cel Salwy: ${definition.name}`;
+        actionAttr = `data-side="${player}" data-row="${row}" data-action="choose-salwa-target" data-value="${escapeHtml(instance.uid)}" data-card-uid="${escapeHtml(instance.uid)}" title="${escapeHtml(previewSummary)}" aria-label="${escapeHtml(previewSummary)}"`;
+        if (cardPreview) {
+          quickPreview = `<span class="artillery-target-preview">${escapeHtml(cardPreview.shortText)}</span>`;
+        }
       }
       const popover =
         isSelectedTarget && targeting.selectedPreview
@@ -609,13 +640,80 @@ function hiddenOrderSlotMarkup(
 
 function targetingBarMarkup(targeting: BoardTargetingContext): string {
   if (!targeting.active) return '';
+  const volleyModeBtns = targeting.hasVolleyModeToggle
+    ? `<div class="targeting-mode-group" role="group" aria-label="Tryb celowania Tatarów"><button type="button" class="action-pill targeting-mode-btn${targeting.volleyMode === 'split' ? ' selected' : ''}" data-action="choose-volley-mode" data-value="split" aria-pressed="${targeting.volleyMode === 'split'}">2 cele po 2</button><button type="button" class="action-pill targeting-mode-btn${targeting.volleyMode === 'single' ? ' selected' : ''}" data-action="choose-volley-mode" data-value="single" aria-pressed="${targeting.volleyMode === 'single'}">1 cel 4</button></div>`
+    : '';
+  const rowChoiceBtns = targeting.rowChoice
+    ? `<div class="targeting-mode-group" role="group" aria-label="Wybierz rząd">${targeting.rowChoice.rows
+        .map(
+          (r) =>
+            `<button type="button" class="action-pill targeting-mode-btn${targeting.rowChoice?.selected === r ? ' selected' : ''}" data-action="choose-row" data-value="${r}" aria-pressed="${targeting.rowChoice?.selected === r}">${escapeHtml(rowName(r))}</button>`,
+        )
+        .join('')}</div>`
+    : '';
   const confirmBtn = targeting.canConfirm
     ? `<button type="button" class="action-pill targeting-confirm-btn" data-action="confirm-board-target">Potwierdź</button>`
     : '';
   const cancelBtn = targeting.canCancel
     ? `<button type="button" class="action-pill targeting-cancel-btn" data-action="cancel-board-target">Anuluj</button>`
     : '';
-  return `<div class="targeting-bar" role="status" aria-live="polite"><span class="targeting-bar-label">${TARGET_CROSSHAIR_SVG}<strong>${escapeHtml(targeting.prompt)}</strong></span><div class="targeting-bar-actions">${confirmBtn}${cancelBtn}</div></div>`;
+  return `<div class="targeting-bar" role="status" aria-live="polite"><span class="targeting-bar-label">${TARGET_CROSSHAIR_SVG}<strong>${escapeHtml(targeting.prompt)}</strong></span><div class="targeting-bar-actions">${volleyModeBtns}${rowChoiceBtns}${confirmBtn}${cancelBtn}</div></div>`;
+}
+
+function medicGraveOverlayMarkup(
+  state: BattleView,
+  selectedCardUid: string | null,
+  targeting: BoardTargetingContext,
+): string {
+  if (targeting.mode !== 'medic-grave' || !selectedCardUid) return '';
+  const medicCard = state.sides.player.hand.find((c) => c.uid === selectedCardUid);
+  if (!medicCard) return '';
+  const medicDef = cardDefinition(medicCard);
+  const entries = getMedicGraveEntries(state, 'player', selectedCardUid);
+  const cardsHtml = entries
+    .map((entry) => {
+      const artwork = getOptionalGraphicUrl(entry.definition.id);
+      const rowLabel = entry.targetRow ? rowName(entry.targetRow) : 'Specjalna';
+      const artMarkup = artwork
+        ? `<img class="medic-grave-art" src="${escapeHtml(artwork)}" alt="${escapeHtml(entry.definition.name)}" draggable="false">`
+        : `<span class="medic-grave-art-fallback" aria-hidden="true">${entry.definition.hero ? '👑' : entry.definition.special ? '📜' : '⚔️'}</span>`;
+      if (!entry.eligible) {
+        return `<div class="medic-grave-card medic-grave-card-disabled" data-card-uid="${escapeHtml(entry.uid)}" aria-disabled="true">
+          <div class="medic-grave-thumb">${artMarkup}<span class="medic-grave-str">${entry.definition.special || entry.definition.traitor ? '★' : entry.definition.str}</span></div>
+          <div class="medic-grave-meta">
+            <strong class="medic-grave-name">${escapeHtml(entry.definition.name)}</strong>
+            <span class="medic-grave-row">${escapeHtml(rowLabel)}</span>
+            <span class="medic-grave-reason">${escapeHtml(entry.disabledReason ?? 'Nie można wskrzesić')}</span>
+          </div>
+        </div>`;
+      }
+      const previewStr = entry.revivedStrength ?? entry.definition.str;
+      return `<button type="button" class="medic-grave-card medic-grave-card-eligible" data-action="choose-medic-revive" data-card-uid="${escapeHtml(entry.uid)}" aria-label="Wskrześ ${escapeHtml(entry.definition.name)} (${escapeHtml(rowLabel)}, siła po wskrzeszeniu: ${previewStr})">
+        <div class="medic-grave-thumb">${artMarkup}<span class="medic-grave-str">${entry.definition.str}</span></div>
+        <div class="medic-grave-meta">
+          <strong class="medic-grave-name">${escapeHtml(entry.definition.name)}</strong>
+          <span class="medic-grave-row">${escapeHtml(rowLabel)}</span>
+          <span class="medic-grave-preview">Po wskrzeszeniu: <b>${previewStr}</b></span>
+        </div>
+      </button>`;
+    })
+    .join('');
+
+  return `<div class="medic-grave-overlay" role="dialog" aria-modal="false" aria-label="${escapeHtml(medicDef.name)} — wybór karty z cmentarza">
+    <div class="medic-grave-panel">
+      <header class="medic-grave-header">
+        <div class="medic-grave-title">
+          <span class="medic-grave-icon" aria-hidden="true">✚</span>
+          <div>
+            <h3>${escapeHtml(medicDef.name)} — Cmentarz</h3>
+            <p>Kliknij kartę, aby wskrzesić ją na jej rząd.</p>
+          </div>
+        </div>
+        <button type="button" class="action-pill targeting-cancel-btn" data-action="cancel-board-target">Anuluj</button>
+      </header>
+      <div class="medic-grave-grid">${cardsHtml}</div>
+    </div>
+  </div>`;
 }
 
 function laneMarkup(
@@ -810,8 +908,9 @@ function playCardAction(
       ? { targetCardUid: selection.targetCardUid }
       : {}),
     ...(selection.targetCardUids
-      ? { targetCardUids: selection.targetCardUids }
+      ? { targetCardUids: [...selection.targetCardUids] }
       : {}),
+    ...(selection.volleyMode ? { volleyMode: selection.volleyMode } : {}),
     ...(selection.targetPositions
       ? { targetPositions: selection.targetPositions }
       : {}),
@@ -1253,8 +1352,10 @@ function playSelectionMarkup(
   state: BattleView,
   selectedCardUid: string | null,
   selection: PlaySelection | null,
+  targeting?: BoardTargetingContext,
 ): string {
   if (selection?.artillerySourceUid) return '';
+  if (targeting?.mode === 'medic-grave') return '';
   if (!selectedCardUid || !selection) return '';
   const selectedCard = state.sides.player.hand.find(
     (instance) => instance.uid === selectedCardUid,
@@ -1265,6 +1366,32 @@ function playSelectionMarkup(
   const isBluffMode = selection.playAsBluff === true;
   const isRealHiddenOrder = definition.hiddenOrder === true && !isBluffMode;
   const isRecon = definition.hiddenOrderCounter === true && !isBluffMode;
+  const hasExtraPanelChoices =
+    isBluffMode ||
+    isRealHiddenOrder ||
+    isRecon ||
+    ability === 'hist_markietanka' ||
+    (ability === 'hist_galeon' && state.terrainId === 'port') ||
+    ability === 'hist_pasek' ||
+    ability === 'hist_tatarzy_kr' ||
+    ability === 'hist_herreruelos' ||
+    ability === 'hist_kontrmarsz' ||
+    ability === 'hist_cabinet_noir' ||
+    ability === 'hist_chirurg' ||
+    canPlayToReserve(state, 'player', definition) ||
+    canSpendFireBoost(
+      state,
+      'player',
+      definition,
+      selection.row,
+      selection.targetCardUid === 'RESERVE',
+    );
+  if (
+    targeting?.mode === 'card-unit' &&
+    !hasExtraPanelChoices
+  ) {
+    return '';
+  }
   const controls: string[] = [];
 
   if (!isBluffMode && !isRealHiddenOrder) {
@@ -1307,25 +1434,41 @@ function playSelectionMarkup(
 
   const effectTargets = isBluffMode
     ? []
-    : getCardTargetCandidates(state, 'player', definition);
+    : getCardTargetCandidates(state, 'player', definition, {
+        row: selection.row,
+      });
   if (effectTargets.length > 0) {
-    const multiTarget = isMultiTargetCard(definition);
+    const multiTarget = isMultiTargetCard(definition, selection.volleyMode);
     const pickedCount = multiTarget
       ? (selection.targetCardUids?.length ?? 0)
       : selection.targetCardUid
         ? 1
         : 0;
+    const maxTargets = multiTarget ? Math.min(2, effectTargets.length) : 1;
     const hintText = multiTarget
-      ? `Kliknij do 2 podświetlonych kart na planszy (wybrano ${pickedCount}/2)`
+      ? `Kliknij podświetlone karty na planszy (${pickedCount}/${maxTargets})`
       : pickedCount > 0
         ? 'Cel wybrany na planszy — potwierdź lub kliknij inną kartę'
         : 'Kliknij podświetloną kartę celu na planszy';
     controls.push(`<span class="target-board-hint">${escapeHtml(hintText)}</span>`);
+  } else if (
+    !isBluffMode &&
+    (ability === 'siege_dmg_2' ||
+      ability === 'siege_dmg_3' ||
+      ability === 'charge_dmg_2' ||
+      ability === 'volley_2' ||
+      ability === 'agile_boost_1' ||
+      ability === 'sp_barb_ambush')
+  ) {
+    controls.push(
+      `<span class="target-no-target-hint" role="status">Brak celu — wejdzie jako zwykła jednostka</span>`,
+    );
   }
 
-  const graveTargets = isBluffMode
-    ? []
-    : getGraveTargetCandidates(state, 'player', definition);
+  const graveTargets =
+    isBluffMode || ability === 'medic'
+      ? []
+      : getGraveTargetCandidates(state, 'player', definition);
   if (graveTargets.length > 0) {
     controls.push(
       `<div class="selection-group" aria-label="Wybierz jednostkę z cmentarza">${graveTargets
@@ -1338,6 +1481,10 @@ function playSelectionMarkup(
           ),
         )
         .join('')}</div>`,
+    );
+  } else if (!isBluffMode && ability === 'medic') {
+    controls.push(
+      `<span class="target-no-target-hint" role="status">Brak karty do wskrzeszenia — wejdzie jako zwykła jednostka</span>`,
     );
   }
 
@@ -2076,12 +2223,153 @@ function spawnFireEmberFlight(
   window.setTimeout(() => ember.remove(), isCharge ? 540 : 480);
 }
 
+function animateCardStrengthValue(
+  cardEl: HTMLElement,
+  beforeStr: number | null,
+  afterStr: number | null,
+  direction: 'up' | 'down',
+  reduced: boolean,
+): void {
+  const strEl = cardEl.querySelector<HTMLElement>('.card-str');
+  if (!strEl) return;
+  const cls = direction === 'up' ? 'str-pulse-up' : 'str-pulse-down';
+  strEl.classList.add(cls);
+  window.setTimeout(() => strEl.classList.remove(cls), reduced ? 320 : 520);
+  if (
+    reduced ||
+    beforeStr === null ||
+    afterStr === null ||
+    beforeStr === afterStr
+  ) {
+    return;
+  }
+  const duration = 260;
+  const start = performance.now();
+  strEl.textContent = String(beforeStr);
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    strEl.textContent = String(Math.round(beforeStr + (afterStr - beforeStr) * eased));
+    if (t < 1) {
+      window.requestAnimationFrame(step);
+    } else {
+      strEl.textContent = String(afterStr);
+    }
+  };
+  window.requestAnimationFrame(step);
+}
+
+function animateRowReflow(
+  root: HTMLElement,
+  preBoardRects: ReadonlyMap<string, DOMRect>,
+  reduced: boolean,
+): void {
+  if (reduced) return;
+  root.querySelectorAll<HTMLElement>('.board-card[data-card-uid]').forEach((cardEl) => {
+    const uid = cardEl.dataset.cardUid;
+    if (!uid) return;
+    const prev = preBoardRects.get(uid);
+    if (!prev) return;
+    const next = cardEl.getBoundingClientRect();
+    const dx = prev.left - next.left;
+    const dy = prev.top - next.top;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    cardEl.style.transition = 'none';
+    cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    cardEl.getBoundingClientRect();
+    cardEl.style.transition = 'transform 220ms ease-out';
+    cardEl.style.transform = 'translate3d(0, 0, 0)';
+    window.setTimeout(() => {
+      cardEl.style.transition = '';
+      cardEl.style.transform = '';
+    }, 240);
+  });
+}
+
+function spawnDeathSmoke(
+  root: HTMLElement,
+  rootBounds: DOMRect,
+  rect: DOMRect,
+  delayMs: number,
+): void {
+  const start = () => {
+    const smoke = document.createElement('div');
+    smoke.className = 'unit-death-smoke';
+    smoke.setAttribute('aria-hidden', 'true');
+    smoke.style.left = `${rect.left + rect.width / 2 - rootBounds.left}px`;
+    smoke.style.top = `${rect.top + rect.height / 2 - rootBounds.top}px`;
+    root.append(smoke);
+    window.setTimeout(() => smoke.remove(), 620);
+  };
+  if (delayMs > 0) window.setTimeout(start, delayMs);
+  else start();
+}
+
+function spawnReviveFlight(
+  root: HTMLElement,
+  rootBounds: DOMRect,
+  fromRect: { left: number; top: number; width: number; height: number },
+  targetEl: HTMLElement,
+  reduced: boolean,
+): void {
+  if (reduced) {
+    targetEl.classList.add('unit-revived-glow');
+    window.setTimeout(() => targetEl.classList.remove('unit-revived-glow'), 420);
+    return;
+  }
+  const toRect = targetEl.getBoundingClientRect();
+  if (toRect.width === 0 || toRect.height === 0) return;
+
+  // Smoke & golden flash at destination
+  const smoke = document.createElement('div');
+  smoke.className = 'revive-smoke-burst';
+  smoke.setAttribute('aria-hidden', 'true');
+  smoke.style.left = `${toRect.left + toRect.width / 2 - rootBounds.left}px`;
+  smoke.style.top = `${toRect.top + toRect.height / 2 - rootBounds.top}px`;
+  root.append(smoke);
+  window.setTimeout(() => smoke.remove(), 700);
+
+  const ghost = targetEl.cloneNode(true) as HTMLElement;
+  ghost.classList.remove('just-landed', 'ai-just-landed');
+  ghost.classList.add('card-revive-flight');
+  ghost.removeAttribute('data-action');
+  ghost.removeAttribute('data-card-uid');
+  ghost.setAttribute('aria-hidden', 'true');
+  const startX = fromRect.left - rootBounds.left;
+  const startY = fromRect.top - rootBounds.top;
+  const endX = toRect.left - rootBounds.left;
+  const endY = toRect.top - rootBounds.top;
+  ghost.style.left = `${endX}px`;
+  ghost.style.top = `${endY}px`;
+  ghost.style.width = `${toRect.width}px`;
+  ghost.style.height = `${toRect.height}px`;
+  ghost.style.transform = `translate3d(${startX - endX}px, ${startY - endY}px, 0) scale(0.84)`;
+  ghost.style.opacity = '0.92';
+  root.append(ghost);
+
+  targetEl.style.opacity = '0';
+  ghost.getBoundingClientRect();
+  ghost.style.transition = 'transform 320ms ease-out, opacity 320ms ease-out';
+  ghost.style.transform = 'translate3d(0, 0, 0) scale(1.05)';
+  ghost.style.opacity = '1';
+
+  window.setTimeout(() => {
+    ghost.remove();
+    targetEl.style.opacity = '';
+    targetEl.classList.add('unit-revived-land', 'unit-revived-glow');
+    window.setTimeout(() => {
+      targetEl.classList.remove('unit-revived-land', 'unit-revived-glow');
+    }, 520);
+  }, 320);
+}
+
 function animateTableEvents(
   root: HTMLElement,
   events: readonly BattleEvent[],
   newEntries: readonly BattleLogEntry[],
   snapshot: BoardAnimationSnapshot,
   action?: BattleAction,
+  medicOriginRect?: DOMRect | null,
 ): void {
   if (events.length === 0) return;
   const { preBoardRects, preBoardClones, preHandRects, preHandClones, preHandUids, preScores } =
@@ -2246,8 +2534,24 @@ function animateTableEvents(
         }
       }
       if (cardEl) {
+        const beforeStrRaw = preBoardClones
+          .get(event.cardUid)
+          ?.querySelector('.card-str')
+          ?.textContent?.trim();
+        const afterStrRaw = cardEl
+          .querySelector('.card-str')
+          ?.textContent?.trim();
+        const beforeStr = beforeStrRaw ? Number(beforeStrRaw) : null;
+        const afterStr = afterStrRaw ? Number(afterStrRaw) : null;
         window.setTimeout(() => {
           cardEl.classList.add('unit-damaged-hit');
+          animateCardStrengthValue(
+            cardEl,
+            Number.isFinite(beforeStr) ? beforeStr : null,
+            Number.isFinite(afterStr) ? afterStr : null,
+            'down',
+            reduced,
+          );
           window.setTimeout(
             () => cardEl.classList.remove('unit-damaged-hit'),
             reduced ? 360 : 620,
@@ -2262,6 +2566,9 @@ function animateTableEvents(
         const x = rect.left + rect.width / 2 - rootBounds.left;
         const y = rect.top + rect.height * 0.2 - rootBounds.top;
         spawnBoardFloatBadge(root, x, y, '💀 Zniszczono', 'float-death', isArtilleryAction ? 440 : 80);
+        if (!reduced && !hasLogisticsExplosion) {
+          spawnDeathSmoke(root, rootBounds, rect, isArtilleryAction ? 420 : 40);
+        }
       }
       if (rect && clone && !reduced && !hasLogisticsExplosion) {
         const startGhost = () => {
@@ -2287,7 +2594,23 @@ function animateTableEvents(
       );
       if (!cardEl) continue;
       const rect = cardEl.getBoundingClientRect();
+      const beforeStrRaw = preBoardClones
+        .get(event.cardUid)
+        ?.querySelector('.card-str')
+        ?.textContent?.trim();
+      const afterStrRaw = cardEl
+        .querySelector('.card-str')
+        ?.textContent?.trim();
+      const beforeStr = beforeStrRaw ? Number(beforeStrRaw) : null;
+      const afterStr = afterStrRaw ? Number(afterStrRaw) : null;
       cardEl.classList.add('unit-boosted-glow');
+      animateCardStrengthValue(
+        cardEl,
+        Number.isFinite(beforeStr) ? beforeStr : null,
+        Number.isFinite(afterStr) ? afterStr : null,
+        'up',
+        reduced,
+      );
       window.setTimeout(
         () => cardEl.classList.remove('unit-boosted-glow'),
         reduced ? 360 : 680,
@@ -2357,6 +2680,29 @@ function animateTableEvents(
       );
       if (!cardEl) continue;
       const rect = cardEl.getBoundingClientRect();
+      if (event.type === 'unit-revived') {
+        const fallbackFrom =
+          event.actor === 'player'
+            ? {
+                left: rootBounds.left + rootBounds.width * 0.5 - 32,
+                top: rootBounds.top + rootBounds.height * 0.42,
+                width: 64,
+                height: 88,
+              }
+            : {
+                left: rootBounds.left + rootBounds.width * 0.5 - 32,
+                top: rootBounds.top + 18,
+                width: 64,
+                height: 88,
+              };
+        spawnReviveFlight(
+          root,
+          rootBounds,
+          medicOriginRect ?? fallbackFrom,
+          cardEl,
+          reduced,
+        );
+      }
       const label =
         event.type === 'spy-placed'
           ? '🕵️ Szpieg'
@@ -2370,6 +2716,7 @@ function animateTableEvents(
         rect.top + rect.height * 0.25 - rootBounds.top,
         label,
         tone,
+        event.type === 'unit-revived' && !reduced ? 220 : 0,
       );
     } else if (event.type === 'fire-changed') {
       const firePill = root.querySelector<HTMLElement>('#hudFireBtn');
@@ -2503,6 +2850,9 @@ function animateTableEvents(
       );
     }
   }
+  if (events.some((e) => e.type === 'unit-died')) {
+    animateRowReflow(root, preBoardRects, reduced);
+  }
 }
 
 export function renderBattleScreen(
@@ -2523,6 +2873,7 @@ export function renderBattleScreen(
   hasRematch = false,
   reconSelectedCardUid: string | null = null,
   reconRevealedSettled = false,
+  noticeMessage = '',
 ): string {
   const state: BattleView = createBattleView(rawState, 'player');
   const terrain = terrainDefinitions.get(state.terrainId);
@@ -2710,10 +3061,19 @@ export function renderBattleScreen(
     confirmationMarkup(state, confirmation),
     maneuverPanelMarkup(state),
     roundResultMarkup,
-    playSelectionMarkup(state, selectedCardUid, selection),
+    playSelectionMarkup(state, selectedCardUid, selection, targeting),
   ]
     .filter(Boolean)
     .join('');
+  const medicGraveOverlay = medicGraveOverlayMarkup(
+    state,
+    selectedCardUid,
+    targeting,
+  );
+  const noticeBarMarkup =
+    !targeting.active && noticeMessage
+      ? `<div class="targeting-notice-bar" role="status" aria-live="polite">${escapeHtml(noticeMessage)}</div>`
+      : '';
   const hasOverlay = Boolean(overlayPanels);
   const turnDetailMarkup =
     state.phase === 'AI_TURN'
@@ -2745,6 +3105,7 @@ export function renderBattleScreen(
       </div>
       <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget, targeting, carryoverUids)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
+      ${medicGraveOverlay}
       ${reconMarkup(state, reconSelectedCardUid, reconRevealedSettled)}
     </main>
     ${mulliganMarkup(state, mulliganSelected)}
@@ -2756,6 +3117,7 @@ export function renderBattleScreen(
       </div>
       <div class="hand-tray-wrap">
         ${targetingBar}
+        ${noticeBarMarkup}
         <div class="ui-error" role="alert"${errorMessage ? '' : ' hidden'}>${escapeHtml(errorMessage)}</div>
         <div class="turn-status-bar${state.phase === 'AI_TURN' ? ' is-ai-turn' : ''}${orderCounterOne ? ' has-order-warning' : ''}">
           <div class="turn-status-main">
@@ -2812,6 +3174,9 @@ export function mountBattleScreen(
   let pendingTarget: BoardTargetRef | null = null;
   let errorMessage = '';
   let errorTimer: number | null = null;
+  let noticeMessage = '';
+  let noticeTimer: number | null = null;
+  let pendingMedicOriginRect: DOMRect | null = null;
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
   const carryoverUids = new Set<string>();
@@ -2835,6 +3200,23 @@ export function mountBattleScreen(
           render();
         }
       }, 2500);
+    }
+  };
+
+  const setTransientNotice = (msg: string) => {
+    if (noticeTimer !== null) {
+      window.clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    noticeMessage = msg;
+    if (msg) {
+      noticeTimer = window.setTimeout(() => {
+        noticeTimer = null;
+        if (noticeMessage === msg) {
+          noticeMessage = '';
+          render();
+        }
+      }, 2800);
     }
   };
 
@@ -2877,6 +3259,7 @@ export function mountBattleScreen(
       Boolean(onRematch),
       reconSelectedCardUid,
       reconRevealedSettled,
+      noticeMessage,
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -2985,6 +3368,21 @@ export function mountBattleScreen(
       reconRevealedSettled = false;
     }
 
+    const noTargetEvent = dispatchedEvents.find(
+      (e): e is Extract<BattleEvent, { type: 'effect-no-target' }> =>
+        e.type === 'effect-no-target' && e.actor === 'player',
+    );
+    if (noTargetEvent) {
+      setTransientNotice(
+        noTargetEvent.reason === 'no-revive'
+          ? 'Brak karty do wskrzeszenia'
+          : 'Brak celu',
+      );
+    }
+
+    const medicOrigin = pendingMedicOriginRect;
+    pendingMedicOriginRect = null;
+
     selectedCardUid = null;
     selection = null;
     confirmation = null;
@@ -3009,6 +3407,7 @@ export function mountBattleScreen(
         newEntries,
         snapshot,
         action,
+        medicOrigin,
       );
       animateLeaderEvents(root, dispatchedEvents, snapshot.preBoardRects);
       animateMercenaryAndPolishEvents(root, dispatchedEvents, snapshot, action);
@@ -3131,6 +3530,8 @@ export function mountBattleScreen(
       if (
         selectedCardUid &&
         !event.target.closest('.card-inspect-overlay') &&
+        !event.target.closest('.medic-grave-panel') &&
+        !event.target.closest('.targeting-bar') &&
         !event.target.closest('.hand-card')
       ) {
         selectedCardUid = null;
@@ -3532,6 +3933,7 @@ export function mountBattleScreen(
           const definition = cardDefinition(instance);
           selection = {
             row: getPlayableRows(definition, state, 'player')[0]!,
+            ...(hasVolleyModeChoice(definition) ? { volleyMode: 'split' } : {}),
           };
         } else {
           selection = null;
@@ -3545,6 +3947,8 @@ export function mountBattleScreen(
           selection = {
             ...selection,
             row: control.dataset.value,
+            targetCardUid: undefined,
+            targetCardUids: undefined,
             spendFireBoost:
               control.dataset.value === 'close'
                 ? selection.spendFireBoost
@@ -3553,37 +3957,119 @@ export function mountBattleScreen(
           render();
         }
         return;
+      case 'choose-volley-mode':
+        if (
+          selection &&
+          (control.dataset.value === 'split' ||
+            control.dataset.value === 'single')
+        ) {
+          selection = {
+            ...selection,
+            volleyMode: control.dataset.value,
+            targetCardUid: undefined,
+            targetCardUids: undefined,
+          };
+          render();
+        }
+        return;
+      case 'choose-medic-revive':
+        if (selectedCardUid && selection && control.dataset.cardUid) {
+          pendingMedicOriginRect = control.getBoundingClientRect();
+          dispatch(
+            playCardAction(selectedCardUid, {
+              ...selection,
+              targetCardUid: control.dataset.cardUid,
+            }),
+          );
+        }
+        return;
       case 'choose-target':
         if (selection && control.dataset.value) {
           const selectedInstance = state.sides.player.hand.find(
             (instance) => instance.uid === selectedCardUid,
           );
+          const selectedDef = selectedInstance
+            ? cardDefinition(selectedInstance)
+            : undefined;
           if (
             selectedInstance &&
-            isMultiTargetCard(cardDefinition(selectedInstance))
+            selectedDef &&
+            isMultiTargetCard(selectedDef, selection.volleyMode)
           ) {
             const selectedTargets = selection.targetCardUids ?? [];
             const alreadySelected = selectedTargets.includes(
               control.dataset.value,
             );
-            const updatedTargets = alreadySelected
-              ? selectedTargets.filter((uid) => uid !== control.dataset.value)
-              : selectedTargets.length < 2
-                ? [...selectedTargets, control.dataset.value]
-                : selectedTargets;
-            selection = {
-              ...selection,
-              targetCardUids: updatedTargets,
-              ...(updatedTargets !== selectedTargets
-                ? { targetPositions: [] }
-                : {}),
-            };
+            const isDamageMulti =
+              selectedDef.ability === 'volley_2' ||
+              selectedDef.ability === 'sp_barb_ambush' ||
+              selectedDef.ability === 'traitor_br';
+            if (isDamageMulti) {
+              const allTargets = getCardTargetCandidates(
+                state,
+                'player',
+                selectedDef,
+                { row: selection.row },
+              );
+              const maxTargets = Math.min(2, allTargets.length);
+              if (alreadySelected) {
+                if (
+                  selectedTargets.length >= maxTargets &&
+                  selectedTargets.at(-1) === control.dataset.value &&
+                  selectedCardUid &&
+                  isPlaySelectionComplete(
+                    state,
+                    'player',
+                    selectedCardUid,
+                    selection,
+                  )
+                ) {
+                  dispatch(playCardAction(selectedCardUid, selection));
+                  return;
+                }
+                return;
+              }
+              if (selectedTargets.length < maxTargets) {
+                selection = {
+                  ...selection,
+                  targetCardUids: [...selectedTargets, control.dataset.value],
+                };
+              }
+            } else {
+              const updatedTargets = alreadySelected
+                ? selectedTargets.filter((uid) => uid !== control.dataset.value)
+                : selectedTargets.length < 2
+                  ? [...selectedTargets, control.dataset.value]
+                  : selectedTargets;
+              selection = {
+                ...selection,
+                targetCardUids: updatedTargets,
+                ...(updatedTargets !== selectedTargets
+                  ? { targetPositions: [] }
+                  : {}),
+              };
+            }
           } else {
-            selection = {
+            const clickedSame = selection.targetCardUid === control.dataset.value;
+            const nextSelection: PlaySelection = {
               ...selection,
               targetCardUid: control.dataset.value,
               targetPosition: undefined,
             };
+            if (
+              clickedSame &&
+              selectedCardUid &&
+              isPlaySelectionComplete(
+                state,
+                'player',
+                selectedCardUid,
+                nextSelection,
+              )
+            ) {
+              dispatch(playCardAction(selectedCardUid, nextSelection));
+              return;
+            }
+            selection = nextSelection;
           }
           render();
         }
@@ -3859,6 +4345,10 @@ export function mountBattleScreen(
       if (errorTimer !== null) {
         window.clearTimeout(errorTimer);
         errorTimer = null;
+      }
+      if (noticeTimer !== null) {
+        window.clearTimeout(noticeTimer);
+        noticeTimer = null;
       }
       destroyBattleBannerQueue(root);
       root.removeEventListener('click', handleClick);

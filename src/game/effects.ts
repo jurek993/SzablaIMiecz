@@ -919,22 +919,55 @@ const aztecGoldEffect: CardEffectHandler = (context) => {
 };
 
 const barbarianAmbushEffect: CardEffectHandler = (context) => {
-  const { state, actor } = context;
+  const { state, actor, card, definition, targetCardUids } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
-  const targets = (['close', 'ranged', 'siege'] as const)
+  const candidates = (['close', 'ranged', 'siege'] as const)
     .flatMap((row) =>
       state.sides[opponent].board[row]
         .filter((instance) => !cardDefinitions.get(instance.definitionId)?.hero)
-        .map((card) => ({
+        .map((candidate) => ({
           row,
-          card,
-          strength: scoreBattleCard(state, opponent, row, card),
+          card: candidate,
+          strength: scoreBattleCard(state, opponent, row, candidate),
         })),
     )
-    .sort((left, right) => right.strength - left.strength)
-    .slice(0, 2);
+    .sort((left, right) => right.strength - left.strength);
+
+  let targets: typeof candidates;
+  if (targetCardUids && targetCardUids.length > 0) {
+    if (
+      targetCardUids.length > 2 ||
+      new Set(targetCardUids).size !== targetCardUids.length
+    ) {
+      throw new RangeError('Ambush targets must be 1 or 2 distinct enemy units');
+    }
+    targets = targetCardUids.map((uid) => {
+      const found = candidates.find((candidate) => candidate.card.uid === uid);
+      if (!found) {
+        throw new RangeError(`Card ${uid} is not a valid Ambush target`);
+      }
+      return found;
+    });
+  } else {
+    targets = candidates.slice(0, 2);
+  }
 
   const consumed = consumeCard(context, state, []);
+  if (targets.length === 0) {
+    return {
+      state: consumed.state,
+      events: [
+        ...consumed.events,
+        {
+          type: 'effect-no-target',
+          actor,
+          cardUid: card.uid,
+          definitionId: definition.id,
+          reason: 'no-target',
+        },
+      ],
+    };
+  }
   let nextState = consumed.state;
   const events = [...consumed.events];
   for (const target of targets) {
@@ -1295,23 +1328,46 @@ const spyEffect: CardEffectHandler = (context) => {
 };
 
 const medicEffect: CardEffectHandler = (context) => {
-  const { state, actor } = context;
+  const { state, actor, card, definition: medicDefinition, targetCardUid } = context;
   const side = state.sides[actor];
-  const revivable = side.grave
-    .filter((instance) => {
-      const definition = cardDefinitions.get(instance.definitionId);
-      return (
-        definition &&
-        !definition.hero &&
-        !definition.special &&
-        !definition.traitor &&
-        definition.ability !== 'spy'
-      );
-    })
-    .sort(
+  const eligible = side.grave.filter((instance) => {
+    const definition = cardDefinitions.get(instance.definitionId);
+    return (
+      definition &&
+      !definition.hero &&
+      !definition.special &&
+      !definition.traitor &&
+      definition.ability !== 'spy'
+    );
+  });
+
+  if (eligible.length === 0) {
+    return {
+      state,
+      events: [
+        {
+          type: 'effect-no-target',
+          actor,
+          cardUid: card.uid,
+          definitionId: medicDefinition.id,
+          reason: 'no-revive',
+        },
+      ],
+    };
+  }
+
+  let revivable: CardInstance | undefined;
+  if (targetCardUid) {
+    revivable = eligible.find((instance) => instance.uid === targetCardUid);
+    if (!revivable) {
+      throw new RangeError(`Card ${targetCardUid} cannot be revived by a medic`);
+    }
+  } else {
+    revivable = [...eligible].sort(
       (left, right) =>
         getCardDefinition(right).str - getCardDefinition(left).str,
     )[0];
+  }
   if (!revivable) return { state, events: [] };
 
   const definition = cardDefinitions.get(revivable.definitionId);
@@ -1326,7 +1382,7 @@ const medicEffect: CardEffectHandler = (context) => {
         ...state.sides,
         [actor]: {
           ...side,
-          grave: side.grave.filter((card) => card.uid !== revivable.uid),
+          grave: side.grave.filter((graveCard) => graveCard.uid !== revivable.uid),
           board: {
             ...side.board,
             [row]: [...side.board[row], { ...revivable }],
@@ -1777,7 +1833,10 @@ const traitorEffect: CardEffectHandler = (context) => {
       ? closeCandidates
       : candidatesForRows(['close', 'ranged', 'siege'])
     ).sort((left, right) => right.strength - left.strength);
-    const selected = candidates[0];
+    const selected = context.targetCardUid
+      ? candidates.find((candidate) => candidate.card.uid === context.targetCardUid) ??
+        candidates[0]
+      : candidates[0];
     let drawn = 2;
 
     if (selected) {
@@ -1865,13 +1924,18 @@ const traitorEffect: CardEffectHandler = (context) => {
       );
       const orderedTargets =
         definition.ability === 'traitor_br'
-          ? [...targets]
-              .sort(
-                (left, right) =>
-                  scoreBattleCard(nextState, opponent, row, right) -
-                  scoreBattleCard(nextState, opponent, row, left),
-              )
-              .slice(0, 2)
+          ? context.targetCardUids && context.targetCardUids.length > 0
+            ? context.targetCardUids
+                .slice(0, 2)
+                .map((uid) => targets.find((candidate) => candidate.uid === uid))
+                .filter((candidate): candidate is CardInstance => candidate !== undefined)
+            : [...targets]
+                .sort(
+                  (left, right) =>
+                    scoreBattleCard(nextState, opponent, row, right) -
+                    scoreBattleCard(nextState, opponent, row, left),
+                )
+                .slice(0, 2)
           : targets;
       const amount = definition.ability === 'traitor_es' ? 1 : 2;
       const source = definition.ability === 'traitor_es' ? 'ranged' : 'other';
@@ -1923,7 +1987,10 @@ const traitorEffect: CardEffectHandler = (context) => {
           scoreBattleCard(nextState, opponent, 'siege', right) -
           scoreBattleCard(nextState, opponent, 'siege', left),
       );
-    const siegeTarget = siegeCandidates[0];
+    const siegeTarget = context.targetCardUid
+      ? siegeCandidates.find((candidate) => candidate.uid === context.targetCardUid) ??
+        siegeCandidates[0]
+      : siegeCandidates[0];
 
     if (siegeTarget) {
       const result = destroyUnit(
@@ -1950,7 +2017,10 @@ const traitorEffect: CardEffectHandler = (context) => {
             })),
         )
         .sort((left, right) => right.strength - left.strength);
-      const target = candidates[0];
+      const target = context.targetCardUid
+        ? candidates.find((candidate) => candidate.card.uid === context.targetCardUid) ??
+          candidates[0]
+        : candidates[0];
       if (target) {
         const result = context.dealDamage(
           nextState,

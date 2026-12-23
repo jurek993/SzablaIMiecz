@@ -642,7 +642,7 @@ test('battle screen limits White Flag target selection to two allies', async ({
   await page.locator('button[data-action="choose-target"][data-value="ally-one"]').click();
   await page.locator('button[data-action="choose-target"][data-value="ally-two"]').click();
   await page.locator('button[data-action="choose-target"][data-value="ally-three"]').click();
-  await page.getByRole('button', { name: 'Zagraj', exact: true }).click();
+  await page.getByRole('button', { name: 'Potwierdź', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-last-action',
     /"targetCardUids":\["ally-one","ally-two"\]/,

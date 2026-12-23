@@ -8034,3 +8034,448 @@ body {
     transition: none !important;
   }
 }
+
+/* --- TARGET CHOICE, VOLLEY MODES, MEDIC GRAVEYARD OVERLAY & ANIMATIONS --- */
+#gameScreen .targeting-bar {
+  max-height: none;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 4px 8px;
+}
+
+#gameScreen .targeting-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#gameScreen .targeting-mode-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  border-color: rgba(247, 218, 140, 0.55);
+  background: rgba(28, 19, 10, 0.92);
+  color: var(--parchment);
+}
+
+#gameScreen .targeting-mode-btn.selected {
+  border-color: var(--gold-bright);
+  background: linear-gradient(180deg, #6e4a1b, #3f280e);
+  color: #fff6db;
+  box-shadow: 0 0 10px rgba(247, 218, 140, 0.45);
+}
+
+#gameScreen .board-target-picked {
+  z-index: 22;
+  border-color: #9be8a8 !important;
+  box-shadow: 0 0 0 3px rgba(155, 232, 168, 0.95), 0 0 18px rgba(102, 217, 132, 0.7);
+  animation: none;
+}
+
+#gameScreen .target-picked-badge {
+  background: rgba(22, 74, 38, 0.96) !important;
+  border-color: #9be8a8 !important;
+  color: #e9ffed !important;
+}
+
+#gameScreen .targeting-notice-bar {
+  width: 100%;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(247, 218, 140, 0.55);
+  background: linear-gradient(90deg, rgba(40, 27, 14, 0.96), rgba(24, 16, 9, 0.96));
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+#gameScreen .target-no-target-hint {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(66, 46, 20, 0.75);
+  border: 1px solid rgba(247, 218, 140, 0.45);
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Medic graveyard overlay above battlefield */
+#gameScreen .medic-grave-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(10, 7, 4, 0.78);
+  animation: medic-overlay-in 180ms ease-out both;
+}
+
+@keyframes medic-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#gameScreen .medic-grave-panel {
+  width: min(640px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--gold-bright);
+  background: linear-gradient(180deg, rgba(31, 21, 13, 0.98), rgba(18, 12, 8, 0.98));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.85);
+  animation: medic-panel-in 200ms ease-out both;
+}
+
+@keyframes medic-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+#gameScreen .medic-grave-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid rgba(247, 218, 140, 0.25);
+  padding-bottom: 8px;
+}
+
+#gameScreen .medic-grave-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#gameScreen .medic-grave-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(74, 142, 88, 0.25);
+  border: 1.5px solid #9be8a8;
+  color: #b7f5c2;
+  font-size: 18px;
+  font-weight: 900;
+  flex: 0 0 34px;
+}
+
+#gameScreen .medic-grave-title h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--gold-bright);
+}
+
+#gameScreen .medic-grave-title p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--parchment);
+  opacity: 0.85;
+}
+
+#gameScreen .medic-grave-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  max-height: min(52vh, 360px);
+  padding: 2px;
+}
+
+#gameScreen .medic-grave-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(247, 218, 140, 0.45);
+  background: linear-gradient(180deg, rgba(44, 30, 17, 0.96), rgba(26, 17, 10, 0.96));
+  color: var(--parchment);
+  text-align: left;
+  transition: transform 140ms ease-out, opacity 140ms ease-out;
+}
+
+#gameScreen .medic-grave-card-eligible {
+  cursor: pointer;
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 1px rgba(247, 218, 140, 0.35);
+}
+
+#gameScreen .medic-grave-card-eligible:hover,
+#gameScreen .medic-grave-card-eligible:focus-visible {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 0 0 2px #fff3c4, 0 6px 16px rgba(247, 218, 140, 0.35);
+}
+
+#gameScreen .medic-grave-card-disabled {
+  opacity: 0.45;
+  filter: grayscale(0.8);
+  border-color: rgba(160, 145, 130, 0.35);
+  cursor: not-allowed;
+}
+
+#gameScreen .medic-grave-thumb {
+  position: relative;
+  width: 42px;
+  height: 54px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(247, 218, 140, 0.4);
+  background: rgba(16, 11, 7, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 42px;
+}
+
+#gameScreen .medic-grave-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#gameScreen .medic-grave-art-fallback {
+  font-size: 18px;
+}
+
+#gameScreen .medic-grave-str {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 9px;
+  background: rgba(12, 8, 5, 0.92);
+  border: 1px solid var(--gold-bright);
+  color: #fff6db;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#gameScreen .medic-grave-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#gameScreen .medic-grave-name {
+  font-size: 12px;
+  color: #fff3d1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#gameScreen .medic-grave-row {
+  font-size: 10px;
+  color: rgba(240, 224, 192, 0.8);
+}
+
+#gameScreen .medic-grave-preview {
+  font-size: 11px;
+  color: #a9f0b8;
+  font-weight: 700;
+}
+
+#gameScreen .medic-grave-reason {
+  font-size: 10px;
+  color: #e4b6a8;
+  line-height: 1.2;
+}
+
+/* Strength number pulse & card death/revive effects (transform + opacity only) */
+#gameScreen .card-str.str-pulse-up {
+  animation: str-pulse-up 480ms ease-out;
+}
+
+#gameScreen .card-str.str-pulse-down {
+  animation: str-pulse-down 480ms ease-out;
+}
+
+@keyframes str-pulse-up {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.32);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes str-pulse-down {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.unit-death-smoke {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+  margin-top: -36px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(95, 86, 78, 0.78) 0%, rgba(45, 38, 34, 0.45) 52%, transparent 74%);
+  pointer-events: none;
+  z-index: 90;
+  animation: death-smoke-burst 580ms ease-out forwards;
+}
+
+@keyframes death-smoke-burst {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75) translateY(-16px);
+  }
+}
+
+.card-revive-flight {
+  position: absolute;
+  z-index: 96;
+  pointer-events: none;
+  will-change: transform, opacity;
+  box-shadow: 0 0 22px rgba(247, 218, 140, 0.85);
+}
+
+.revive-smoke-burst {
+  position: absolute;
+  width: 84px;
+  height: 84px;
+  margin-left: -42px;
+  margin-top: -42px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 244, 198, 0.92) 0%, rgba(169, 240, 184, 0.55) 42%, rgba(210, 200, 185, 0.25) 68%, transparent 78%);
+  pointer-events: none;
+  z-index: 92;
+  animation: revive-smoke-anim 660ms ease-out forwards;
+}
+
+@keyframes revive-smoke-anim {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.35);
+  }
+  45% {
+    opacity: 0.85;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85) translateY(-10px);
+  }
+}
+
+#gameScreen .unit-revived-land {
+  animation: card-land-overshoot 120ms ease-out both;
+}
+
+@keyframes card-land-overshoot {
+  0% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+#gameScreen .unit-revived-glow {
+  box-shadow: 0 0 0 2px #fff3c4, 0 0 22px rgba(247, 218, 140, 0.95);
+}
+
+@media (max-width: 480px) {
+  #gameScreen .targeting-bar {
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  #gameScreen .targeting-bar-label {
+    font-size: 11px;
+    flex: 1 1 100%;
+  }
+
+  #gameScreen .targeting-bar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #gameScreen .targeting-mode-btn,
+  #gameScreen .targeting-confirm-btn,
+  #gameScreen .targeting-cancel-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  #gameScreen .medic-grave-overlay {
+    padding: 6px;
+  }
+
+  #gameScreen .medic-grave-panel {
+    padding: 10px;
+  }
+
+  #gameScreen .medic-grave-grid {
+    grid-template-columns: 1fr;
+    max-height: 56vh;
+  }
+
+  #gameScreen .medic-grave-card {
+    min-height: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #gameScreen .medic-grave-overlay,
+  #gameScreen .medic-grave-panel,
+  #gameScreen .card-str.str-pulse-up,
+  #gameScreen .card-str.str-pulse-down,
+  #gameScreen .unit-revived-land,
+  .unit-death-smoke,
+  .revive-smoke-burst {
+    animation: none !important;
+  }
+
+  #gameScreen .medic-grave-card {
+    transition: none !important;
+  }
+}

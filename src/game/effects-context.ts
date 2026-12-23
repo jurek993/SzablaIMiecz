@@ -9,6 +9,7 @@ export interface CardEffectContext {
   row: BattleRow;
   targetCardUid?: string;
   targetCardUids?: string[];
+  volleyMode?: 'split' | 'single';
   targetPosition?: number;
   targetPositions?: number[];
   discardCardUid?: string;

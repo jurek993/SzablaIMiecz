@@ -319,6 +319,7 @@ export type BattleAction = {
   salwaTargetUid?: string;
   targetCardUid?: string;
   targetCardUids?: string[];
+  volleyMode?: 'split' | 'single';
   targetPosition?: number;
   targetPositions?: number[];
   discardCardUid?: string;
@@ -343,6 +344,13 @@ export type BattleEvent =
       cardUid: string;
       definitionId: string;
       row: BattleRow;
+    }
+  | {
+      type: 'effect-no-target';
+      actor: PlayerId;
+      cardUid: string;
+      definitionId: string;
+      reason: 'no-target' | 'no-revive';
     }
   | {
       type: 'morale-changed';
@@ -4175,6 +4183,7 @@ export function applyBattleAction(
         row: action.row,
         targetCardUid: action.targetCardUid,
         targetCardUids: action.targetCardUids,
+        volleyMode: action.volleyMode,
         targetPosition: action.targetPosition,
         targetPositions: action.targetPositions,
         discardCardUid: action.discardCardUid,
@@ -4435,6 +4444,7 @@ export function applyBattleAction(
       row: action.row,
       targetCardUid: action.targetCardUid,
       targetCardUids: action.targetCardUids,
+      volleyMode: action.volleyMode,
       targetPosition: action.targetPosition,
       targetPositions: action.targetPositions,
       discardCardUid: action.discardCardUid,
