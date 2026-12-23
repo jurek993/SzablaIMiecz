@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import './ui/styles-mobile.css';
 import { chooseAiAction, chooseReconCardUid } from './ai/engine-ai';
 import {
   advanceCampaignAiTurnStep,

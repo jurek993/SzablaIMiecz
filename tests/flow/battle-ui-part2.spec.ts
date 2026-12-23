@@ -193,7 +193,10 @@ for (const viewport of [
       );
       expect(bannerCount).toBeLessThanOrEqual(1);
 
-      // Expand journal and verify full wrapping entries without hidden AI card leaks
+      // Expand journal (icon button on mobile, full bar on desktop) and verify entries without leaks
+      if (viewport.label === 'mobile') {
+        await expect(page.locator('.battle-log .battle-log-latest')).toBeHidden();
+      }
       await page.locator('details.battle-log > summary').click();
       await expect(page.locator('details.battle-log[open]')).toBeVisible();
       await maybeShot(page, `${viewport.label}-p2-05-journal-expanded.png`);

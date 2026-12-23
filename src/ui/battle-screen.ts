@@ -2870,6 +2870,7 @@ export function renderBattleScreen(
   reconSelectedCardUid: string | null = null,
   reconRevealedSettled = false,
   noticeMessage = '',
+  mobileHandExpanded = false,
 ): string {
   const state: BattleView = createBattleView(rawState, 'player');
   const terrain = terrainDefinitions.get(state.terrainId);
@@ -2999,7 +3000,7 @@ export function renderBattleScreen(
         })
         .join('')}</span>`
     : '';
-  const battleLogMarkup = `<details class="battle-log"><summary><span class="battle-log-title">📜 Dziennik (${logEntries.length})</span>${latestSummaryMarkup}</summary><ul class="battle-log-groups" aria-live="polite">${battleLogGroupsMarkup || '<li class="log-empty">Brak zdarzeń.</li>'}</ul></details>`;
+  const battleLogMarkup = `<details class="battle-log"><summary aria-label="Dziennik (${logEntries.length})" title="Dziennik (${logEntries.length})"><span class="battle-log-title"><span class="battle-log-icon" aria-hidden="true">📜</span><span class="battle-log-label"> Dziennik</span><span class="battle-log-count"> (${logEntries.length})</span></span>${latestSummaryMarkup}</summary><ul class="battle-log-groups" aria-live="polite">${battleLogGroupsMarkup || '<li class="log-empty">Brak zdarzeń.</li>'}</ul></details>`;
   const boardArtwork = getGraphicUrl(boardArtworkByFaction[boardId] ?? 'bg_table');
   const musicEnabled = isMusicEnabled();
   const phaseLabel: Record<BattleState['phase'], string> = {
@@ -3084,6 +3085,11 @@ export function renderBattleScreen(
       ? '<button type="button" class="action-pill hud-menu-btn" data-action="request-exit-menu" aria-label="Menu bitwy" title="Wyjdź do menu (zapis zachowany)">☰</button>'
       : '';
 
+  const effectiveHandExpanded =
+    (mobileHandExpanded || state.phase === 'RECON') &&
+    targeting.mode !== 'card-unit' &&
+    targeting.mode !== 'salwa-unit';
+
   return `<section id="gameScreen" class="screen active board-theme-${escapeHtml(boardId)}" data-board-theme="${escapeHtml(boardId)}"${battleContext ? ` data-battle-context="${escapeHtml(battleContext)}"` : ''} style="--board-art: url('${escapeHtml(boardArtwork)}')">
     <div class="music-status" role="status" aria-live="polite"></div>
     <header class="top-hud">
@@ -3106,7 +3112,7 @@ export function renderBattleScreen(
       ${reconMarkup(state, reconSelectedCardUid, reconRevealedSettled)}
     </main>
     ${mulliganMarkup(state, mulliganSelected)}
-    <footer class="player-console">
+    <footer class="player-console${effectiveHandExpanded ? ' is-hand-expanded' : ''}">
       ${hasOverlay ? `<div class="battle-overlay-dock${targeting.mode === 'card-unit' || targeting.mode === 'salwa-unit' ? ' is-board-targeting' : ''}" data-overlay-dock>${overlayPanels}</div>` : ''}
       <div class="player-bar">
         ${sideHeaderMarkup(state, 'player', terrain)}
@@ -3124,8 +3130,9 @@ export function renderBattleScreen(
           </div>
           ${battleLogMarkup}
         </div>
-        <div class="hand-dock">
+        <div class="hand-dock${effectiveHandExpanded ? ' is-hand-expanded' : ''}">
           <div class="hand-viewport">
+            <button type="button" class="mobile-hand-toggle" data-action="toggle-mobile-hand" aria-expanded="${effectiveHandExpanded}" aria-label="${effectiveHandExpanded ? 'Schowaj karty' : `Pokaż całe karty (${handCards.length})`}" title="${effectiveHandExpanded ? 'Schowaj karty' : 'Pokaż całe karty'}">${effectiveHandExpanded ? '▾ Schowaj' : `▲ Ręka (${handCards.length})`}</button>
             <span class="hand-scroll-indicator hand-scroll-left" aria-hidden="true">‹</span>
             <div class="hand-strip" id="playerHand">${playerHand}</div>
             <span class="hand-scroll-indicator hand-scroll-right" aria-hidden="true">›</span>
@@ -3272,6 +3279,7 @@ export function mountBattleScreen(
     state.phase === 'RECON' && state.reconResult !== null;
   let renderedBoardCardUids: Set<string> | null = null;
   let logOpen = false;
+  let mobileHandExpanded = false;
 
   const setTransientError = (msg: string) => {
     if (errorTimer !== null) {
@@ -3347,6 +3355,7 @@ export function mountBattleScreen(
       reconSelectedCardUid,
       reconRevealedSettled,
       noticeMessage,
+      mobileHandExpanded,
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -3476,6 +3485,7 @@ export function mountBattleScreen(
     bribeSelection = null;
     inspectedHiddenOrder = null;
     pendingTarget = null;
+    mobileHandExpanded = false;
     setTransientError('');
     render();
 
@@ -3664,11 +3674,34 @@ export function mountBattleScreen(
         inspectedHiddenOrder = null;
         changed = true;
       }
+      if (!mobileHandExpanded && event.target.closest('.hand-viewport')) {
+        mobileHandExpanded = true;
+        changed = true;
+      } else if (
+        mobileHandExpanded &&
+        !event.target.closest('.hand-viewport') &&
+        !event.target.closest('.card-inspect-overlay') &&
+        !event.target.closest('.medic-grave-panel') &&
+        !event.target.closest('.targeting-bar') &&
+        !event.target.closest('.fortification-slot') &&
+        !event.target.closest('.hidden-order-slot-wrap')
+      ) {
+        mobileHandExpanded = false;
+        changed = true;
+      }
       if (changed) render();
       return;
     }
 
     switch (control.dataset.action) {
+      case 'toggle-mobile-hand':
+        mobileHandExpanded = !mobileHandExpanded;
+        if (!mobileHandExpanded && selectedCardUid && !selection?.artillerySourceUid) {
+          selectedCardUid = null;
+          selection = null;
+        }
+        render();
+        return;
       case 'toggle-mulligan-card': {
         const uid = control.dataset.cardUid;
         if (!uid || state.phase !== 'MULLIGAN') return;
@@ -3764,6 +3797,7 @@ export function mountBattleScreen(
         selectedCardUid = null;
         selection = null;
         pendingTarget = null;
+        mobileHandExpanded = false;
         render();
         return;
       case 'confirm-board-target':
@@ -4008,6 +4042,7 @@ export function mountBattleScreen(
         if (state.phase === 'RECON' && state.reconResult === null) {
           const uid = control.dataset.cardUid ?? null;
           if (!uid) return;
+          mobileHandExpanded = true;
           if (reconSelectedCardUid === uid) {
             reconSelectedCardUid = null;
             render();
@@ -4026,8 +4061,13 @@ export function mountBattleScreen(
           state.pendingHiddenOrderActivation !== null ||
           state.pendingFortificationRetaliation !== null
         ) {
+          if (!mobileHandExpanded) {
+            mobileHandExpanded = true;
+            render();
+          }
           return;
         }
+        mobileHandExpanded = true;
         if (bribeSelection && control.dataset.cardUid) {
           bribeSelection = {
             ...bribeSelection,

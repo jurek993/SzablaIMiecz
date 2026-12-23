@@ -62,11 +62,24 @@ test('mobile setup and battle actions stay visible without horizontal overflow',
   await page.locator('[data-action="confirm-selection"]').click();
   const maneuver = page.locator('[aria-label="Manewr"]');
   await expect(maneuver).toBeVisible();
+  await expect(page.locator('.battle-log .battle-log-latest')).toBeHidden();
   const maneuverBox = await maneuver.boundingBox();
   const logBox = await page.locator('.battle-log').boundingBox();
   expect(maneuverBox).not.toBeNull();
   expect(logBox).not.toBeNull();
   expect(maneuverBox!.y + maneuverBox!.height).toBeLessThanOrEqual(logBox!.y);
+
+  // Mobile hand drawer starts collapsed (peek) and expands to full cards on tap
+  const handToggle = page.locator('[data-action="toggle-mobile-hand"]');
+  await expect(handToggle).toBeVisible();
+  const collapsedViewport = await page.locator('.hand-viewport').boundingBox();
+  await handToggle.click();
+  await expect(page.locator('.hand-dock.is-hand-expanded')).toBeVisible();
+  await page.waitForTimeout(220);
+  const expandedViewport = await page.locator('.hand-viewport').boundingBox();
+  expect(collapsedViewport).not.toBeNull();
+  expect(expandedViewport).not.toBeNull();
+  expect(expandedViewport!.height).toBeGreaterThan(collapsedViewport!.height + 50);
 
   const card = page.locator('#playerHand [data-card-uid]').first();
   await card.click();

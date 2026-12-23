@@ -9,6 +9,7 @@
 - Saves are versioned; any save-format change requires a migration.
 - Keep tasks and pull requests small; work on one module at a time.
 - Treat `legacy/game-reference.html` as an immutable, read-only reference. Do not refactor or replace it.
+- UI styles are split into two stylesheets: `src/ui/styles.css` (base/desktop) and `src/ui/styles-mobile.css` (mobile overrides for `max-width: 699px`). Whenever you modify UI layout, components, or styles, always review and update both files as needed, and keep mobile-specific rules in `src/ui/styles-mobile.css` so desktop gameplay is unaffected.
 - Before every commit, the full CI verification must pass with zero errors: `npm run typecheck && npm run lint && npm test && npm run build`, plus `npm run test:e2e` for UI or flow changes. Never ignore or skip failing lint/check errors (even pre-existing ones in other files).
 
 ## Project structure
