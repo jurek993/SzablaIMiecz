@@ -28,6 +28,27 @@ describe('standard battle setup', () => {
     }
   });
 
+  it('includes faction fortifications and Wóz z beczkami prochu in even-seeded quick battles within the 5-card limit', () => {
+    const expectedFortifications = {
+      poland: 'hist_pl_jasna_gora',
+      france: 'hist_fr_linie_vaubana',
+      spain: 'hist_es_tercio_szyk',
+      ottoman: 'hist_os_tabor_janczarski',
+    } as const;
+    for (const faction of playableFactions) {
+      const aiFaction = playableFactions[(playableFactions.indexOf(faction) + 1) % playableFactions.length];
+      const state = createStandardBattleState(102, { playerFactionId: faction, aiFactionId: aiFaction, terrainId: 'plain' });
+      const playerIds = [...state.sides.player.hand, ...state.sides.player.deck].map((card) => card.definitionId);
+      const aiIds = [...state.sides.ai.hand, ...state.sides.ai.deck].map((card) => card.definitionId);
+      expect(playerIds).toContain(expectedFortifications[faction]);
+      expect(playerIds).toContain('hist_nt_woz_beczki_prochu');
+      expect(playerIds).toContain('hist_nt_zwiad_podsluch');
+      expect(aiIds).toContain(expectedFortifications[aiFaction]);
+      expect(aiIds).toContain('hist_nt_woz_beczki_prochu');
+      expect(aiIds).toContain('hist_nt_zwiad_podsluch');
+    }
+  });
+
   it('creates seeded, legacy-sized opening decks for every playable faction', () => {
     for (const [index, playerFactionId] of playableFactions.entries()) {
       const aiFactionId =

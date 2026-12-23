@@ -48,12 +48,34 @@ const DEFAULT_FACTION_HIDDEN_ORDER: Record<string, string> = {
   ottoman: 'hist_os_rajd_akinci',
 };
 
-function defaultHistoricalSwaps(factionId: string): HistoricalCardSwaps {
+const DEFAULT_FACTION_FORTIFICATION: Record<string, string> = {
+  poland: 'hist_pl_jasna_gora',
+  france: 'hist_fr_linie_vaubana',
+  spain: 'hist_es_tercio_szyk',
+  ottoman: 'hist_os_tabor_janczarski',
+};
+
+function defaultHistoricalSwaps(
+  factionId: string,
+  variant: 0 | 1 = 0,
+): HistoricalCardSwaps {
+  const artillery = DEFAULT_FACTION_ARTILLERY[factionId] ?? 'hist_pl_dziala_koronne';
+  const hiddenOrder = DEFAULT_FACTION_HIDDEN_ORDER[factionId] ?? 'hist_pl_zasadzka_las';
+  if (variant === 1) {
+    return {
+      faction: [
+        artillery,
+        DEFAULT_FACTION_FORTIFICATION[factionId] ?? 'hist_pl_jasna_gora',
+        hiddenOrder,
+      ],
+      neutral: ['hist_nt_woz_beczki_prochu', 'hist_nt_zwiad_podsluch'],
+    };
+  }
   return {
     faction: [
-      DEFAULT_FACTION_ARTILLERY[factionId] ?? 'hist_pl_dziala_koronne',
+      artillery,
       DEFAULT_FACTION_LOGISTICS[factionId] ?? 'hist_pl_wozy_amunicyjne',
-      DEFAULT_FACTION_HIDDEN_ORDER[factionId] ?? 'hist_pl_zasadzka_las',
+      hiddenOrder,
     ],
     neutral: ['hist_nt_tabor_wojenny', 'hist_nt_zwiad_podsluch'],
   };
@@ -443,6 +465,7 @@ export function createStandardBattleState(
     rngState = chosen.nextState;
   }
 
+  const swapVariant: 0 | 1 = Math.abs(seed) % 2 === 0 ? 1 : 0;
   const player = makeSide(
     playerSetup.factionId,
     playerSetup.leaderId,
@@ -451,7 +474,7 @@ export function createStandardBattleState(
     playerDeckSize,
     options.season,
     options.playerNoHeroes ?? false,
-    options.playerHistoricalSwaps ?? defaultHistoricalSwaps(playerFaction.id),
+    options.playerHistoricalSwaps ?? defaultHistoricalSwaps(playerFaction.id, swapVariant),
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -462,7 +485,7 @@ export function createStandardBattleState(
     aiDeckSize,
     options.season,
     options.aiNoHeroes ?? false,
-    defaultHistoricalSwaps(aiFaction.id),
+    defaultHistoricalSwaps(aiFaction.id, swapVariant),
   );
   rngState = ai.nextState;
 

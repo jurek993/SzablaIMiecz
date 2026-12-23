@@ -107,7 +107,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "close",
     "ability": "volley_2",
-    "desc": "Walka Wręcz: zadaje po 2 obr. dwóm losowym nie-bohaterskim wrogom na całym stole (działają Osłona strzelców, Las i Vauban).",
+    "desc": "Walka Wręcz: wybierz tryb i cele — zadaje po 2 obr. dwóm różnym nie-bohaterskim wrogom albo 4 obr. jednemu nie-bohaterskiemu wrogowi na całym stole (działają Osłona strzelców, Las i Vauban).",
     "armTag": "Jazda",
     "subTags": [
       "jazda"
@@ -123,7 +123,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): automatycznie wskrzesza najsilniejszą (wg siły bazowej) nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) na stół.",
+    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -325,7 +325,7 @@ export const CARD_DATA = [
     "str": 6,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): automatycznie wskrzesza najsilniejszą (wg siły bazowej) nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) na stół.",
+    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -512,7 +512,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): automatycznie wskrzesza najsilniejszą (wg siły bazowej) nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) na stół.",
+    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -711,7 +711,7 @@ export const CARD_DATA = [
     "str": 6,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): automatycznie wskrzesza najsilniejszą (wg siły bazowej) nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) na stół.",
+    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
     "armTag": "Medyk",
     "subTags": [
       "medyk"

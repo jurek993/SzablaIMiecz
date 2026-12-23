@@ -1334,7 +1334,7 @@ function reconMarkup(
             <h2>Rekonesans</h2>
             <span class="recon-faction-pill">${escapeHtml(playerFaction?.emblem ?? '🦅')} ${escapeHtml(playerSubtitle)}</span>
           </div>
-          <p class="recon-rule">Wybierz kartę. Wyższa siła zaczyna bitwę. Obie karty trafią na cmentarz.</p>
+          <p class="recon-rule">Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Wręcz &gt; Dystans &gt; Oblężenie &gt; specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.</p>
         </header>
         <div class="recon-arena${result?.reason === 'coin' ? ' has-coin' : ''}">
           ${renderSlot('player')}

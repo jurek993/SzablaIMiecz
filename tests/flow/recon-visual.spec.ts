@@ -143,7 +143,7 @@ test('captures desktop and 390px mobile Recon visual verification screenshots in
   await expect(recon).toContainText('Podjazd');
   await expect(recon).toContainText('Avant-garde');
   await expect(recon).toContainText(
-    'Wybierz kartę. Wyższa siła zaczyna bitwę. Obie karty trafią na cmentarz.',
+    'Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Wręcz > Dystans > Oblężenie > specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.',
   );
   await page.screenshot({
     path: join(SCREENSHOT_DIR, 'desktop-01-select-card.png'),
