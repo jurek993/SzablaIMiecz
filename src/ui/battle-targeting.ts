@@ -127,7 +127,6 @@ export function describeEngineTargetPreview(
     if (beforeFort) {
       const afterDef = afterFort ? afterFort.defense : 0;
       shortText = `Obrona ${beforeFort.defense} → ${afterDef}${afterDef === 0 ? ' (Pada)' : ''}`;
-      lines.push(shortText);
     }
   } else if (target.kind === 'hidden-order') {
     const beforeOrder = state.sides[target.side].hiddenOrder;
@@ -135,7 +134,6 @@ export function describeEngineTargetPreview(
     if (beforeOrder) {
       const afterDur = afterOrder ? afterOrder.durability : 0;
       shortText = `Wytrzymałość ${beforeOrder.durability} → ${afterDur}${afterDur === 0 ? ' (Zniszczony)' : ''}`;
-      lines.push(shortText);
     }
   }
 
@@ -398,7 +396,7 @@ export function resolveBoardTargetingContext(
     if (card) {
       const def = cardDefinitions.get(card.definitionId);
       if (def) {
-        if (def.ability === 'medic') {
+        if (def.ability === 'medic' && !selection.targetCardUid) {
           const graveTargets = getGraveTargetCandidates(state, 'player', def);
           if (graveTargets.length > 0) {
             return {
@@ -423,28 +421,49 @@ export function resolveBoardTargetingContext(
             canConfirm: true,
           };
         }
+        const triggersSalwa = doesPlayTriggerSalwa(
+          state,
+          'player',
+          def,
+          selection.row,
+        );
+        const salwaTargets = triggersSalwa
+          ? getCardTargetCandidates(state, 'player', def, { salwa: true })
+          : [];
+        const needsSalwaChoice =
+          triggersSalwa && salwaTargets.length > 1 && !selection.salwaTargetUid;
+
         const unitTargets = getCardTargetCandidates(state, 'player', def, {
           row: selection.row,
         });
-        if (unitTargets.length > 0) {
-          const volleyToggle = hasVolleyModeChoice(def);
-          const volleyMode: 'split' | 'single' =
-            selection.volleyMode ?? 'split';
-          const multiTarget = isMultiTargetCard(def, volleyMode);
+        const volleyToggle = hasVolleyModeChoice(def);
+        const volleyMode: 'split' | 'single' = selection.volleyMode ?? 'split';
+        const multiTarget = isMultiTargetCard(def, volleyMode);
+        const maxTargets = multiTarget ? Math.min(2, unitTargets.length) : 1;
+        const unitTargetsSatisfied = multiTarget
+          ? (selection.targetCardUids?.length ?? 0) >= maxTargets
+          : Boolean(selection.targetCardUid);
+
+        if (unitTargets.length > 0 && !(needsSalwaChoice && unitTargetsSatisfied)) {
           const pickedUids = multiTarget
             ? new Set(selection.targetCardUids ?? [])
             : new Set<string>();
-          const maxTargets = multiTarget ? Math.min(2, unitTargets.length) : 1;
           const legalCardUids = new Set(unitTargets.map((t) => t.uid));
 
           const buildPreviewAction = (candidateUid: string): BattleAction => {
+            const previewSalwaUid =
+              selection.salwaTargetUid ??
+              (needsSalwaChoice
+                ? (salwaTargets.find((t) => t.uid !== candidateUid)?.uid ??
+                  salwaTargets[0]?.uid)
+                : undefined);
             const base: Extract<BattleAction, { type: 'PLAY_CARD' }> = {
               type: 'PLAY_CARD',
               actor: 'player',
               cardUid: selectedCardUid,
               row: selection.row,
               ...(selection.spendFireBoost ? { spendFireBoost: true } : {}),
-              ...(selection.salwaTargetUid ? { salwaTargetUid: selection.salwaTargetUid } : {}),
+              ...(previewSalwaUid ? { salwaTargetUid: previewSalwaUid } : {}),
               ...(selection.discardCardUid ? { discardCardUid: selection.discardCardUid } : {}),
               ...(selection.swapHandCardUid ? { swapHandCardUid: selection.swapHandCardUid } : {}),
               ...(selection.marketChoice ? { marketChoice: selection.marketChoice } : {}),
@@ -527,11 +546,18 @@ export function resolveBoardTargetingContext(
               ? { rows: playableRows, selected: selection.row }
               : undefined;
 
+          const hasInterceptedPreview = [...cardPreviews.values()].some(
+            (preview) => preview.intercepted,
+          );
+          const interceptSuffix = hasInterceptedPreview
+            ? ' (mur przechwytuje)'
+            : '';
+
           return {
             ...empty,
             active: true,
             mode: 'card-unit',
-            prompt: `${def.name}: ${actionHint}${stepSuffix}`,
+            prompt: `${def.name}: ${actionHint}${stepSuffix}${interceptSuffix}`,
             canCancel: true,
             legalCardUids,
             pickedCardUids: pickedUids,
@@ -550,10 +576,7 @@ export function resolveBoardTargetingContext(
             rowChoice,
           };
         }
-        if (doesPlayTriggerSalwa(state, 'player', def, selection.row)) {
-          const salwaTargets = getCardTargetCandidates(state, 'player', def, {
-            salwa: true,
-          });
+        if (triggersSalwa) {
           if (salwaTargets.length > 1) {
             const legalCardUids = new Set(salwaTargets.map((t) => t.uid));
             const cardPreviews = new Map<string, TargetPreviewResult>();
@@ -574,6 +597,18 @@ export function resolveBoardTargetingContext(
                       actor: 'player',
                       cardUid: selectedCardUid,
                       row: selection.row,
+                      ...(selection.targetCardUid
+                        ? { targetCardUid: selection.targetCardUid }
+                        : {}),
+                      ...(selection.targetCardUids
+                        ? { targetCardUids: [...selection.targetCardUids] }
+                        : {}),
+                      ...(selection.volleyMode
+                        ? { volleyMode: selection.volleyMode }
+                        : {}),
+                      ...(selection.spendFireBoost
+                        ? { spendFireBoost: true }
+                        : {}),
                       salwaTargetUid: candidate.uid,
                     },
                     ref,
@@ -594,11 +629,14 @@ export function resolveBoardTargetingContext(
                   cardUid: chosenCandidate.uid,
                 }
               : null;
+            const hasInterceptedPreview = [...cardPreviews.values()].some(
+              (preview) => preview.intercepted,
+            );
             return {
               ...empty,
               active: true,
               mode: 'salwa-unit',
-              prompt: `Salwa (${def.name}): wybierz cel na planszy`,
+              prompt: `Salwa (${def.name}): wybierz cel na planszy${hasInterceptedPreview ? ' (mur przechwytuje)' : ''}`,
               canCancel: true,
               legalCardUids,
               selectedKey: targetRefKey(selectedRef),
@@ -606,7 +644,14 @@ export function resolveBoardTargetingContext(
                 ? (cardPreviews.get(selection.salwaTargetUid) ?? null)
                 : null,
               cardPreviews,
-              canConfirm: selectedRef !== null,
+              canConfirm:
+                selectedRef !== null &&
+                isPlaySelectionComplete(
+                  state,
+                  'player',
+                  selectedCardUid,
+                  selection,
+                ),
             };
           }
         }

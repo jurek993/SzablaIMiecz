@@ -123,7 +123,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
+    "desc": "Medyk (Dystans): Wybierz kartę z cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, specjalnych i zdrajców).",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -325,7 +325,7 @@ export const CARD_DATA = [
     "str": 6,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
+    "desc": "Medyk (Dystans): Wybierz kartę z cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, specjalnych i zdrajców).",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -512,7 +512,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
+    "desc": "Medyk (Dystans): Wybierz kartę z cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, specjalnych i zdrajców).",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -711,7 +711,7 @@ export const CARD_DATA = [
     "str": 6,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): pozwala wybrać nie-bohaterską jednostkę z Twojego cmentarza (bez szpiegów, specjalnych i zdrajców) i wskrzesić ją na stół.",
+    "desc": "Medyk (Dystans): Wybierz kartę z cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, specjalnych i zdrajców).",
     "armTag": "Medyk",
     "subTags": [
       "medyk"
@@ -887,7 +887,7 @@ export const CARD_DATA = [
     "str": 5,
     "row": "ranged",
     "ability": "medic",
-    "desc": "Medyk (Dystans): automatycznie wskrzesza najsilniejszą (wg bazy) nie-bohaterską jednostkę z cmentarza (bez szpiegów, specjalnych, zdrajców).",
+    "desc": "Medyk (Dystans): Wybierz kartę z cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, specjalnych i zdrajców).",
     "armTag": "Oddział",
     "subTags": [],
     "factionKey": "barbarian",

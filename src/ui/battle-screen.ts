@@ -403,7 +403,10 @@ function cardMarkup(
       }
       const popover =
         isSelectedTarget && targeting.selectedPreview
-          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines
+              .filter((l) => l !== targeting.selectedPreview!.shortText)
+              .map((l) => `<span>${escapeHtml(l)}</span>`)
+              .join('')}</div>`
           : '';
       return `<button type="button" class="${classes}${extraClasses}${isSelectedTarget ? ' board-target-selected' : ''}" ${actionAttr}>${TARGET_CROSSHAIR_SVG}${quickPreview}${contents}${popover}</button>`;
     }
@@ -498,7 +501,10 @@ function fortificationSlotMarkup(
       const isSelected = targeting?.selectedKey === 'fort:ai';
       const popover =
         isSelected && targeting?.selectedPreview
-          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines
+              .filter((l) => l !== targeting.selectedPreview!.shortText)
+              .map((l) => `<span>${escapeHtml(l)}</span>`)
+              .join('')}</div>`
           : '';
       return `<button type="button" class="fortification-slot fort-active ${stageClass} fortification-true-target board-target-legal${isSelected ? ' board-target-selected' : ''}" data-side="ai" data-fort-state="active" data-fort-defense="${fort!.defense}" data-action="choose-artillery-fortification" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(name)}: ${escapeHtml(shotPreview.text)}">${TARGET_CROSSHAIR_SVG}${inner}<span class="fort-target-preview">${escapeHtml(shotPreview.shortText)}</span>${popover}</button>`;
     }
@@ -611,7 +617,10 @@ function hiddenOrderSlotMarkup(
       const isSelected = targeting?.selectedKey === 'order:ai';
       const popover =
         isSelected && targeting?.selectedPreview
-          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines.map((l) => `<span>${escapeHtml(l)}</span>`).join('')}</div>`
+          ? `<div class="target-preview-popover" role="status"><strong>${escapeHtml(targeting.selectedPreview.shortText)}</strong>${targeting.selectedPreview.lines
+              .filter((l) => l !== targeting.selectedPreview!.shortText)
+              .map((l) => `<span>${escapeHtml(l)}</span>`)
+              .join('')}</div>`
           : '';
       return `<div class="hidden-order-slot-wrap"><button type="button" class="hidden-order-slot hidden-order-active hidden-order-target board-target-legal${isSelected ? ' board-target-selected' : ''}${urgentClass}${shotPreview.intercepted ? ' artillery-behind-wall' : ''}" data-side="ai" data-order-state="active" data-order-counter="${order.counter}" data-order-durability="${order.durability}" data-action="choose-artillery-hidden-order" title="${escapeHtml(shotPreview.text)}" aria-label="Celuj w ${escapeHtml(targetLabel)}: ${escapeHtml(shotPreview.text)}">${TARGET_CROSSHAIR_SVG}${cardBack}${revealedPill}<span class="order-target-preview">${escapeHtml(shotPreview.shortText)}</span>${popover}</button></div>`;
     }
@@ -1334,7 +1343,7 @@ function reconMarkup(
             <h2>Rekonesans</h2>
             <span class="recon-faction-pill">${escapeHtml(playerFaction?.emblem ?? '🦅')} ${escapeHtml(playerSubtitle)}</span>
           </div>
-          <p class="recon-rule">Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Wręcz &gt; Dystans &gt; Oblężenie &gt; specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.</p>
+          <p class="recon-rule">Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Walka Wręcz &gt; Dystans &gt; Oblężenie &gt; specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.</p>
         </header>
         <div class="recon-arena${result?.reason === 'coin' ? ' has-coin' : ''}">
           ${renderSlot('player')}
@@ -1387,7 +1396,7 @@ function playSelectionMarkup(
       selection.targetCardUid === 'RESERVE',
     );
   if (
-    targeting?.mode === 'card-unit' &&
+    (targeting?.mode === 'card-unit' || targeting?.mode === 'salwa-unit') &&
     !hasExtraPanelChoices
   ) {
     return '';
@@ -2435,19 +2444,6 @@ function animateTableEvents(
         window.setTimeout(() => ghost.remove(), 420);
       }
     } else if (ev.type === 'round-resolved') {
-      const title =
-        ev.winner === 'player'
-          ? `🏆 Wygrywasz Rundę ${ev.round}!`
-          : ev.winner === 'ai'
-            ? `💀 Przegrywasz Rundę ${ev.round}`
-            : `⚖️ Remis w Rundzie ${ev.round}`;
-      getBattleBannerQueue(root).enqueue({
-        kind: 'round',
-        title,
-        subtitle: `Gracz ${ev.scores.player} : ${ev.scores.ai} AI`,
-        tone: 'round',
-        durationMs: 2200,
-      });
       root.querySelectorAll<HTMLElement>('.gem:not(.lost)').forEach((gem) => {
         gem.classList.add('gem-pulse-pop');
         window.setTimeout(() => gem.classList.remove('gem-pulse-pop'), 750);
@@ -2915,13 +2911,9 @@ export function renderBattleScreen(
       ? `<div class="weather-effects" aria-hidden="true">${state.weather.frost ? '<span class="weather-effect snow-effect"></span>' : ''}${state.weather.fog ? '<span class="weather-effect fog-effect"></span>' : ''}${state.weather.rain ? '<span class="weather-effect rain-effect"></span>' : ''}</div>`
       : '';
   const roundAction =
-    state.phase === 'ROUND_PENDING'
-      ? '<button type="button" class="action-pill round-btn" data-action="end-round">Rozstrzygnij rundę</button>'
-      : state.phase === 'ROUND_END'
-        ? '<button type="button" class="action-pill round-btn" data-action="start-next-round">Następna runda</button>'
-        : state.phase === 'MATCH_END'
-            ? `<button type="button" class="action-pill round-btn" data-action="return-menu">${escapeHtml(exitLabel)}</button>`
-          : '';
+    state.phase === 'MATCH_END'
+      ? `<button type="button" class="action-pill round-btn" data-action="return-menu">${escapeHtml(exitLabel)}</button>`
+      : '';
   const resolvedRounds = logEntries.flatMap(({ event }) =>
     event.type === 'round-resolved' ? [event] : [],
   );
@@ -2977,8 +2969,8 @@ export function renderBattleScreen(
       ? '<button type="button" class="action-pill round-btn" data-action="rematch">🔄 Zagraj ponownie</button>'
       : '';
   const roundResultMarkup =
-    roundResult && (state.phase === 'ROUND_END' || state.phase === 'MATCH_END')
-      ? `<div class="round-result${state.phase === 'MATCH_END' ? ' match-end-modal' : ''}" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${matchEndStatsMarkup}${roundScoreMarkup}${state.phase === 'MATCH_END' ? `<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>` : ''}${roundAction || rematchBtn ? `<div class="round-result-actions">${rematchBtn}${roundAction}</div>` : ''}</div>`
+    roundResult && state.phase === 'MATCH_END'
+      ? `<div class="round-result match-end-modal" role="status"><strong>${escapeHtml(roundResultTitle)}</strong>${matchEndStatsMarkup}${roundScoreMarkup}<span>${state.sides.player.gems > 0 && state.sides.ai.gems <= 0 ? 'Twoja chorągiew łopocze nad pobojowiskiem!' : state.sides.ai.gems > 0 && state.sides.player.gems <= 0 ? 'Tym razem wróg okazał się sprytniejszy.' : 'Obie armie wykrwawiły się do ostatniego żołnierza.'}</span>${roundAction || rematchBtn ? `<div class="round-result-actions">${rematchBtn}${roundAction}</div>` : ''}</div>`
       : '';
   const logGroups = groupBattleLogEntries(logEntries).slice(-24).reverse();
   const latestTwoEntries = logEntries.slice(-2);
@@ -3028,7 +3020,12 @@ export function renderBattleScreen(
     pendingTarget,
   );
   const artilleryAiming = targeting.mode === 'artillery';
-  const enemyInterceptAim = artilleryAiming && state.sides.ai.fortification !== null;
+  const hasInterceptedTargetPreview = [...targeting.cardPreviews.values()].some(
+    (preview) => preview.intercepted,
+  );
+  const enemyInterceptAim =
+    state.sides.ai.fortification !== null &&
+    (artilleryAiming || hasInterceptedTargetPreview);
   const targetingBar = targetingBarMarkup(targeting);
   const selectedCardForHighlight =
     selectedCardUid && selection && !selection.artillerySourceUid
@@ -3155,6 +3152,95 @@ export type BattleScreenActionOutcome =
   | BattleActionResult
   | BattleViewOutcome;
 
+export function formatBattleActionError(error: unknown): string {
+  if (error instanceof BattleActionError) {
+    const polishByCode: Partial<Record<BattleActionError['code'], string>> = {
+      INVALID_PHASE: 'Ta akcja nie jest teraz dostępna.',
+      NOT_ACTIVE_PLAYER: 'Poczekaj na swoją turę.',
+      ALREADY_PASSED: 'Już spasowałeś w tej rundzie.',
+      CARD_NOT_IN_HAND: 'Wybrana karta nie znajduje się na ręce.',
+      CARD_EFFECT_REQUIRED: 'Wybierz wymagany cel efektu karty.',
+      INVALID_ROW: 'Ta karta nie może zostać zagrana w tym rzędzie.',
+      INVALID_MORALE_DELTA: 'Nieprawidłowa zmiana morale.',
+      CARD_NOT_ON_BOARD: 'Wybrana karta nie znajduje się na planszy.',
+      INVALID_DAMAGE_AMOUNT: 'Nieprawidłowa wartość obrażeń.',
+      INVALID_FIRE_SPEND: 'Nie można wydać Ognia dla tej karty.',
+      INVALID_POWDER_SOURCE: 'Ta jednostka nie może strzelać artylerią.',
+      INSUFFICIENT_POWDER: 'Za mało Prochu na ten strzał.',
+      INVALID_POWDER_TARGET: 'Nieprawidłowy cel ostrzału artylerii.',
+      ORDER_ALREADY_USED: 'Ten rozkaz został już wykorzystany w tej bitwie.',
+      ORDER_ALREADY_SELECTED: 'Rozkaz na tę rundę został już wybrany.',
+      ORDER_SELECTION_CLOSED: 'Wybór rozkazu jest już zamknięty w tej rundzie.',
+      INVALID_ORDER_TARGET: 'Salwa wymaga wskazania celu przeciwnika.',
+      ORDER_NOT_AVAILABLE: 'Ta akcja nie jest już dostępna w tej rundzie.',
+      LEADER_NOT_AVAILABLE: 'Zdolność Dowódcy jest niedostępna.',
+      INVALID_MANEUVER: 'Nieprawidłowy manewr.',
+      CARD_NOT_IN_DECK: 'Wybrana karta nie znajduje się w talii.',
+      FORTIFICATION_ALREADY_ACTIVE: 'Umocnienie już stoi.',
+      FORTIFICATION_ALREADY_DESTROYED: 'Umocnienie zniszczone w tej bitwie.',
+      INVALID_RETALIATION_TARGET: 'Wybierz prawidłowy cel odwetu.',
+      MERCENARY_FLED_THIS_ROUND: 'Ten najemnik uciekł w tej rundzie.',
+      INVALID_BRIBE_TARGET: 'Nie można przekupić tej jednostki.',
+      BRIBE_BLOCKED_BY_MORALE:
+        'Dobrze prowadzeni najemnicy nie biorą łapówek.',
+      HIDDEN_ORDER_ALREADY_ACTIVE: 'Zakryty rozkaz już czeka.',
+      INVALID_HIDDEN_ORDER_TARGET: 'Nieprawidłowy cel ukrytego rozkazu.',
+    };
+    const hasPolish = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(error.message);
+    if (hasPolish) return error.message;
+    return polishByCode[error.code] ?? 'Nie można wykonać tej akcji.';
+  }
+  if (error instanceof RangeError) {
+    return /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(error.message)
+      ? error.message
+      : 'Nieprawidłowy wybór celu lub akcji.';
+  }
+  return 'Nie można wykonać tej akcji.';
+}
+
+export function getAutoRoundEndAction(
+  state: BattleView,
+): { action: BattleAction; delayMs: number } | null {
+  if (
+    state.pendingFortificationRetaliation !== null ||
+    state.pendingHiddenOrderActivation !== null
+  ) {
+    return null;
+  }
+  if (state.phase === 'ROUND_PENDING') {
+    return { action: { type: 'END_ROUND' }, delayMs: 220 };
+  }
+  if (state.phase === 'ROUND_END') {
+    return { action: { type: 'START_NEXT_ROUND' }, delayMs: 1200 };
+  }
+  if (state.phase === 'PLAYER_TURN' || state.phase === 'AI_TURN') {
+    const playerEmpty = state.sides.player.hand.length === 0;
+    const aiEmpty = state.sides.ai.hand.length === 0;
+    const bothEmpty = playerEmpty && aiEmpty;
+    const onePassedOtherEmpty =
+      (state.sides.player.passed && aiEmpty) ||
+      (state.sides.ai.passed && playerEmpty);
+    if (!bothEmpty && !onePassedOtherEmpty) {
+      return null;
+    }
+    if (
+      state.activePlayer === 'player' &&
+      !state.sides.player.passed &&
+      playerEmpty
+    ) {
+      return { action: { type: 'PASS', actor: 'player' }, delayMs: 180 };
+    }
+    if (
+      state.activePlayer === 'ai' &&
+      !state.sides.ai.passed &&
+      aiEmpty
+    ) {
+      return { action: { type: 'PASS', actor: 'ai' }, delayMs: 240 };
+    }
+  }
+  return null;
+}
+
 export function mountBattleScreen(
   root: HTMLElement,
   initialState: BattleState | BattleView,
@@ -3176,6 +3262,7 @@ export function mountBattleScreen(
   let errorTimer: number | null = null;
   let noticeMessage = '';
   let noticeTimer: number | null = null;
+  let autoRoundTimer: number | null = null;
   let pendingMedicOriginRect: DOMRect | null = null;
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
@@ -3423,9 +3510,39 @@ export function mountBattleScreen(
         action?.type === 'FIRE_ARTILLERY' ? 480 : 0,
       );
     }
+    scheduleAutoRoundAdvance();
+  };
+
+  const clearAutoRoundTimer = () => {
+    if (autoRoundTimer !== null) {
+      window.clearTimeout(autoRoundTimer);
+      autoRoundTimer = null;
+    }
+  };
+
+  const scheduleAutoRoundAdvance = () => {
+    clearAutoRoundTimer();
+    const autoStep = getAutoRoundEndAction(state);
+    if (!autoStep) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const delay =
+      autoStep.action.type === 'START_NEXT_ROUND'
+        ? reduced
+          ? 360
+          : autoStep.delayMs
+        : reduced
+          ? 60
+          : autoStep.delayMs;
+    autoRoundTimer = window.setTimeout(() => {
+      autoRoundTimer = null;
+      const latest = getAutoRoundEndAction(state);
+      if (!latest || latest.action.type !== autoStep.action.type) return;
+      dispatch(latest.action);
+    }, delay);
   };
 
   const dispatch = (action: BattleAction) => {
+    clearAutoRoundTimer();
     const snapshot = captureBoardSnapshot();
     try {
       const outcome = onAction(action);
@@ -3434,7 +3551,7 @@ export function mountBattleScreen(
       if (!(error instanceof BattleActionError || error instanceof RangeError)) {
         throw error;
       }
-      setTransientError(error.message);
+      setTransientError(formatBattleActionError(error));
       render();
     }
   };
@@ -3532,7 +3649,9 @@ export function mountBattleScreen(
         !event.target.closest('.card-inspect-overlay') &&
         !event.target.closest('.medic-grave-panel') &&
         !event.target.closest('.targeting-bar') &&
-        !event.target.closest('.hand-card')
+        !event.target.closest('.hand-card') &&
+        !event.target.closest('.fortification-slot') &&
+        !event.target.closest('.hidden-order-slot-wrap')
       ) {
         selectedCardUid = null;
         selection = null;
@@ -3975,12 +4094,28 @@ export function mountBattleScreen(
       case 'choose-medic-revive':
         if (selectedCardUid && selection && control.dataset.cardUid) {
           pendingMedicOriginRect = control.getBoundingClientRect();
-          dispatch(
-            playCardAction(selectedCardUid, {
-              ...selection,
-              targetCardUid: control.dataset.cardUid,
-            }),
+          const nextSelection: PlaySelection = {
+            ...selection,
+            targetCardUid: control.dataset.cardUid,
+          };
+          const medicCard = state.sides.player.hand.find(
+            (card) => card.uid === selectedCardUid,
           );
+          const medicDef = medicCard ? cardDefinition(medicCard) : undefined;
+          const salwaTargets =
+            medicDef &&
+            doesPlayTriggerSalwa(state, 'player', medicDef, nextSelection.row)
+              ? getCardTargetCandidates(state, 'player', medicDef, {
+                  salwa: true,
+                })
+              : [];
+          if (salwaTargets.length > 1 && !nextSelection.salwaTargetUid) {
+            selection = nextSelection;
+            setTransientError('');
+            render();
+            return;
+          }
+          dispatch(playCardAction(selectedCardUid, nextSelection));
         }
         return;
       case 'choose-target':
@@ -4143,10 +4278,25 @@ export function mountBattleScreen(
         return;
       case 'choose-salwa-target':
         if (selection && control.dataset.value) {
-          selection = {
+          const clickedSame = selection.salwaTargetUid === control.dataset.value;
+          const nextSelection: PlaySelection = {
             ...selection,
             salwaTargetUid: control.dataset.value,
           };
+          if (
+            clickedSame &&
+            selectedCardUid &&
+            isPlaySelectionComplete(
+              state,
+              'player',
+              selectedCardUid,
+              nextSelection,
+            )
+          ) {
+            dispatch(playCardAction(selectedCardUid, nextSelection));
+            return;
+          }
+          selection = nextSelection;
           render();
         }
         return;
@@ -4202,14 +4352,6 @@ export function mountBattleScreen(
       }
       case 'pass':
         dispatch({ type: 'PASS', actor: 'player' });
-        return;
-      case 'end-round':
-        dispatch({ type: 'END_ROUND' });
-        return;
-      case 'start-next-round':
-        dispatch({
-          type: 'START_NEXT_ROUND',
-        });
         return;
       case 'return-menu':
         if (state.phase === 'MATCH_END') onExit?.(state);
@@ -4312,9 +4454,11 @@ export function mountBattleScreen(
   root.addEventListener('dragleave', handleDragLeave);
   root.addEventListener('drop', handleDrop);
   render();
+  scheduleAutoRoundAdvance();
 
   return {
     update(nextState) {
+      clearAutoRoundTimer();
       state = createBattleView(nextState, 'player');
       selectedCardUid = null;
       selection = null;
@@ -4322,6 +4466,7 @@ export function mountBattleScreen(
       inspectedHiddenOrder = null;
       errorMessage = '';
       render();
+      scheduleAutoRoundAdvance();
     },
     applyOutcome(outcome, action) {
       if (action?.type === 'FIRE_ARTILLERY' && action.actor === 'ai') {
@@ -4342,6 +4487,7 @@ export function mountBattleScreen(
       commitOutcome(outcome, snapshot, action);
     },
     destroy() {
+      clearAutoRoundTimer();
       if (errorTimer !== null) {
         window.clearTimeout(errorTimer);
         errorTimer = null;

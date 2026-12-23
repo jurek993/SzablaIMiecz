@@ -363,7 +363,9 @@ test('battle screen displays engine action errors', async ({ page }) => {
   });
 
   await page.getByRole('button', { name: '🏳️ Pasuj' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Rejected by battle engine');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Nieprawidłowy wybór celu lub akcji.',
+  );
 });
 
 test('battle screen sends Markietanka support choice to the engine', async ({
@@ -787,10 +789,11 @@ test('battle screen resolves a round and starts the next one through the engine'
     );
   });
 
-  await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
-  await expect(page.getByRole('status')).toContainText('Wynik rundy:');
-  await page.getByRole('button', { name: 'Następna runda' }).click();
-  await expect(page.locator('#roundBadge')).toHaveText('Runda 2');
+  await expect(page.locator('[data-action="end-round"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="start-next-round"]')).toHaveCount(0);
+  await expect(page.locator('#roundBadge')).toHaveText('Runda 2', {
+    timeout: 5_000,
+  });
 });
 
 test('battle screen ends the match and invokes the menu exit callback', async ({
@@ -859,8 +862,11 @@ test('battle screen ends the match and invokes the menu exit callback', async ({
     );
   });
 
-  await page.getByRole('button', { name: 'Rozstrzygnij rundę' }).click();
-  await expect(page.getByRole('status')).toContainText('ZWYCIĘSTWO W BITWIE');
+  await expect(page.locator('[data-action="end-round"]')).toHaveCount(0);
+  await expect(page.locator('.round-result.match-end-modal')).toContainText(
+    'ZWYCIĘSTWO W BITWIE',
+    { timeout: 5_000 },
+  );
   await page.getByRole('button', { name: 'Powrót do Menu Głównego' }).click();
   await expect(page.locator('body')).toHaveAttribute(
     'data-returned-to-menu',

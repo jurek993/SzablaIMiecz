@@ -4337,7 +4337,7 @@ export function applyBattleAction(
       if (candidates.length > 1 && !action.salwaTargetUid) {
         throw new BattleActionError(
           'INVALID_ORDER_TARGET',
-          'Salwa requires a selected enemy when multiple targets are available',
+          'Salwa wymaga wskazania celu przeciwnika.',
         );
       }
 
@@ -4347,7 +4347,7 @@ export function applyBattleAction(
       if (action.salwaTargetUid && !selectedTarget) {
         throw new BattleActionError(
           'INVALID_ORDER_TARGET',
-          `Card ${action.salwaTargetUid} is not a valid Salwa target`,
+          'Wybrana karta nie jest prawidłowym celem Salwy.',
         );
       }
       if (selectedTarget) {

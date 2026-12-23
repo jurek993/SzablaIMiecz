@@ -206,10 +206,8 @@ test('capture mercenary visuals and mid-animation frames on desktop 1280x900 and
     });
     await page.waitForTimeout(650);
 
-    // Round end banner
+    // Round end banner (auto-ends without manual button)
     await page.locator('#passBtn').click({ timeout: 5000 });
-    await page.locator('[data-action="end-round"]').click({ timeout: 5000 });
-    await page.waitForTimeout(180);
     await expect(page.locator('.round-center-banner')).toBeVisible({ timeout: 5000 });
     await page.screenshot({
       path: `${OUT_DIR}/merc-06-round-end-${vp.label}.png`,

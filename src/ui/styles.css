@@ -4584,16 +4584,17 @@ body {
   text-align: center;
   pointer-events: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .9), 0 0 24px rgba(217, 177, 95, .45);
-  animation: round-banner-pop 2200ms ease-out forwards;
+  animation: round-banner-pop 1200ms ease-out forwards;
 }
 .round-center-banner.winner-ai {
   border-color: var(--crimson-bright);
   color: #fecaca;
 }
 @keyframes round-banner-pop {
-  0% { opacity: 0; transform: translate(-50%, -44%) scale(.88); }
-  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
-  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  0% { opacity: 0; transform: translate(-50%, -44%) scale(.92); animation-timing-function: ease-out; }
+  16% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); animation-timing-function: ease-out; }
+  26% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); animation-timing-function: ease-in; }
   100% { opacity: 0; transform: translate(-50%, -56%) scale(.96); }
 }
 .gem.gem-pulse {
@@ -6836,6 +6837,17 @@ body {
   font-size: 12px;
 }
 
+@media (max-width: 560px) {
+  #gameScreen .target-preview-popover {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    min-width: 150px;
+    max-width: min(210px, calc(100vw - 28px));
+  }
+}
+
 #gameScreen .lane-preview-popover {
   left: auto;
   right: 36px;
@@ -7049,7 +7061,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  animation: round-banner-pop 2200ms ease-out forwards;
+  animation: round-banner-pop 1200ms ease-out forwards;
 }
 
 .round-result-banner strong {
@@ -7062,21 +7074,14 @@ body {
   color: var(--parchment);
 }
 
-@keyframes round-banner-pop {
-  0% { opacity: 0; transform: translate(-50%, -46%) scale(.92); }
-  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
-  84% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -54%) scale(.98); }
-}
-
 .gem.gem-pulse-pop {
-  animation: gem-glow-pop 700ms ease-out;
+  animation: gem-glow-pop 680ms ease-out;
 }
 
 @keyframes gem-glow-pop {
-  0% { transform: scale(1); }
-  45% { transform: scale(1.45); box-shadow: 0 0 16px #fff3c4; }
-  100% { transform: scale(1); }
+  0% { transform: scale(1); opacity: .75; }
+  45% { transform: scale(1.38); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 #gameScreen .carryover-badge {

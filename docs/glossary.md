@@ -4,6 +4,7 @@ Słownik zostanie uzupełniony przy wydzielaniu modułów, z zachowaniem nazw u�
 
 
 - **Artyleria** — jednostka w rzędzie Oblężenia z określoną liczbą ładunków. Może raz na rundę oddać celowany strzał, jeśli ma ładunki i strona ma dość Prochu.
+- **Medyk** — jednostka (Dystans), która po zagraniu pozwala wybrać kartę z własnego cmentarza do wskrzeszenia (nie-bohaterską jednostkę, bez szpiegów, kart specjalnych i zdrajców) z podglądem siły po wskrzeszeniu.
 - **Ładunki** — liczba pozostałych strzałów działa. Nie odnawia się na początku rundy; po wskrzeszeniu działa zachowują wartość sprzed śmierci.
 - **Proch** — zasób strony używany do strzałów artylerii. Limit wynosi 3; każda strona zaczyna bitwę z 1 Prochem i otrzymuje 1 na początku Rundy 2 i 3. Wybór rozkazu Salwa daje 1 Proch.
 - **Umocnienie** — karta specjalna o sile 0 (maks. 1 w talii, maks. 1 aktywne na stronę), zagrywana na slot Umocnienia właściciela. Trwa całą bitwę; przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych (Tercio w szyku także efekty wręcz w Walkę Wręcz). Nie przechwytuje pogody, Pożogi, przejęcia, zmian morale ani utraty Prochu. Zniszczone trafia na cmentarz i nie można zagrać kolejnego w tej bitwie.

@@ -59,7 +59,8 @@ test('starts a seeded engine battle from the application menu', async ({
   await expect(page.locator('#passBtn')).toBeEnabled({ timeout: 10_000 });
 
   await page.locator('#passBtn').click();
-  await expect(page.locator('[data-action="end-round"]')).toBeVisible({
+  await expect(page.locator('[data-action="end-round"]')).toHaveCount(0);
+  await expect(page.locator('#roundBadge')).toHaveText('Runda 2', {
     timeout: 15_000,
   });
 });

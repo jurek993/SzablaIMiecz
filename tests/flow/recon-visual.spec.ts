@@ -143,7 +143,7 @@ test('captures desktop and 390px mobile Recon visual verification screenshots in
   await expect(recon).toContainText('Podjazd');
   await expect(recon).toContainText('Avant-garde');
   await expect(recon).toContainText(
-    'Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Wręcz > Dystans > Oblężenie > specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.',
+    'Wybierz kartę. Wyższa siła zaczyna bitwę (remis: typ Walka Wręcz > Dystans > Oblężenie > specjalna; obie karty trafią na cmentarz). Remis siły i typu: rzut monetą i obie karty wracają na rękę.',
   );
   await page.screenshot({
     path: join(SCREENSHOT_DIR, 'desktop-01-select-card.png'),
@@ -188,11 +188,10 @@ test('captures desktop and 390px mobile Recon visual verification screenshots in
     path: join(SCREENSHOT_DIR, 'desktop-06-coin-verdict.png'),
   });
 
-  // 3. Round 2 banner with previous round winner
+  // 3. Round 2 banner with previous round winner (auto-advances from ROUND_END)
   await mountReconScenario(page, 'round2-banner');
-  await page.locator('[data-action="start-next-round"]').click();
   const roundBanner = page.locator('.round-start-banner');
-  await expect(roundBanner).toBeVisible();
+  await expect(roundBanner).toBeVisible({ timeout: 5000 });
   await expect(roundBanner).toContainText(
     'Runda 2. Zaczyna przeciwnik, zwycięzca poprzedniej rundy',
   );
@@ -245,10 +244,9 @@ test('captures desktop and 390px mobile Recon visual verification screenshots in
     path: join(SCREENSHOT_DIR, 'mobile-390-04-coin-spinning.png'),
   });
 
-  // Mobile Round 2 banner
+  // Mobile Round 2 banner (auto-advances from ROUND_END)
   await mountReconScenario(page, 'round2-banner');
-  await page.locator('[data-action="start-next-round"]').click();
-  await expect(page.locator('.round-start-banner')).toBeVisible();
+  await expect(page.locator('.round-start-banner')).toBeVisible({ timeout: 5000 });
   await page.waitForTimeout(260);
   await page.screenshot({
     path: join(SCREENSHOT_DIR, 'mobile-390-05-round2-banner.png'),
