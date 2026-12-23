@@ -1,5 +1,5 @@
 import './ui/styles.css';
-import { chooseAiAction } from './ai/engine-ai';
+import { chooseAiAction, chooseReconCardUid } from './ai/engine-ai';
 import {
   advanceCampaignAiTurnStep,
   createCampaignAiTurn,
@@ -480,11 +480,15 @@ function startCampaignBattle(
     CAMPAIGN_PROVINCES.find(
       (province) => province.id === battle.targetProvinceId,
     )?.name ?? battle.targetProvinceId;
+  const isSiegeOrAssault =
+    battle.terrainId === 'fortress' ||
+    getCampaignSiege(campaignState, battle.targetProvinceId) !== null;
   const options = createCampaignBattleOptions(
     battle,
     campaignState.playerFactionId,
     campaignState.historicalSwaps,
     campaignState.season,
+    isSiegeOrAssault,
   );
   startBattle(
     options,
@@ -602,7 +606,10 @@ function startBattle(
     initialView,
     (action) => {
       clearAiTimer();
-      const outcome = session.dispatch(action);
+      const outcome =
+        action.type === 'SUBMIT_RECON' && action.actor === 'player'
+          ? session.resolveRecon(action.cardUid, chooseReconCardUid)
+          : session.dispatch(action);
       persistSession();
       aiStepCount = 0;
       scheduleNextAiStep(false);

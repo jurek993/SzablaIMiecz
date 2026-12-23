@@ -70,6 +70,15 @@ import {
   scoreBattleSide,
 } from '../game/scoring';
 import { isMusicEnabled } from '../audio/music';
+import {
+  animateReconCardFromHand,
+  animateReconCardsExit,
+  animateReconRevealSequence,
+  captureReconExitSnapshots,
+  getReconCardTypeLabel,
+  getReconFactionSubtitle,
+  showRoundStartBanner,
+} from './recon-animations';
 import { getGraphicUrl, getOptionalGraphicUrl } from './artwork';
 import { animateLeaderEvents } from './leader-animations';
 import { animateHiddenOrderEvents } from './hidden-order-animations';
@@ -299,7 +308,7 @@ function cardMarkup(
       return `<button type="button" class="${classes} mulligan-card${selected ? ' mulligan-picked' : ''}" data-action="toggle-mulligan-card" data-card-uid="${escapeHtml(instance.uid)}" aria-label="Wymień kartę ${escapeHtml(definition.name)}" aria-pressed="${selected}">${contents}</button>`;
     }
     const blockReason =
-      player === 'player'
+      player === 'player' && state.phase !== 'RECON'
         ? (getFortificationPlayBlockReason(state, 'player', definition) ??
           getHiddenOrderPlayBlockReason(state, 'player', definition) ??
           getMercenaryPlayBlockReason(instance))
@@ -328,8 +337,12 @@ function cardMarkup(
     const fanAngle = Math.max(-7, Math.min(7, offset * 1.4));
     const fanLift = Math.min(10, Math.abs(offset) * 1.6);
     const fanStyle = `style="--fan-angle:${fanAngle.toFixed(2)}deg;--fan-lift:${fanLift.toFixed(1)}px"`;
-    const cardBtn = `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'aria-disabled="true"' : ''} ${cardTitle} ${fanStyle}>${contents}</button>`;
-    return `<div class="hand-card-wrap${instance.uid === selectedCardUid ? ' is-selected' : ''}">${cardBtn}</div>`;
+    const isReconPicked =
+      state.phase === 'RECON' &&
+      state.reconResult === null &&
+      instance.uid === selectedCardUid;
+    const cardBtn = `<button type="button" class="${classes}${blockReason ? ' card-disabled' : ''}${isReconPicked ? ' recon-picked' : ''}" data-action="select-card" data-card-uid="${escapeHtml(instance.uid)}" draggable="${canDrag}" aria-label="Wybierz kartę ${escapeHtml(definition.name)}${blockReason ? ` — ${escapeHtml(blockReason)}` : ''}" aria-pressed="${instance.uid === selectedCardUid}" ${blockReason ? 'aria-disabled="true"' : ''} ${cardTitle} ${fanStyle}>${contents}</button>`;
+    return `<div class="hand-card-wrap${instance.uid === selectedCardUid ? ' is-selected' : ''}${isReconPicked ? ' is-recon-picked' : ''}">${cardBtn}</div>`;
   }
   if (row !== null && targeting?.active) {
     const isLegalCard = targeting.legalCardUids.has(instance.uid);
@@ -1054,6 +1067,186 @@ function mulliganMarkup(state: BattleView, selected: ReadonlySet<string>): strin
     return cardMarkup(state, 'player', null, card, null, undefined, selected.has(card.uid));
   }).join('');
   return `<div class="mulligan-modal-backdrop"><section class="mulligan-modal" role="dialog" aria-modal="true" aria-label="Wymiana kart"><header class="mulligan-modal-head"><h2>Wymiana kart — Runda ${state.round}</h2><span class="mulligan-count">Zaznaczono: ${selected.size} / ${limit}</span></header><p class="mulligan-hint">Zaznacz do ${limit} kart do wymiany. Zamienniki pochodzą z Twojej talii. Przytrzymaj kartę, aby zobaczyć szczegóły.</p><div class="mulligan-grid">${cards}</div><footer class="mulligan-modal-foot"><button type="button" class="action-pill round-btn" data-action="finish-mulligan">${selected.size ? `🔄 Wymień zaznaczone (${selected.size}/${limit}) i walcz!` : `⚔️ Bez wymiany — walcz! (Runda ${state.round})`}</button></footer></section></div>`;
+}
+
+function reconRevealedCardFaceMarkup(
+  definitionId: string,
+  strength: number,
+  cardTypeLabel: string,
+): string {
+  const def = cardDefinitions.get(definitionId);
+  const name = def?.name ?? definitionId;
+  const faction = def ? factionDefinitions.get(def.faction) : undefined;
+  const artwork = getOptionalGraphicUrl(definitionId);
+  return `
+    <div class="recon-card-face-art">
+      ${artwork ? `<img src="${escapeHtml(artwork)}" alt="${escapeHtml(name)}" draggable="false">` : `<div class="recon-card-face-fallback">${escapeHtml(faction?.emblem ?? '🃏')}</div>`}
+      <div class="recon-card-face-vignette"></div>
+      <span class="recon-card-face-str">${strength}</span>
+      <span class="recon-card-face-type">${escapeHtml(cardTypeLabel)}</span>
+      <div class="recon-card-face-name">${escapeHtml(name)}</div>
+    </div>`;
+}
+
+function reconMarkup(
+  state: BattleView,
+  reconSelectedCardUid: string | null,
+  reconRevealedSettled = false,
+): string {
+  if (state.phase !== 'RECON') return '';
+  const playerFaction = factionDefinitions.get(state.sides.player.factionId);
+  const aiFaction = factionDefinitions.get(state.sides.ai.factionId);
+  const playerSubtitle = getReconFactionSubtitle(state.sides.player.factionId);
+  const aiSubtitle = getReconFactionSubtitle(state.sides.ai.factionId);
+  const playerPortrait = playerFaction ? getGraphicUrl(playerFaction.heroArt) : '';
+  const aiPortrait = aiFaction ? getGraphicUrl(aiFaction.heroArt) : '';
+  const result = state.reconResult;
+  const settledClass = reconRevealedSettled ? ' is-flipped is-settled' : '';
+  const visibleClass = reconRevealedSettled ? ' is-visible' : '';
+
+  const renderSlot = (side: PlayerId): string => {
+    const faction = side === 'player' ? playerFaction : aiFaction;
+    const subtitle = side === 'player' ? playerSubtitle : aiSubtitle;
+    const portrait = side === 'player' ? playerPortrait : aiPortrait;
+    const sideLabel = side === 'player' ? 'Twoja karta' : 'Karta przeciwnika';
+
+    let cardHtml: string;
+    if (!result) {
+      if (side === 'player') {
+        if (reconSelectedCardUid) {
+          cardHtml = `<div class="recon-card-shell recon-card-back recon-player-picked" aria-label="Wybrana zakryta karta"><div class="recon-back-crest">${escapeHtml(faction?.emblem ?? '🦅')}</div><span class="recon-back-label">Zakryta karta</span></div>`;
+        } else {
+          cardHtml = `<div class="recon-card-shell recon-card-empty" aria-label="Puste miejsce na kartę"><span>Kliknij kartę<br>w ręce poniżej</span></div>`;
+        }
+      } else {
+        cardHtml = `<div class="recon-card-shell recon-card-back recon-ai-enter" aria-label="Zakryta karta przeciwnika"><div class="recon-back-crest">${escapeHtml(faction?.emblem ?? '⚔️')}</div><span class="recon-back-label">Zakryta karta</span></div>`;
+      }
+    } else {
+      const bid = result.bids[side];
+      const isWinner = result.winner === side;
+      const outcomeClass = isWinner ? ' recon-card-winner' : ' recon-card-loser';
+      const typeLabel = getReconCardTypeLabel(bid.cardType);
+      cardHtml = `
+        <div class="recon-card-shell recon-flip-card${settledClass}${outcomeClass}" data-recon-card="${side}">
+          <div class="recon-flip-inner">
+            <div class="recon-flip-back">
+              <div class="recon-back-crest">${escapeHtml(faction?.emblem ?? '⚔️')}</div>
+              <span class="recon-back-label">Rekonesans</span>
+            </div>
+            <div class="recon-flip-front">
+              ${reconRevealedCardFaceMarkup(bid.definitionId, bid.strength, typeLabel)}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="recon-slot" data-recon-side="${side}">
+        <div class="recon-side-header">
+          <div class="recon-portrait-wrap">
+            ${portrait ? `<img class="recon-portrait" src="${escapeHtml(portrait)}" alt="${escapeHtml(faction?.name ?? sideLabel)}">` : ''}
+            <span class="recon-emblem" aria-hidden="true">${escapeHtml(faction?.emblem ?? '⚔️')}</span>
+          </div>
+          <div class="recon-side-meta">
+            <strong>${escapeHtml(faction?.name ?? sideLabel)}</strong>
+            <span class="recon-side-subtitle">${escapeHtml(subtitle)}</span>
+          </div>
+        </div>
+        ${cardHtml}
+      </div>`;
+  };
+
+  let centerCoinMarkup = '';
+  let comparisonMarkup = '';
+  let verdictMarkup = '';
+
+  if (result) {
+    const pBid = result.bids.player;
+    const aBid = result.bids.ai;
+    const pType = getReconCardTypeLabel(pBid.cardType);
+    const aType = getReconCardTypeLabel(aBid.cardType);
+    const cmpSymbol =
+      pBid.strength > aBid.strength
+        ? '>'
+        : pBid.strength < aBid.strength
+          ? '<'
+          : '=';
+    const winType = getReconCardTypeLabel(result.bids[result.winner].cardType);
+
+    if (result.reason === 'coin') {
+      const coinSide = result.coinWinner ?? result.winner;
+      const coinFaction = coinSide === 'player' ? playerFaction : aiFaction;
+      const coinText = coinSide === 'player' ? 'TY' : 'WRÓG';
+      centerCoinMarkup = `
+        <div class="recon-coin-stage${reconRevealedSettled ? ' is-coin-done' : ''}" data-coin-winner="${coinSide}" aria-label="Rzut monetą">
+          <div class="recon-coin">
+            <div class="recon-coin-face recon-coin-front">
+              <span class="recon-coin-emblem">${escapeHtml(coinFaction?.emblem ?? '🪙')}</span>
+              <strong class="recon-coin-label">${coinText}</strong>
+            </div>
+            <div class="recon-coin-face recon-coin-back">
+              <span class="recon-coin-emblem">🪙</span>
+              <strong class="recon-coin-label">LOS</strong>
+            </div>
+          </div>
+          <div class="recon-coin-flash" aria-hidden="true"></div>
+        </div>`;
+    }
+
+    const tieDetail =
+      result.reason === 'type'
+        ? `<p class="recon-tie-note">Remis siły. Rozstrzyga typ: <strong>Walka Wręcz &gt; Dystans &gt; Oblężenie &gt; specjalna</strong> · Wygrywa: <span class="recon-win-type">${escapeHtml(winType)}</span></p>`
+        : result.reason === 'coin'
+          ? '<p class="recon-tie-note recon-coin-note">Remis siły i typu. Moneta decyduje. Karty wracają na rękę.</p>'
+          : '';
+
+    comparisonMarkup = `
+      <div class="recon-comparison${visibleClass}">
+        <div class="recon-compare-row">
+          <span class="recon-compare-str">Siła: <strong>${pBid.strength}</strong> <span class="recon-compare-op">${cmpSymbol}</span> <strong>${aBid.strength}</strong></span>
+          <span class="recon-compare-types">Typ: <strong>${escapeHtml(pType)}</strong> vs <strong>${escapeHtml(aType)}</strong></span>
+        </div>
+        ${tieDetail}
+      </div>`;
+
+    const verdictText =
+      result.winner === 'player'
+        ? 'Zaczynasz bitwę'
+        : 'Przeciwnik zaczyna bitwę';
+    const arrowMarkup =
+      result.winner === 'player'
+        ? '<span class="recon-verdict-arrow" aria-hidden="true">◀</span>'
+        : '<span class="recon-verdict-arrow" aria-hidden="true">▶</span>';
+    verdictMarkup = `
+      <div class="recon-verdict recon-verdict-${result.winner}${visibleClass}" role="status" aria-live="polite">
+        ${result.winner === 'player' ? `${arrowMarkup}<strong>${verdictText}</strong>` : `<strong>${verdictText}</strong>${arrowMarkup}`}
+      </div>`;
+  }
+
+  const footerButtons = !result
+    ? `<button type="button" class="action-pill round-btn recon-confirm-btn" data-action="confirm-recon" ${reconSelectedCardUid ? '' : 'disabled'}>⚔️ Wyślij rekonesans</button>${reconSelectedCardUid ? '<button type="button" class="action-pill recon-cancel-btn" data-action="cancel-recon-card">↩ Zmień kartę</button>' : ''}`
+    : '<button type="button" class="action-pill round-btn recon-start-btn" data-action="finish-recon">⚔️ Do bitwy</button>';
+
+  return `
+    <div class="recon-overlay" role="dialog" aria-modal="false" aria-label="Rekonesans">
+      <div class="recon-panel">
+        <header class="recon-header">
+          <div class="recon-title-row">
+            <h2>Rekonesans</h2>
+            <span class="recon-faction-pill">${escapeHtml(playerFaction?.emblem ?? '🦅')} ${escapeHtml(playerSubtitle)}</span>
+          </div>
+          <p class="recon-rule">Wybierz kartę. Wyższa siła zaczyna bitwę. Obie karty trafią na cmentarz.</p>
+        </header>
+        <div class="recon-arena${result?.reason === 'coin' ? ' has-coin' : ''}">
+          ${renderSlot('player')}
+          ${centerCoinMarkup || '<div class="recon-vs-badge" aria-hidden="true">VS</div>'}
+          ${renderSlot('ai')}
+        </div>
+        ${comparisonMarkup}
+        ${verdictMarkup}
+        <footer class="recon-footer">${footerButtons}</footer>
+      </div>
+    </div>`;
 }
 
 function playSelectionMarkup(
@@ -2328,11 +2521,15 @@ export function renderBattleScreen(
   pendingTarget: BoardTargetRef | null = null,
   carryoverUids?: ReadonlySet<string>,
   hasRematch = false,
+  reconSelectedCardUid: string | null = null,
+  reconRevealedSettled = false,
 ): string {
   const state: BattleView = createBattleView(rawState, 'player');
   const terrain = terrainDefinitions.get(state.terrainId);
   if (!terrain) throw new RangeError(`Unknown terrain: ${state.terrainId}`);
   const handCards = state.sides.player.hand;
+  const activeHandSelectedUid =
+    state.phase === 'RECON' ? reconSelectedCardUid : selectedCardUid;
   const playerHand = handCards
     .map((instance, index) =>
       cardMarkup(
@@ -2340,7 +2537,7 @@ export function renderBattleScreen(
         'player',
         null,
         instance,
-        selectedCardUid,
+        activeHandSelectedUid,
         undefined,
         false,
         index,
@@ -2464,6 +2661,7 @@ export function renderBattleScreen(
   const musicEnabled = isMusicEnabled();
   const phaseLabel: Record<BattleState['phase'], string> = {
     MULLIGAN: 'Wymiana kart',
+    RECON: 'Rekonesans',
     PLAYER_TURN: 'Twoja tura',
     AI_TURN: 'Tura przeciwnika',
     ROUND_PENDING: 'Rozstrzygnięcie rundy',
@@ -2547,6 +2745,7 @@ export function renderBattleScreen(
       </div>
       <div class="board-half${state.sides.player.passed ? ' side-passed' : ''}" id="playerHalf">${laneMarkup(state, 'player', 'close', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'ranged', undefined, highlightedTarget, targeting, carryoverUids)}${laneMarkup(state, 'player', 'siege', undefined, highlightedTarget, targeting, carryoverUids)}${fortificationDomeMarkup(state, 'player')}</div>
       ${weatherEffectMarkup}
+      ${reconMarkup(state, reconSelectedCardUid, reconRevealedSettled)}
     </main>
     ${mulliganMarkup(state, mulliganSelected)}
     <footer class="player-console">
@@ -2572,7 +2771,7 @@ export function renderBattleScreen(
             <div class="hand-strip" id="playerHand">${playerHand}</div>
             <span class="hand-scroll-indicator hand-scroll-right" aria-hidden="true">›</span>
           </div>
-          <button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.activePlayer !== 'player' || state.sides.player.passed || state.pendingHiddenOrderActivation !== null || state.pendingFortificationRetaliation !== null ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button>
+          <button type="button" class="action-pill pass-btn" id="passBtn" data-action="pass" ${state.phase === 'RECON' || state.phase === 'MULLIGAN' || state.activePlayer !== 'player' || state.sides.player.passed || state.pendingHiddenOrderActivation !== null || state.pendingFortificationRetaliation !== null ? 'disabled' : ''}>${state.sides.player.passed ? '✓ Pas' : '🏳️ Pasuj'}</button>
         </div>
       </div>
     </footer>
@@ -2616,6 +2815,9 @@ export function mountBattleScreen(
   let logEntries: BattleLogEntry[] = [];
   const mulliganSelected = new Set<string>();
   const carryoverUids = new Set<string>();
+  let reconSelectedCardUid: string | null = null;
+  let reconRevealedSettled =
+    state.phase === 'RECON' && state.reconResult !== null;
   let renderedBoardCardUids: Set<string> | null = null;
   let logOpen = false;
 
@@ -2673,6 +2875,8 @@ export function mountBattleScreen(
       pendingTarget,
       carryoverUids,
       Boolean(onRematch),
+      reconSelectedCardUid,
+      reconRevealedSettled,
     );
     const nextLog = root.querySelector<HTMLDetailsElement>('details.battle-log');
     if (nextLog && logOpen) nextLog.open = true;
@@ -2765,6 +2969,22 @@ export function mountBattleScreen(
       }
     }
 
+    const reconResolvedEvent = dispatchedEvents.find(
+      (e): e is Extract<BattleEvent, { type: 'recon-resolved' }> =>
+        e.type === 'recon-resolved',
+    );
+    const roundStartedEvent = dispatchedEvents.find(
+      (e): e is Extract<BattleEvent, { type: 'round-started' }> =>
+        e.type === 'round-started',
+    );
+    if (reconResolvedEvent) {
+      reconSelectedCardUid = null;
+      reconRevealedSettled = false;
+    } else if (state.phase !== 'RECON') {
+      reconSelectedCardUid = null;
+      reconRevealedSettled = false;
+    }
+
     selectedCardUid = null;
     selection = null;
     confirmation = null;
@@ -2773,6 +2993,13 @@ export function mountBattleScreen(
     pendingTarget = null;
     setTransientError('');
     render();
+
+    if (reconResolvedEvent) {
+      animateReconRevealSequence(root, reconResolvedEvent.result);
+    }
+    if (roundStartedEvent) {
+      showRoundStartBanner(root, state, roundStartedEvent.starter);
+    }
 
     if (dispatchedEvents.length > 0) {
       animateFortificationEvents(root, dispatchedEvents);
@@ -2937,6 +3164,35 @@ export function mountBattleScreen(
           swapHandCardUids: [...mulliganSelected],
         });
         mulliganSelected.clear();
+        return;
+      case 'cancel-recon-card':
+        if (state.phase === 'RECON' && state.reconResult === null) {
+          reconSelectedCardUid = null;
+          render();
+        }
+        return;
+      case 'confirm-recon':
+        if (
+          state.phase === 'RECON' &&
+          state.reconResult === null &&
+          reconSelectedCardUid
+        ) {
+          const bidUid = reconSelectedCardUid;
+          reconSelectedCardUid = null;
+          dispatch({
+            type: 'SUBMIT_RECON',
+            actor: 'player',
+            cardUid: bidUid,
+          });
+        }
+        return;
+      case 'finish-recon':
+        if (state.phase === 'RECON' && state.reconResult !== null) {
+          const exitSnapshots = captureReconExitSnapshots(root);
+          const returnedToHand = state.reconResult.returnedToHand;
+          dispatch({ type: 'FINISH_RECON' });
+          animateReconCardsExit(root, exitSnapshots, returnedToHand);
+        }
         return;
       case 'use-leader':
         if (canUseLeader(state, 'player')) {
@@ -3229,6 +3485,20 @@ export function mountBattleScreen(
         render();
         return;
       case 'select-card':
+        if (state.phase === 'RECON' && state.reconResult === null) {
+          const uid = control.dataset.cardUid ?? null;
+          if (!uid) return;
+          if (reconSelectedCardUid === uid) {
+            reconSelectedCardUid = null;
+            render();
+            return;
+          }
+          const cardRect = control.getBoundingClientRect();
+          reconSelectedCardUid = uid;
+          render();
+          animateReconCardFromHand(root, cardRect);
+          return;
+        }
         if (
           state.phase !== 'PLAYER_TURN' ||
           state.activePlayer !== 'player' ||

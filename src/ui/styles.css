@@ -7192,3 +7192,845 @@ body {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   REKONESANS (OPENING INITIATIVE BID) & ROUND START BANNER
+   ========================================================================== */
+
+#gameScreen .recon-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: radial-gradient(circle at center, rgba(16, 10, 6, 0.86), rgba(8, 5, 3, 0.94));
+  backdrop-filter: blur(3px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  animation: recon-overlay-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes recon-overlay-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#gameScreen .recon-panel {
+  width: min(740px, 100%);
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(217, 177, 95, 0.62);
+  background: linear-gradient(180deg, rgba(28, 18, 12, 0.97), rgba(14, 9, 6, 0.98));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 224, 150, 0.16);
+  color: #f7eed8;
+  box-sizing: border-box;
+}
+
+#gameScreen .recon-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+#gameScreen .recon-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#gameScreen .recon-header h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 3vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #f8d882;
+}
+
+#gameScreen .recon-faction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 177, 95, 0.55);
+  background: rgba(217, 177, 95, 0.14);
+  color: #fde8b0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+#gameScreen .recon-rule {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #efe3c6;
+  max-width: 58ch;
+}
+
+#gameScreen .recon-arena {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+#gameScreen .recon-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#gameScreen .recon-side-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+#gameScreen .recon-portrait-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(217, 177, 95, 0.72);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: rgba(20, 14, 10, 0.9);
+}
+
+#gameScreen .recon-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+#gameScreen .recon-emblem {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 1px 3px #000;
+}
+
+#gameScreen .recon-side-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+
+#gameScreen .recon-side-meta strong {
+  font-size: 13px;
+  color: #fff4d6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#gameScreen .recon-side-subtitle {
+  font-size: 12px;
+  color: #e7c675;
+  font-style: italic;
+}
+
+#gameScreen .recon-card-shell {
+  width: 112px;
+  height: 156px;
+  border-radius: 10px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+#gameScreen .recon-card-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  border: 2px dashed rgba(217, 177, 95, 0.55);
+  background: rgba(255, 224, 150, 0.05);
+  color: #e9d7ad;
+  font-size: 12px;
+  line-height: 1.3;
+  box-sizing: border-box;
+}
+
+#gameScreen .recon-card-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 2px solid rgba(217, 177, 95, 0.75);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(217, 177, 95, 0.22), transparent 65%),
+    linear-gradient(155deg, #2d1b10, #160c07);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+#gameScreen .recon-ai-enter {
+  animation: recon-ai-slide-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes recon-ai-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.9);
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+#gameScreen .recon-back-crest {
+  font-size: 30px;
+  line-height: 1;
+}
+
+#gameScreen .recon-back-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3dba0;
+  text-align: center;
+  padding: 0 6px;
+}
+
+/* 3D Simultaneous Flip (500ms ease-out + 120ms overshoot) */
+#gameScreen .recon-flip-card {
+  perspective: 900px;
+}
+
+#gameScreen .recon-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg) scale(1);
+  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#gameScreen .recon-flip-card.is-flipped .recon-flip-inner {
+  transform: rotateY(180deg) scale(1);
+}
+
+#gameScreen .recon-flip-card.is-settled {
+  animation: recon-land-overshoot 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes recon-land-overshoot {
+  0% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+#gameScreen .recon-flip-back,
+#gameScreen .recon-flip-front {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+#gameScreen .recon-flip-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 2px solid rgba(217, 177, 95, 0.78);
+  background: linear-gradient(155deg, #2d1b10, #160c07);
+}
+
+#gameScreen .recon-flip-front {
+  transform: rotateY(180deg);
+  border: 2px solid rgba(217, 177, 95, 0.75);
+  background: #1a110b;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6);
+}
+
+#gameScreen .recon-card-winner.is-settled .recon-flip-front {
+  border-color: #ffd75e;
+  box-shadow: 0 0 0 2px rgba(255, 215, 94, 0.55), 0 0 24px rgba(255, 200, 64, 0.65);
+}
+
+#gameScreen .recon-card-loser.is-settled {
+  opacity: 0.62;
+  transition: opacity 260ms ease-out;
+}
+
+#gameScreen .recon-card-face-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+#gameScreen .recon-card-face-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#gameScreen .recon-card-face-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 38px;
+  background: #23160e;
+}
+
+#gameScreen .recon-card-face-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 38%, rgba(8, 5, 3, 0.92) 100%);
+}
+
+#gameScreen .recon-card-face-str {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #140c07;
+  border: 1.5px solid #f2c96b;
+  color: #fff6db;
+  font: 900 14px var(--font-serif);
+}
+
+#gameScreen .recon-card-face-type {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  margin-bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(12, 8, 5, 0.85);
+  color: #f3d284;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#gameScreen .recon-card-face-name {
+  position: relative;
+  z-index: 2;
+  padding: 3px 5px 5px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #fff6e2;
+  text-shadow: 0 1px 2px #000;
+}
+
+#gameScreen .recon-vs-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(217, 177, 95, 0.6);
+  background: rgba(22, 14, 9, 0.92);
+  color: #f4d078;
+  font: 900 13px var(--font-serif);
+}
+
+/* 3D Coin Flip (900ms) */
+#gameScreen .recon-coin-stage {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  perspective: 700px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#gameScreen .recon-coin {
+  width: 62px;
+  height: 62px;
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg) scale(0.92);
+  opacity: 0.9;
+}
+
+#gameScreen .recon-coin-stage.is-spinning .recon-coin {
+  animation: recon-coin-spin 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#gameScreen .recon-coin-stage.is-coin-done .recon-coin {
+  transform: rotateY(0deg) scale(1);
+  opacity: 1;
+}
+
+@keyframes recon-coin-spin {
+  0% {
+    transform: translateY(-20px) rotateY(0deg) scale(0.8);
+    opacity: 0.4;
+  }
+  45% {
+    transform: translateY(-16px) rotateY(720deg) scale(1.16);
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(0) rotateY(1440deg) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) rotateY(1440deg) scale(1);
+    opacity: 1;
+  }
+}
+
+#gameScreen .recon-coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid #ffe08a;
+  background: radial-gradient(circle at 30% 25%, #fff0b8, #d49d35 68%, #8f6315 100%);
+  color: #1c1006;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+#gameScreen .recon-coin-back {
+  transform: rotateY(180deg);
+}
+
+#gameScreen .recon-coin-emblem {
+  font-size: 18px;
+  line-height: 1;
+}
+
+#gameScreen .recon-coin-label {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+#gameScreen .recon-coin-flash {
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 228, 128, 0.85), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#gameScreen .recon-coin-stage.is-coin-done .recon-coin-flash {
+  animation: recon-coin-flash-burst 380ms ease-out both;
+}
+
+@keyframes recon-coin-flash-burst {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+/* Comparison & Verdict */
+#gameScreen .recon-comparison {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(10, 6, 4, 0.78);
+  border: 1px solid rgba(217, 177, 95, 0.36);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 240ms ease-out, transform 240ms ease-out;
+}
+
+#gameScreen .recon-comparison.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+#gameScreen .recon-compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: #f7ebd0;
+}
+
+#gameScreen .recon-compare-op {
+  display: inline-block;
+  margin: 0 4px;
+  font-size: 16px;
+  font-weight: 900;
+  color: #ffd76a;
+}
+
+#gameScreen .recon-tie-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #fde4a1;
+}
+
+#gameScreen .recon-win-type {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 215, 94, 0.22);
+  border: 1px solid rgba(255, 215, 94, 0.65);
+  color: #fff2c2;
+  font-weight: 800;
+}
+
+#gameScreen .recon-verdict {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-family: var(--font-serif);
+  font-size: clamp(16px, 2.8vw, 21px);
+  font-weight: 900;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 240ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#gameScreen .recon-verdict.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+#gameScreen .recon-verdict-player {
+  background: linear-gradient(90deg, rgba(217, 177, 95, 0.26), rgba(40, 28, 12, 0.85));
+  border: 1.5px solid #f7cf6a;
+  color: #fff2c2;
+}
+
+#gameScreen .recon-verdict-ai {
+  background: linear-gradient(90deg, rgba(40, 14, 18, 0.85), rgba(185, 56, 72, 0.28));
+  border: 1.5px solid #f08493;
+  color: #ffe2e6;
+}
+
+#gameScreen .recon-verdict-arrow {
+  font-size: 18px;
+  color: #ffd76a;
+}
+
+#gameScreen .recon-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#gameScreen .recon-footer .action-pill {
+  min-height: 46px;
+  min-width: 132px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+#gameScreen .hand-card-wrap.is-recon-picked {
+  opacity: 0.42;
+  transform: translateY(-6px) scale(0.94);
+  transition: transform 200ms ease-out, opacity 200ms ease-out;
+}
+
+/* Dust particles & exit ghosts */
+.recon-dust-particle {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(242, 212, 142, 0.85);
+  pointer-events: none;
+  z-index: 60;
+  animation: recon-dust-fly 460ms ease-out forwards;
+}
+
+@keyframes recon-dust-fly {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.recon-exit-ghost {
+  position: absolute;
+  z-index: 80;
+  pointer-events: none;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+}
+
+.recon-exit-ghost .recon-flip-front {
+  position: relative;
+  transform: none;
+  width: 100%;
+  height: 100%;
+}
+
+/* Round Start Banner (1200ms, non-blocking) */
+.round-start-banner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 95;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  max-width: min(560px, calc(100vw - 24px));
+  animation: round-banner-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.round-start-banner.is-leaving {
+  animation: round-banner-out 220ms ease-in forwards;
+}
+
+@keyframes round-banner-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -58%) scale(0.92);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes round-banner-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.96);
+  }
+}
+
+.round-banner-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(242, 201, 107, 0.78);
+  background: linear-gradient(180deg, rgba(28, 18, 12, 0.96), rgba(12, 8, 5, 0.97));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+  color: #fff4d6;
+  text-align: center;
+}
+
+.round-banner-portraits {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.round-banner-portrait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.6;
+}
+
+.round-banner-portrait.is-starter {
+  opacity: 1;
+}
+
+.round-banner-portrait img {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top center;
+  border: 2px solid rgba(217, 177, 95, 0.55);
+}
+
+.round-banner-portrait.is-starter img {
+  border-color: #ffd75e;
+  box-shadow: 0 0 14px rgba(255, 215, 94, 0.55);
+}
+
+.round-banner-portrait span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.round-banner-arrow {
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffd76a;
+}
+
+.round-banner-text {
+  font-family: var(--font-serif);
+  font-size: clamp(14px, 2.6vw, 18px);
+  line-height: 1.3;
+  color: #fff4d6;
+}
+
+/* Mobile 390px compact Recon layout */
+@media (max-width: 520px) {
+  #gameScreen .recon-overlay {
+    padding: 4px;
+    align-items: flex-start;
+  }
+
+  #gameScreen .recon-panel {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  #gameScreen .recon-rule {
+    font-size: 12px;
+  }
+
+  #gameScreen .recon-arena {
+    gap: 6px;
+  }
+
+  #gameScreen .recon-portrait-wrap {
+    width: 30px;
+    height: 30px;
+  }
+
+  #gameScreen .recon-side-header {
+    gap: 5px;
+  }
+
+  #gameScreen .recon-side-meta strong,
+  #gameScreen .recon-side-subtitle {
+    font-size: 12px;
+  }
+
+  #gameScreen .recon-card-shell {
+    width: 88px;
+    height: 124px;
+  }
+
+  #gameScreen .recon-vs-badge {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+
+  #gameScreen .recon-coin-stage {
+    width: 52px;
+    height: 52px;
+  }
+
+  #gameScreen .recon-coin {
+    width: 48px;
+    height: 48px;
+  }
+
+  #gameScreen .recon-compare-row {
+    font-size: 12px;
+    gap: 4px 10px;
+  }
+
+  #gameScreen .recon-verdict {
+    font-size: 15px;
+    padding: 6px 10px;
+  }
+
+  #gameScreen .recon-footer .action-pill {
+    min-height: 46px;
+    min-width: 118px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #gameScreen .recon-overlay,
+  #gameScreen .recon-ai-enter,
+  #gameScreen .recon-flip-card.is-settled,
+  #gameScreen .recon-coin-stage.is-spinning .recon-coin,
+  #gameScreen .recon-coin-stage.is-coin-done .recon-coin-flash,
+  .recon-dust-particle,
+  .round-start-banner,
+  .round-start-banner.is-leaving {
+    animation: none !important;
+  }
+
+  #gameScreen .recon-flip-inner,
+  #gameScreen .recon-comparison,
+  #gameScreen .recon-verdict,
+  #gameScreen .hand-card-wrap.is-recon-picked {
+    transition: none !important;
+  }
+}

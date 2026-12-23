@@ -72,6 +72,28 @@ export class BattleSession {
     return { action, outcome };
   }
 
+  resolveRecon(
+    playerCardUid: string,
+    chooseAiReconCardUid: (view: BattleView, actor: 'ai') => string,
+    viewer: PlayerId = 'player',
+  ): BattleViewOutcome {
+    const first = applyBattleAction(this.#state, {
+      type: 'SUBMIT_RECON',
+      actor: 'player',
+      cardUid: playerCardUid,
+    });
+    this.#state = first.state;
+    const aiView = createBattleView(this.#state, 'ai');
+    const aiCardUid = chooseAiReconCardUid(aiView, 'ai');
+    const second = applyBattleAction(this.#state, {
+      type: 'SUBMIT_RECON',
+      actor: 'ai',
+      cardUid: aiCardUid,
+    });
+    this.#state = second.state;
+    return this.#buildOutcome([...first.events, ...second.events], viewer);
+  }
+
   persistWith(saveFn: (authoritativeState: BattleState) => void): void {
     saveFn(structuredClone(this.#state));
   }

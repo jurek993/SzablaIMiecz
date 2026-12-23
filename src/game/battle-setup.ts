@@ -71,6 +71,9 @@ export interface StandardBattleOptions {
   playerHistoricalSwaps?: HistoricalCardSwaps;
   playerNoHeroes?: boolean;
   aiNoHeroes?: boolean;
+  recon?: boolean;
+  starter?: 'player' | 'ai';
+  roundStartReason?: 'default' | 'recon' | 'defender' | 'prev-winner' | 'prev-draw';
 }
 
 export interface HistoricalCardSwaps {
@@ -83,8 +86,11 @@ export function createCampaignBattleOptions(
   playerFactionId: string,
   historicalSwaps: HistoricalCardSwaps,
   season?: BattleSeason,
+  isSiegeOrAssault?: boolean,
 ): StandardBattleOptions {
   const playerIsAttacker = battle.attackerFactionId === playerFactionId;
+  const assaultOrSiege = isSiegeOrAssault ?? battle.terrainId === 'fortress';
+  const defenderSide: 'player' | 'ai' = playerIsAttacker ? 'ai' : 'player';
   return {
     playerFactionId: playerIsAttacker
       ? battle.attackerFactionId
@@ -110,6 +116,10 @@ export function createCampaignBattleOptions(
       : { playerNoHeroes: !battle.defenderHasArmy }),
     terrainId: battle.terrainId,
     ...(season ? { season } : {}),
+    recon: !assaultOrSiege,
+    ...(assaultOrSiege
+      ? { starter: defenderSide, roundStartReason: 'defender' as const }
+      : {}),
   };
 }
 
@@ -456,17 +466,22 @@ export function createStandardBattleState(
   );
   rngState = ai.nextState;
 
+  const starter = options.starter ?? 'player';
+  const recon = options.recon ?? true;
   return {
     ...createBattleState({
       seed,
       terrainId,
       season: options.season,
+      starter,
+      recon,
+      roundStartReason: options.roundStartReason,
       player: player.setup,
       ai: ai.setup,
     }),
     phase: 'MULLIGAN',
     activePlayer: 'player',
-    nextStarter: 'player',
+    nextStarter: starter,
     rngState,
   };
 }

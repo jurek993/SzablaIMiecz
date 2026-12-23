@@ -31,7 +31,7 @@ describe('versioned campaign saves', () => {
     expect(
       JSON.parse(storage.getItem(CAMPAIGN_SAVE_KEY) ?? 'null'),
     ).toMatchObject({
-      version: 6,
+      version: 7,
       savedAt: 1_700_000_000_000,
     });
   });
@@ -90,7 +90,7 @@ describe('versioned campaign saves', () => {
 
   it('rejects malformed, unsupported, or invalid saves', () => {
     expect(() => parseCampaignSave('{')).toThrow();
-    expect(() => parseCampaignSave('{"version":7}')).toThrow(
+    expect(() => parseCampaignSave('{"version":8}')).toThrow(
       /unsupported campaign save version/i,
     );
     expect(() =>
@@ -127,7 +127,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(6);
+    expect(migrated.version).toBe(7);
     expect(migrated.campaign.sieges).toEqual([]);
     expect(migrated.campaign.garrisonDeck).toEqual({});
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
@@ -154,7 +154,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(6);
+    expect(migrated.version).toBe(7);
     expect(migrated.campaign.historicalUnlocks).toEqual(historicalUnlocks);
     expect(migrated.campaign.historicalSwaps).toEqual({
       faction: [],
@@ -178,7 +178,7 @@ describe('versioned campaign saves', () => {
       }),
     );
 
-    expect(migrated.version).toBe(6);
+    expect(migrated.version).toBe(7);
     expect(migrated.campaign.lastBattleReport).toBeNull();
   });
 

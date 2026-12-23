@@ -8,7 +8,11 @@ import {
 import { createStandardBattleState } from '../../src/game/battle-setup';
 import { battleEventsToLog } from '../../src/game/log';
 import { previewBattleAction } from '../../src/game/preview';
-import { chooseAiAction, simulateAIBattle } from '../../src/ai/engine-ai';
+import {
+  chooseAiAction,
+  chooseReconCardUid,
+  simulateAIBattle,
+} from '../../src/ai/engine-ai';
 import { scoreBattleSide } from '../../src/game/scoring';
 
 describe('engine-based AI', () => {
@@ -607,6 +611,25 @@ describe('engine-based AI', () => {
           });
           battleEventsToLog(result.events, result.state);
           state = result.state;
+        } else if (state.phase === 'RECON') {
+          if (state.reconResult === null) {
+            const pBid = applyBattleAction(state, {
+              type: 'SUBMIT_RECON',
+              actor: 'player',
+              cardUid: chooseReconCardUid(state, 'player'),
+            });
+            battleEventsToLog(pBid.events, pBid.state);
+            const aBid = applyBattleAction(pBid.state, {
+              type: 'SUBMIT_RECON',
+              actor: 'ai',
+              cardUid: chooseReconCardUid(pBid.state, 'ai'),
+            });
+            battleEventsToLog(aBid.events, aBid.state);
+            state = aBid.state;
+          } else {
+            const done = applyBattleAction(state, { type: 'FINISH_RECON' });
+            state = done.state;
+          }
         } else if (state.phase === 'ROUND_PENDING') {
           const result = applyBattleAction(state, { type: 'END_ROUND' });
           battleEventsToLog(result.events, result.state);

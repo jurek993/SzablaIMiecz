@@ -74,7 +74,7 @@ describe('standard battle setup', () => {
       actor: 'player',
       swapHandCardUids: [returned.uid],
     });
-    expect(finished.state.phase).toBe('PLAYER_TURN');
+    expect(finished.state.phase).toBe('RECON');
     expect(finished.state.sides.player.hand[0]?.uid).toBe(replacement.uid);
     expect(finished.state.sides.player.deck.map((card) => card.uid)).toContain(returned.uid);
     expect(finished.state.sides.ai.hand.map((card) => card.uid)).toEqual(

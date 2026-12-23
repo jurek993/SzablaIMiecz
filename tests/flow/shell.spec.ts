@@ -7,6 +7,12 @@ async function startDefaultBattle(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Dalej: Wróg ▶' }).click();
   await page.getByRole('button', { name: /Rozpocznij bitwę/ }).click();
   await page.locator('[aria-label="Wymiana kart"] [data-action="finish-mulligan"]').click();
+  const recon = page.locator('[aria-label="Rekonesans"]');
+  if (await recon.isVisible()) {
+    await page.locator('#playerHand [data-card-uid]').first().click();
+    await recon.locator('[data-action="confirm-recon"]').click();
+    await recon.locator('[data-action="finish-recon"]').click();
+  }
 }
 
 test('loads the application shell', async ({ page }) => {
@@ -47,8 +53,10 @@ test('starts a seeded engine battle from the application menu', async ({
 
   await expect(page.locator('#gameScreen .battlefield')).toBeVisible();
   await expect(page.locator('#roundBadge')).toHaveText('Runda 1');
-  await expect(page.locator('#playerHand .hand-card')).toHaveCount(10);
-  await expect(page.locator('#passBtn')).toBeEnabled();
+  const handCount = await page.locator('#playerHand .hand-card').count();
+  expect(handCount).toBeGreaterThanOrEqual(9);
+  expect(handCount).toBeLessThanOrEqual(10);
+  await expect(page.locator('#passBtn')).toBeEnabled({ timeout: 10_000 });
 
   await page.locator('#passBtn').click();
   await expect(page.locator('[data-action="end-round"]')).toBeVisible({
@@ -496,6 +504,7 @@ test('exposes and resolves available orders through the engine', async ({
   await page.locator('[data-action="cancel-selection"]').click();
   await expect(page.locator('.confirmation-panel')).toHaveCount(0);
 
+  const initialHandCount = await page.locator('#playerHand .hand-card').count();
   await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
   await page.locator('[data-action="confirm-selection"]').click();
   await expect(page.locator('.maneuver-panel')).toBeVisible();
@@ -503,7 +512,9 @@ test('exposes and resolves available orders through the engine', async ({
 
   await expect(page.locator('.maneuver-panel')).toHaveCount(0);
   await expect(page.locator('[data-action="choose-order"]')).toHaveCount(0);
-  await expect(page.locator('#playerHand .hand-card')).toHaveCount(10);
+  await expect(page.locator('#playerHand .hand-card')).toHaveCount(
+    initialHandCount,
+  );
 });
 
 test('uses the commander ability from the live battle screen', async ({

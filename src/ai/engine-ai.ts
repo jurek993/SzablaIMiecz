@@ -4,6 +4,8 @@ import {
   availableManeuverActions,
   canUseLeader,
   getHiddenOrderActivationSpec,
+  getReconCardProfile,
+  RECON_TYPE_RANK,
   type BattleAction,
   type BattleRow,
   type BattleState,
@@ -967,6 +969,118 @@ export function chooseAiAction(
   return selected.action;
 }
 
+export function chooseReconCardUid(
+  state: BattleState | BattleView,
+  actor: PlayerId,
+): string {
+  const hand = state.sides[actor].hand;
+  if (hand.length === 0) {
+    throw new RangeError(`Cannot choose recon card from empty ${actor} hand`);
+  }
+  const artilleryCount = hand.filter(
+    (c) => definitionFor(c.definitionId).artillery === true,
+  ).length;
+  const fortCount = hand.filter(
+    (c) => definitionFor(c.definitionId).fortification === true,
+  ).length;
+  const hiddenOrderCount = hand.filter(
+    (c) => definitionFor(c.definitionId).hiddenOrder === true,
+  ).length;
+  const medicCount = hand.filter(
+    (c) => definitionFor(c.definitionId).ability === 'medic',
+  ).length;
+  const spyCount = hand.filter(
+    (c) => definitionFor(c.definitionId).ability === 'spy',
+  ).length;
+
+  const isProtected = (def: CardDefinition): boolean =>
+    def.hero === true ||
+    (def.artillery === true && artilleryCount === 1) ||
+    (def.fortification === true && fortCount === 1) ||
+    (def.hiddenOrder === true && hiddenOrderCount === 1) ||
+    (def.ability === 'medic' && medicCount === 1) ||
+    (def.ability === 'spy' && spyCount === 1);
+
+  const hasSafeAlt4Plus = hand.some((card) => {
+    const def = definitionFor(card.definitionId);
+    return !isProtected(def) && getReconCardProfile(def).strength >= 4;
+  });
+
+  const pool = hasSafeAlt4Plus
+    ? hand.filter((card) => !isProtected(definitionFor(card.definitionId)))
+    : hand;
+
+  const bondCounts = new Map<string, number>();
+  for (const card of hand) {
+    const def = definitionFor(card.definitionId);
+    if (def.ability === 'bond' && def.bondKey) {
+      bondCounts.set(def.bondKey, (bondCounts.get(def.bondKey) ?? 0) + 1);
+    }
+  }
+
+  const ranked = pool
+    .map((card) => {
+      const def = definitionFor(card.definitionId);
+      const profile = getReconCardProfile(def);
+      const typeRank = RECON_TYPE_RANK[profile.cardType];
+      let score = 0;
+
+      if (profile.strength >= 5 && profile.strength <= 7) {
+        score += 42 + (profile.strength - 4) * 3;
+        if (profile.cardType === 'close') score += 14;
+      } else if (profile.strength === 8) {
+        score += 26;
+      } else if (profile.strength === 4) {
+        score += 20;
+      } else if (profile.strength >= 1 && profile.strength <= 3) {
+        score += 8 + profile.strength * 2;
+      } else if (profile.strength >= 9) {
+        score -= 18 + (profile.strength - 8) * 5;
+      } else {
+        score -= 32;
+      }
+
+      score += typeRank * 4;
+
+      if (def.hero) score -= 80;
+      if (def.artillery) score -= 45;
+      if (def.fortification || def.hiddenOrder) score -= 35;
+      if (def.ability === 'spy') score -= 40;
+      if (def.ability === 'medic') score -= 35;
+      if (def.logistics) score -= 20;
+      if (
+        def.ability === 'bond' &&
+        def.bondKey &&
+        (bondCounts.get(def.bondKey) ?? 0) >= 2
+      ) {
+        score -= 22;
+      }
+      if (def.mercenary) score -= 8;
+      if (
+        !def.hero &&
+        !def.special &&
+        !def.traitor &&
+        !def.artillery &&
+        !def.logistics &&
+        !def.mercenary &&
+        (def.ability === 'none' || def.ability === '')
+      ) {
+        score += 6;
+      }
+
+      return { card, score, strength: profile.strength, typeRank };
+    })
+    .sort(
+      (left, right) =>
+        right.score - left.score ||
+        right.strength - left.strength ||
+        right.typeRank - left.typeRank ||
+        left.card.uid.localeCompare(right.card.uid),
+    );
+
+  return ranked[0]!.card.uid;
+}
+
 export function simulateAIBattle(
   initialState: BattleState,
   maxActions = 256,
@@ -984,6 +1098,31 @@ export function simulateAIBattle(
         actor: 'player',
         swapHandCardUids: [],
       }).state;
+      actions += 1;
+      continue;
+    }
+    if (state.phase === 'RECON') {
+      if (state.reconResult === null) {
+        if (!state.reconPendingBids.player) {
+          state = applyBattleAction(state, {
+            type: 'SUBMIT_RECON',
+            actor: 'player',
+            cardUid: chooseReconCardUid(createBattleView(state, 'player'), 'player'),
+          }).state;
+          actions += 1;
+          continue;
+        }
+        if (!state.reconPendingBids.ai) {
+          state = applyBattleAction(state, {
+            type: 'SUBMIT_RECON',
+            actor: 'ai',
+            cardUid: chooseReconCardUid(createBattleView(state, 'ai'), 'ai'),
+          }).state;
+          actions += 1;
+          continue;
+        }
+      }
+      state = applyBattleAction(state, { type: 'FINISH_RECON' }).state;
       actions += 1;
       continue;
     }

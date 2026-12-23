@@ -49,7 +49,14 @@ test('mobile setup and battle actions stay visible without horizontal overflow',
     'Wymień zaznaczone (2/2)',
   );
   await mulligan.locator('[data-action="finish-mulligan"]').click();
-  await expect(page.locator('[aria-label="Wybór rozkazu"]')).toBeVisible();
+  const recon = page.locator('[aria-label="Rekonesans"]');
+  await expect(recon).toBeVisible();
+  await page.locator('#playerHand [data-card-uid]').first().click();
+  await recon.locator('[data-action="confirm-recon"]').click();
+  await recon.locator('[data-action="finish-recon"]').click();
+  await expect(page.locator('[aria-label="Wybór rozkazu"]')).toBeVisible({
+    timeout: 10_000,
+  });
 
   await page.locator('[data-action="choose-order"][data-value="manewr"]').click();
   await page.locator('[data-action="confirm-selection"]').click();

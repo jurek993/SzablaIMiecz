@@ -1,4 +1,4 @@
-import { CARD_DEFINITIONS } from '../content/cards';
+import { CARD_DEFINITIONS, type CardDefinition } from '../content/cards';
 import { FACTION_DEFINITIONS } from '../content/factions';
 import { TERRAIN_DEFINITIONS } from '../content/terrains';
 import { resolveCardEffect } from './effects';
@@ -16,11 +16,69 @@ export type BattleOrder = 'natarcie' | 'salwa' | 'manewr';
 export type DamageSource = 'artillery' | 'ranged' | 'melee' | 'explosion' | 'other';
 export type BattlePhase =
   | 'MULLIGAN'
+  | 'RECON'
   | 'PLAYER_TURN'
   | 'AI_TURN'
   | 'ROUND_PENDING'
   | 'ROUND_END'
   | 'MATCH_END';
+
+export type ReconCardType = 'close' | 'ranged' | 'siege' | 'special';
+export type ReconResolutionReason = 'strength' | 'type' | 'coin';
+export type RoundStartReason =
+  | 'default'
+  | 'recon'
+  | 'defender'
+  | 'prev-winner'
+  | 'prev-draw';
+
+export const RECON_TYPE_RANK: Record<ReconCardType, number> = {
+  close: 4,
+  ranged: 3,
+  siege: 2,
+  special: 1,
+};
+
+export interface ReconBidInfo {
+  cardUid: string;
+  definitionId: string;
+  strength: number;
+  cardType: ReconCardType;
+}
+
+export interface ReconResult {
+  bids: Record<PlayerId, ReconBidInfo>;
+  winner: PlayerId;
+  reason: ReconResolutionReason;
+  coinWinner: PlayerId | null;
+  returnedToHand: boolean;
+}
+
+export function getReconCardProfile(definition: CardDefinition): {
+  strength: number;
+  cardType: ReconCardType;
+} {
+  if (
+    definition.special ||
+    definition.traitor ||
+    definition.row === 'special' ||
+    definition.row === 'traitor'
+  ) {
+    return { strength: 0, cardType: 'special' };
+  }
+  const cardType: ReconCardType =
+    definition.row === 'close' || definition.row === 'agile'
+      ? 'close'
+      : definition.row === 'ranged'
+        ? 'ranged'
+        : definition.row === 'siege'
+          ? 'siege'
+          : 'special';
+  return {
+    strength: Math.max(0, definition.str),
+    cardType,
+  };
+}
 
 export interface ActiveFortification {
   uid: string;
@@ -121,6 +179,11 @@ export interface BattleState {
   phase: BattlePhase;
   activePlayer: PlayerId | null;
   nextStarter: PlayerId;
+  recon: boolean;
+  reconPendingBids: Partial<Record<PlayerId, string>>;
+  reconResult: ReconResult | null;
+  roundStarters: Partial<Record<number, PlayerId>>;
+  roundStartReason: RoundStartReason;
   terrainId: string;
   season: BattleSeason | null;
   roundResult: BattleRoundResult | null;
@@ -146,6 +209,8 @@ export interface CreateBattleStateInput {
   terrainId: string;
   season?: BattleSeason | null;
   starter?: PlayerId;
+  recon?: boolean;
+  roundStartReason?: RoundStartReason;
   player: BattleSideSetup;
   ai: BattleSideSetup;
 }
@@ -154,6 +219,12 @@ export type BattleAction = {
   type: 'FINISH_MULLIGAN';
   actor: 'player';
   swapHandCardUids: readonly string[];
+} | {
+  type: 'SUBMIT_RECON';
+  actor: PlayerId;
+  cardUid: string;
+} | {
+  type: 'FINISH_RECON';
 } | {
   type: 'PASS';
   actor: PlayerId;
@@ -263,6 +334,8 @@ export type BattleAction = {
 
 export type BattleEvent =
   | { type: 'mulligan-finished'; actor: 'player'; swapped: number }
+  | { type: 'recon-bid-submitted'; actor: PlayerId }
+  | { type: 'recon-resolved'; result: ReconResult }
   | { type: 'side-passed'; actor: PlayerId; round: number }
   | {
       type: 'card-played';
@@ -842,6 +915,10 @@ export function sanitizeBattleStateForViewer(
   return {
     ...structuredClone(state),
     rngState: state.seed,
+    reconPendingBids:
+      state.reconPendingBids[viewer] !== undefined
+        ? { [viewer]: state.reconPendingBids[viewer] }
+        : {},
     sides: {
       ...state.sides,
       [viewer]: {
@@ -994,6 +1071,7 @@ export function canFortificationIntercept(
 export function createBattleState(input: CreateBattleStateInput): BattleState {
   assertSeed(input.seed);
   const starter = input.starter ?? 'player';
+  const recon = input.recon ?? false;
   if (!terrainIds.has(input.terrainId)) {
     throw new BattleActionError(
       'INVALID_SETUP',
@@ -1010,9 +1088,14 @@ export function createBattleState(input: CreateBattleStateInput): BattleState {
     seed: input.seed,
     rngState: input.seed,
     round: 1,
-    phase: starter === 'player' ? 'PLAYER_TURN' : 'AI_TURN',
-    activePlayer: starter,
+    phase: recon ? 'RECON' : starter === 'player' ? 'PLAYER_TURN' : 'AI_TURN',
+    activePlayer: recon ? 'player' : starter,
     nextStarter: starter,
+    recon,
+    reconPendingBids: {},
+    reconResult: null,
+    roundStarters: recon ? {} : { 1: starter },
+    roundStartReason: input.roundStartReason ?? 'default',
     terrainId: input.terrainId,
     season: input.season ?? null,
     roundResult: null,
@@ -2419,14 +2502,177 @@ export function applyBattleAction(
         [deck[index], deck[swapIndex]] = [deck[swapIndex]!, deck[index]!];
       }
     }
+    const enterRecon =
+      state.recon && hand.length > 0 && state.sides.ai.hand.length > 0;
     return {
       state: {
         ...state,
-        phase: state.nextStarter === 'player' ? 'PLAYER_TURN' : 'AI_TURN',
-        activePlayer: state.nextStarter,
+        phase: enterRecon
+          ? 'RECON'
+          : state.nextStarter === 'player'
+            ? 'PLAYER_TURN'
+            : 'AI_TURN',
+        activePlayer: enterRecon ? 'player' : state.nextStarter,
+        roundStarters: enterRecon
+          ? state.roundStarters
+          : { ...state.roundStarters, 1: state.nextStarter },
         sides: { ...state.sides, player: { ...side, hand, deck } },
       },
       events: [...events, { type: 'mulligan-finished', actor: 'player', swapped: uids.length }],
+    };
+  }
+  if (action.type === 'SUBMIT_RECON') {
+    if (state.phase !== 'RECON' || state.reconResult !== null) {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        `Cannot submit recon bid during phase ${state.phase}`,
+      );
+    }
+    const side = state.sides[action.actor];
+    const bidCard = side.hand.find((card) => card.uid === action.cardUid);
+    if (!bidCard) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_HAND',
+        `Recon card ${action.cardUid} is not in ${action.actor}'s hand`,
+      );
+    }
+    const nextPendingBids: Partial<Record<PlayerId, string>> = {
+      ...state.reconPendingBids,
+      [action.actor]: action.cardUid,
+    };
+    const playerBidUid = nextPendingBids.player;
+    const aiBidUid = nextPendingBids.ai;
+    if (!playerBidUid || !aiBidUid) {
+      return {
+        state: {
+          ...state,
+          reconPendingBids: nextPendingBids,
+        },
+        events: [{ type: 'recon-bid-submitted', actor: action.actor }],
+      };
+    }
+
+    const playerCard = state.sides.player.hand.find((c) => c.uid === playerBidUid);
+    const aiCard = state.sides.ai.hand.find((c) => c.uid === aiBidUid);
+    if (!playerCard || !aiCard) {
+      throw new BattleActionError(
+        'CARD_NOT_IN_HAND',
+        'Both recon bid cards must be in hand',
+      );
+    }
+    const playerDef = cardDefinitions.get(playerCard.definitionId);
+    const aiDef = cardDefinitions.get(aiCard.definitionId);
+    if (!playerDef || !aiDef) {
+      throw new BattleActionError(
+        'INVALID_SETUP',
+        'Unknown card definition in recon bid',
+      );
+    }
+    const playerProfile = getReconCardProfile(playerDef);
+    const aiProfile = getReconCardProfile(aiDef);
+
+    let winner: PlayerId;
+    let reason: ReconResolutionReason;
+    let coinWinner: PlayerId | null = null;
+    let returnedToHand = false;
+    let rngState = state.rngState;
+
+    if (playerProfile.strength !== aiProfile.strength) {
+      winner = playerProfile.strength > aiProfile.strength ? 'player' : 'ai';
+      reason = 'strength';
+    } else if (
+      RECON_TYPE_RANK[playerProfile.cardType] !==
+      RECON_TYPE_RANK[aiProfile.cardType]
+    ) {
+      winner =
+        RECON_TYPE_RANK[playerProfile.cardType] >
+        RECON_TYPE_RANK[aiProfile.cardType]
+          ? 'player'
+          : 'ai';
+      reason = 'type';
+    } else {
+      const coin = nextRandom(rngState);
+      rngState = coin.nextState;
+      coinWinner = coin.value < 0.5 ? 'player' : 'ai';
+      winner = coinWinner;
+      reason = 'coin';
+      returnedToHand = true;
+    }
+
+    const reconResult: ReconResult = {
+      bids: {
+        player: {
+          cardUid: playerCard.uid,
+          definitionId: playerCard.definitionId,
+          strength: playerProfile.strength,
+          cardType: playerProfile.cardType,
+        },
+        ai: {
+          cardUid: aiCard.uid,
+          definitionId: aiCard.definitionId,
+          strength: aiProfile.strength,
+          cardType: aiProfile.cardType,
+        },
+      },
+      winner,
+      reason,
+      coinWinner,
+      returnedToHand,
+    };
+
+    const nextSides: Record<PlayerId, BattleSideState> = returnedToHand
+      ? state.sides
+      : {
+          player: {
+            ...state.sides.player,
+            hand: state.sides.player.hand.filter((c) => c.uid !== playerCard.uid),
+            grave: [
+              ...state.sides.player.grave,
+              cleanCardForNextRound(playerCard),
+            ],
+          },
+          ai: {
+            ...state.sides.ai,
+            hand: state.sides.ai.hand.filter((c) => c.uid !== aiCard.uid),
+            grave: [...state.sides.ai.grave, cleanCardForNextRound(aiCard)],
+          },
+        };
+
+    return {
+      state: {
+        ...state,
+        rngState,
+        phase: 'RECON',
+        activePlayer: 'player',
+        nextStarter: winner,
+        reconPendingBids: {},
+        reconResult,
+        roundStarters: { ...state.roundStarters, 1: winner },
+        roundStartReason: 'recon',
+        sides: nextSides,
+      },
+      events: [
+        { type: 'recon-bid-submitted', actor: action.actor },
+        { type: 'recon-resolved', result: reconResult },
+      ],
+    };
+  }
+  if (action.type === 'FINISH_RECON') {
+    if (state.phase !== 'RECON' || state.reconResult === null) {
+      throw new BattleActionError(
+        'INVALID_PHASE',
+        `Cannot finish recon during phase ${state.phase}`,
+      );
+    }
+    const starter = state.reconResult.winner;
+    return {
+      state: {
+        ...state,
+        phase: turnPhase(starter),
+        activePlayer: starter,
+        nextStarter: starter,
+      },
+      events: [],
     };
   }
   if (action.type === 'END_ROUND') {
@@ -2654,8 +2900,16 @@ export function applyBattleAction(
       );
     }
 
+    const previousStarter: PlayerId =
+      state.roundStarters[state.round] ?? state.nextStarter ?? 'player';
     const starter: PlayerId =
-      state.roundResult.winner === 'ai' ? 'ai' : 'player';
+      state.roundResult.winner === 'draw'
+        ? previousStarter === 'player'
+          ? 'ai'
+          : 'player'
+        : state.roundResult.winner;
+    const roundStartReason: RoundStartReason =
+      state.roundResult.winner === 'draw' ? 'prev-draw' : 'prev-winner';
     const round = state.round + 1;
     const playerReset = prepareSideForNextRound(state.sides.player, round);
     const aiReset = prepareSideForNextRound(state.sides.ai, round);
@@ -2686,6 +2940,8 @@ export function applyBattleAction(
       phase: turnPhase(starter),
       activePlayer: starter,
       nextStarter: starter,
+      roundStarters: { ...state.roundStarters, [round]: starter },
+      roundStartReason,
       roundResult: null,
       weather: { frost: false, fog: false, rain: false },
       pendingFortificationRetaliation: null,

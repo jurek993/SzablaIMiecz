@@ -5,6 +5,7 @@ import type {
   BattleState,
   BattleRow,
   PlayerId,
+  ReconCardType,
 } from './battle';
 
 export interface BattleLogEntry {
@@ -33,6 +34,19 @@ function rowName(row: BattleRow): string {
       return 'Dystans';
     case 'siege':
       return 'Oblężenie';
+  }
+}
+
+function reconCardTypeName(cardType: ReconCardType): string {
+  switch (cardType) {
+    case 'close':
+      return 'Walka Wręcz';
+    case 'ranged':
+      return 'Dystans';
+    case 'siege':
+      return 'Oblężenie';
+    case 'special':
+      return 'specjalna';
   }
 }
 
@@ -142,6 +156,34 @@ function describeEvent(
       return event.swapped
         ? `Wymieniono ${event.swapped} kart(y) przed Rundą 1.`
         : 'Rozpoczyna się bitwa bez wymiany kart.';
+    case 'recon-bid-submitted':
+      return event.actor === viewer
+        ? `${playerName(event.actor)} wysyła kartę na rekonesans.`
+        : `${playerName(event.actor)} wybiera zakrytą kartę na rekonesans.`;
+    case 'recon-resolved': {
+      const { bids, winner, reason, coinWinner } = event.result;
+      const pName = definitionName(bids.player.definitionId);
+      const aName = definitionName(bids.ai.definitionId);
+      const pType = reconCardTypeName(bids.player.cardType);
+      const aType = reconCardTypeName(bids.ai.cardType);
+      const cmp =
+        bids.player.strength > bids.ai.strength
+          ? '>'
+          : bids.player.strength < bids.ai.strength
+            ? '<'
+            : '=';
+      if (reason === 'strength') {
+        return `Rekonesans: Gracz — ${pName} (${bids.player.strength}, ${pType}) ${cmp} AI — ${aName} (${bids.ai.strength}, ${aType}). Obie karty trafiają na cmentarz. Zaczyna ${playerName(winner)}.`;
+      }
+      if (reason === 'type') {
+        const winType = reconCardTypeName(bids[winner].cardType);
+        const loseType = reconCardTypeName(
+          bids[winner === 'player' ? 'ai' : 'player'].cardType,
+        );
+        return `Rekonesans: Gracz — ${pName} (${bids.player.strength}, ${pType}) = AI — ${aName} (${bids.ai.strength}, ${aType}). Remis siły — rozstrzyga typ (${winType} > ${loseType}). Obie karty trafiają na cmentarz. Zaczyna ${playerName(winner)}.`;
+      }
+      return `Rekonesans: Gracz — ${pName} (${bids.player.strength}, ${pType}) = AI — ${aName} (${bids.ai.strength}, ${aType}). Remis siły i typu — rzut monetą: wygrywa ${playerName(coinWinner ?? winner)}. Karty wracają na rękę. Zaczyna ${playerName(winner)}.`;
+    }
     case 'side-passed':
       return `${playerName(event.actor)} pasuje.`;
     case 'card-played':
@@ -470,6 +512,8 @@ export function classifyBattleEvent(event: BattleEvent): {
     case 'side-passed':
       return { icon: '🏳️', tone: 'order' };
     case 'mulligan-finished':
+    case 'recon-bid-submitted':
+    case 'recon-resolved':
     case 'round-pending':
     case 'round-resolved':
     case 'round-ended':
@@ -527,6 +571,13 @@ export function groupBattleLogEntries(
 
     if (event.type === 'mulligan-finished') {
       pushGroup('round', 'START', false, visual, 'mulligan');
+      continue;
+    }
+    if (event.type === 'recon-bid-submitted') {
+      continue;
+    }
+    if (event.type === 'recon-resolved') {
+      pushGroup('round', 'REKONESANS', false, visual, 'mulligan');
       continue;
     }
     if (event.type === 'round-started') {

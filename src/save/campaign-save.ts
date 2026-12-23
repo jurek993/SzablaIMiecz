@@ -9,18 +9,20 @@ import {
 
 export const CAMPAIGN_SAVE_KEY = 'szabla-i-muszkiet.campaign';
 export const BATTLE_SAVE_KEY = 'szabla-i-muszkiet.battle';
-const saveSchema = (version: 1 | 2 | 3 | 4 | 5 | 6) => z.object({ version: z.literal(version), savedAt: z.number().int().nonnegative(), campaign: CampaignStateSchema, battleState: z.unknown().optional() }).strict();
+const saveSchema = (version: 1 | 2 | 3 | 4 | 5 | 6 | 7) => z.object({ version: z.literal(version), savedAt: z.number().int().nonnegative(), campaign: CampaignStateSchema, battleState: z.unknown().optional() }).strict();
 const CampaignSaveV1Schema = saveSchema(1);
 const CampaignSaveV2Schema = saveSchema(2);
 const CampaignSaveV3Schema = saveSchema(3);
 const CampaignSaveV4Schema = saveSchema(4);
 const CampaignSaveV5Schema = saveSchema(5);
 const CampaignSaveV6Schema = saveSchema(6);
+const CampaignSaveV7Schema = saveSchema(7);
 export type CampaignSaveV1 = z.infer<typeof CampaignSaveV1Schema>;
 export type CampaignSaveV2 = z.infer<typeof CampaignSaveV2Schema>;
 export type CampaignSaveV3 = z.infer<typeof CampaignSaveV3Schema>;
 export type CampaignSaveV5 = z.infer<typeof CampaignSaveV5Schema>;
 export type CampaignSaveV6 = z.infer<typeof CampaignSaveV6Schema>;
+export type CampaignSaveV7 = z.infer<typeof CampaignSaveV7Schema>;
 export interface CampaignStorage { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void; }
 
 function migrateBattleState(value: unknown): BattleState | undefined {
@@ -81,16 +83,69 @@ function migrateBattleState(value: unknown): BattleState | undefined {
     };
     return [id, { ...side, powder: typeof side.powder === 'number' ? side.powder : 1, artilleryShotUsedRound: side.artilleryShotUsedRound === true, rowBonus, hand: normalizeCards(side.hand), deck: normalizeCards(side.deck), grave: normalizeCards(side.grave), board, reserve, fortification, fortificationDestroyed, hiddenOrder }];
   }));
-  return { ...state, pendingFortificationRetaliation: state.pendingFortificationRetaliation ?? null, pendingHiddenOrderActivation: state.pendingHiddenOrderActivation ?? null, sides } as unknown as BattleState;
+  const hasReconFlag = typeof state.recon === 'boolean';
+  const recon = hasReconFlag ? state.recon : false;
+  const nextStarter =
+    state.nextStarter === 'ai' || state.nextStarter === 'player'
+      ? state.nextStarter
+      : 'player';
+  const roundStartersRaw =
+    state.roundStarters && typeof state.roundStarters === 'object'
+      ? (state.roundStarters as Record<string, unknown>)
+      : null;
+  const roundStarters: Partial<Record<number, 'player' | 'ai'>> = {};
+  if (roundStartersRaw) {
+    for (const [key, starter] of Object.entries(roundStartersRaw)) {
+      const roundNum = Number(key);
+      if (
+        Number.isInteger(roundNum) &&
+        roundNum >= 1 &&
+        (starter === 'player' || starter === 'ai')
+      ) {
+        roundStarters[roundNum] = starter;
+      }
+    }
+  } else {
+    roundStarters[1] = hasReconFlag ? nextStarter : 'player';
+  }
+  const reconResult =
+    state.reconResult && typeof state.reconResult === 'object'
+      ? state.reconResult
+      : null;
+  const reconPendingBids =
+    state.reconPendingBids && typeof state.reconPendingBids === 'object'
+      ? state.reconPendingBids
+      : {};
+  const roundStartReason =
+    state.roundStartReason === 'default' ||
+    state.roundStartReason === 'recon' ||
+    state.roundStartReason === 'defender' ||
+    state.roundStartReason === 'prev-winner' ||
+    state.roundStartReason === 'prev-draw'
+      ? state.roundStartReason
+      : 'default';
+  return {
+    ...state,
+    nextStarter,
+    recon,
+    reconPendingBids,
+    reconResult,
+    roundStarters,
+    roundStartReason,
+    pendingFortificationRetaliation: state.pendingFortificationRetaliation ?? null,
+    pendingHiddenOrderActivation: state.pendingHiddenOrderActivation ?? null,
+    sides,
+  } as unknown as BattleState;
 }
-function migrateCampaign(savedAt: number, campaign: CampaignState, battleState?: unknown): CampaignSaveV6 {
+function migrateCampaign(savedAt: number, campaign: CampaignState, battleState?: unknown): CampaignSaveV7 {
   const hasHistoricalUnlocks = campaign.historicalUnlocks.faction.length > 0 || campaign.historicalUnlocks.neutral.length > 0;
   const migratedBattleState = migrateBattleState(battleState);
-  return CampaignSaveV6Schema.parse({ version: 6, savedAt, campaign: { ...campaign, historicalUnlocks: hasHistoricalUnlocks ? campaign.historicalUnlocks : createStarterHistoricalUnlocks(campaign.playerFactionId), historicalSwaps: campaign.historicalSwaps, pendingReward: campaign.pendingReward, lastBattleReport: campaign.lastBattleReport }, ...(migratedBattleState ? { battleState: migratedBattleState } : {}) });
+  return CampaignSaveV7Schema.parse({ version: 7, savedAt, campaign: { ...campaign, historicalUnlocks: hasHistoricalUnlocks ? campaign.historicalUnlocks : createStarterHistoricalUnlocks(campaign.playerFactionId), historicalSwaps: campaign.historicalSwaps, pendingReward: campaign.pendingReward, lastBattleReport: campaign.lastBattleReport }, ...(migratedBattleState ? { battleState: migratedBattleState } : {}) });
 }
-export function parseCampaignSave(serialized: string): CampaignSaveV6 {
+export function parseCampaignSave(serialized: string): CampaignSaveV7 {
   const parsed: unknown = JSON.parse(serialized);
   const header = z.object({ version: z.number().int() }).passthrough().parse(parsed);
+  if (header.version === 7) { const save = CampaignSaveV7Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
   if (header.version === 6) { const save = CampaignSaveV6Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
   if (header.version === 5) { const save = CampaignSaveV5Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
   if (header.version === 1) { const save = CampaignSaveV1Schema.parse(parsed); return migrateCampaign(save.savedAt, save.campaign, save.battleState); }
@@ -100,7 +155,7 @@ export function parseCampaignSave(serialized: string): CampaignSaveV6 {
   throw new RangeError(`Unsupported campaign save version: ${header.version}`);
 }
 export function saveCampaign(storage: CampaignStorage, campaign: CampaignState, savedAt = Date.now(), battleState?: BattleState): void {
-  const save = CampaignSaveV6Schema.parse({ version: 6, savedAt, campaign, ...(battleState ? { battleState } : {}) });
+  const save = CampaignSaveV7Schema.parse({ version: 7, savedAt, campaign, ...(battleState ? { battleState } : {}) });
   storage.setItem(CAMPAIGN_SAVE_KEY, JSON.stringify(save));
 }
 export function loadCampaign(storage: CampaignStorage): CampaignState | null {

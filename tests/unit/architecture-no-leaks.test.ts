@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chooseAiAction } from '../../src/ai/engine-ai';
+import { chooseAiAction, chooseReconCardUid } from '../../src/ai/engine-ai';
 import { CARD_DEFINITIONS } from '../../src/content/cards';
 import {
   createBattleState,
@@ -457,6 +457,18 @@ describe('non-interference: zero engine/AI secret leaks into UI, previews, queri
           actor: 'player',
           swapHandCardUids: [],
         });
+        continue;
+      }
+      if (session.phase === 'RECON') {
+        const view = session.getView('player');
+        if (view.reconResult === null) {
+          session.resolveRecon(
+            chooseReconCardUid(view, 'player'),
+            chooseReconCardUid,
+          );
+        } else {
+          session.dispatch({ type: 'FINISH_RECON' });
+        }
         continue;
       }
       if (session.phase === 'ROUND_PENDING') {

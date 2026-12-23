@@ -1254,7 +1254,7 @@ describe('Zwiad i podsłuch (counter), limits, save migration and AI', () => {
         battleState: legacyBattle,
       }),
     );
-    expect(migrated.version).toBe(6);
+    expect(migrated.version).toBe(7);
     const migratedBattle = migrated.battleState as BattleState;
     expect(migratedBattle.sides.player.hiddenOrder).toBeNull();
     expect(migratedBattle.sides.ai.hiddenOrder).toBeNull();
