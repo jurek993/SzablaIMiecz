@@ -2059,7 +2059,7 @@ function showBattleActionToast(
     side,
     icon,
     title: text,
-    durationMs: 1100,
+    durationMs: 1800,
   });
 }
 
@@ -2074,11 +2074,11 @@ function animateScoreCounters(
     if (prev === undefined || !Number.isFinite(target) || prev === target) return;
     el.classList.add('score-ticking');
     if (reduced) {
-      window.setTimeout(() => el.classList.remove('score-ticking'), 260);
+      window.setTimeout(() => el.classList.remove('score-ticking'), 480);
       return;
     }
     const start = performance.now();
-    const duration = 300;
+    const duration = 450;
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - t, 3);
@@ -2314,7 +2314,7 @@ function spawnReviveFlight(
 ): void {
   if (reduced) {
     targetEl.classList.add('unit-revived-glow');
-    window.setTimeout(() => targetEl.classList.remove('unit-revived-glow'), 420);
+    window.setTimeout(() => targetEl.classList.remove('unit-revived-glow'), 700);
     return;
   }
   const toRect = targetEl.getBoundingClientRect();
@@ -2446,7 +2446,7 @@ function animateTableEvents(
         title,
         subtitle: `Gracz ${ev.scores.player} : ${ev.scores.ai} AI`,
         tone: 'round',
-        durationMs: 1200,
+        durationMs: 2200,
       });
       root.querySelectorAll<HTMLElement>('.gem:not(.lost)').forEach((gem) => {
         gem.classList.add('gem-pulse-pop');

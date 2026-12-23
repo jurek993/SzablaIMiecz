@@ -342,6 +342,6 @@ export function showRoundStartBanner(
   root.append(banner);
   globalThis.setTimeout(() => {
     banner.classList.add('is-leaving');
-    globalThis.setTimeout(() => banner.remove(), 220);
-  }, isReducedMotion() ? 900 : 1200);
+    globalThis.setTimeout(() => banner.remove(), 350);
+  }, isReducedMotion() ? 900 : 2200);
 }

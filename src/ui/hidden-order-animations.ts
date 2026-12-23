@@ -50,7 +50,7 @@ function showOrderBanner(
   title: string,
   subtitle: string,
   tone: 'order' | 'bluff' | 'recon',
-  durationMs = 800,
+  durationMs = 1400,
 ): void {
   getBattleBannerQueue(root).enqueue({
     kind: 'order',
@@ -334,7 +334,7 @@ export function animateHiddenOrderEvents(
           flipCard.append(img);
         }
         root.append(flipCard);
-        globalThis.setTimeout(() => flipCard.remove(), 520);
+        globalThis.setTimeout(() => flipCard.remove(), 740);
       }
       showOrderBanner(
         root,

@@ -548,7 +548,7 @@ export function animateMercenaryAndPolishEvents(
         banner.setAttribute('aria-hidden', 'true');
         banner.textContent = `🏳️ ${event.actor === 'player' ? 'Pas' : 'Wróg pasuje'}`;
         bf.append(banner);
-        globalThis.setTimeout(() => banner.remove(), reduced ? 420 : 750);
+        globalThis.setTimeout(() => banner.remove(), reduced ? 420 : 1400);
       }
     } else if (event.type === 'round-resolved') {
       const bf = root.querySelector<HTMLElement>('.battlefield');

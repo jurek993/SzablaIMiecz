@@ -2588,8 +2588,8 @@ body {
 .artillery-projectile { position: absolute; z-index: 9999; width: 18px; height: 18px; border: 1px solid rgba(15,14,13,.9); border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 30% 28%,#b7b2a7 0 6%,#777269 20%,#44413b 46%,#191817 80%); box-shadow: inset -2px -2px 3px #080808, 1px 1px 2px rgba(0,0,0,.7); animation: artillery-flight 720ms cubic-bezier(.25,.55,.35,1) forwards; }
 .artillery-projectile::after { content:""; position:absolute; top:4px; left:-26px; width:26px; height:9px; border-radius:50%; background:linear-gradient(90deg,transparent,rgba(190,185,173,.76)); filter:blur(2px); }
 .artillery-impact-puff { position:absolute; z-index:9998; width:72px; height:58px; border-radius:50%; pointer-events:none; background:radial-gradient(ellipse,rgba(202,194,174,.92),rgba(157,152,138,.6) 42%,rgba(112,109,101,.26) 66%,transparent 76%); filter:blur(1px); animation:artillery-impact-smoke 460ms ease-out forwards; }
-.artillery-recoil { animation: artillery-recoil 180ms ease-out; }
-.artillery-hit { animation: artillery-hit 330ms ease-in-out; outline: 1px solid rgba(184,151,95,.9); }
+.artillery-recoil { animation: artillery-recoil 280ms ease-out; }
+.artillery-hit { animation: artillery-hit 450ms ease-in-out; outline: 1px solid rgba(184,151,95,.9); }
 @keyframes artillery-flight { 0% { transform: translate(0,0) rotate(var(--shot-angle)); } 50% { transform: translate(var(--shot-mid-x),var(--shot-mid-y)) rotate(var(--shot-angle)); } 100% { transform: translate(var(--shot-x),var(--shot-y)) rotate(var(--shot-angle)); } }
 @keyframes artillery-recoil { 0% { transform: translateX(0); } 35% { transform: translateX(-6px); } 100% { transform: translateX(0); } }
 @keyframes artillery-hit { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
@@ -2597,7 +2597,7 @@ body {
 .powder-hud > span { display:inline-flex; gap:2px; margin-right:4px; }
 .powder-barrel { font-style:normal; color:#5f5545; }
 .powder-barrel.full { color:#d5a34e; text-shadow:0 0 5px #f4d276; }
-.artillery-recoil::before { content:""; position:absolute; z-index:9; right:14%; top:30%; width:22px; height:18px; border-radius:50%; pointer-events:none; background:radial-gradient(ellipse,rgba(255,221,157,.9),rgba(220,104,46,.55) 34%,transparent 74%); animation:artillery-muzzle-flash 150ms ease-out forwards; }
+.artillery-recoil::before { content:""; position:absolute; z-index:9; right:14%; top:30%; width:22px; height:18px; border-radius:50%; pointer-events:none; background:radial-gradient(ellipse,rgba(255,221,157,.9),rgba(220,104,46,.55) 34%,transparent 74%); animation:artillery-muzzle-flash 240ms ease-out forwards; }
 .artillery-smoke::after { content:""; position:absolute; z-index:8; left:63%; top:28%; width:26px; height:26px; border-radius:50%; pointer-events:none; background:radial-gradient(circle,rgba(207,203,190,.72),rgba(152,147,135,.38) 46%,rgba(110,108,103,.12) 68%,transparent 74%); animation:artillery-smoke 1s ease-out forwards; }
 @keyframes artillery-muzzle-flash { 0% { opacity:0; transform:scale(.3); } 25% { opacity:1; transform:scale(1.35); } 100% { opacity:0; transform:scale(1.8); } }
 @keyframes artillery-impact-smoke { 0% { opacity:0; transform:translate(-50%,-50%) scale(.25); } 28% { opacity:1; transform:translate(-50%,-50%) scale(.85); } 100% { opacity:0; transform:translate(-50%,-50%) scale(1.7); } }
@@ -4566,7 +4566,7 @@ body {
   letter-spacing: .04em;
   pointer-events: none;
   box-shadow: 0 8px 22px rgba(0, 0, 0, .82);
-  animation: battle-toast-pop 750ms ease-out forwards;
+  animation: battle-toast-pop 1400ms ease-out forwards;
 }
 .round-center-banner {
   position: absolute;
@@ -4584,7 +4584,7 @@ body {
   text-align: center;
   pointer-events: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .9), 0 0 24px rgba(217, 177, 95, .45);
-  animation: round-banner-pop 1200ms ease-out forwards;
+  animation: round-banner-pop 2200ms ease-out forwards;
 }
 .round-center-banner.winner-ai {
   border-color: var(--crimson-bright);
@@ -5051,7 +5051,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: order-banner-pop 800ms ease-out forwards;
+  animation: order-banner-pop 1400ms ease-out forwards;
 }
 .order-activation-banner strong {
   font-family: var(--font-serif);
@@ -6966,7 +6966,7 @@ body {
   z-index: 900;
   pointer-events: none;
   box-shadow: 0 14px 28px rgba(0, 0, 0, .82);
-  animation: card-arc-flight 380ms cubic-bezier(.16, .84, .32, 1) forwards;
+  animation: card-arc-flight 560ms cubic-bezier(.16, .84, .32, 1) forwards;
 }
 
 @keyframes card-arc-flight {
@@ -6985,7 +6985,7 @@ body {
 }
 
 #gameScreen .board-card.just-landed {
-  animation: card-slam 180ms cubic-bezier(.2, .9, .3, 1.15);
+  animation: card-slam 280ms cubic-bezier(.2, .9, .3, 1.15);
 }
 
 @keyframes card-slam {
@@ -6995,7 +6995,7 @@ body {
 }
 
 #gameScreen .hand-card.hand-card-drawn {
-  animation: hand-draw-in 320ms cubic-bezier(.16, .88, .32, 1);
+  animation: hand-draw-in 480ms cubic-bezier(.16, .88, .32, 1);
 }
 
 @keyframes hand-draw-in {
@@ -7007,7 +7007,7 @@ body {
   position: absolute;
   z-index: 880;
   pointer-events: none;
-  animation: card-discard-out 360ms ease-in forwards;
+  animation: card-discard-out 540ms ease-in forwards;
 }
 
 @keyframes card-discard-out {
@@ -7049,7 +7049,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  animation: round-banner-pop 1200ms ease-out forwards;
+  animation: round-banner-pop 2200ms ease-out forwards;
 }
 
 .round-result-banner strong {
@@ -7434,7 +7434,7 @@ body {
   height: 100%;
   transform-style: preserve-3d;
   transform: rotateY(0deg) scale(1);
-  transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 #gameScreen .recon-flip-card.is-flipped .recon-flip-inner {
@@ -7695,7 +7695,7 @@ body {
   text-align: center;
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 240ms ease-out, transform 240ms ease-out;
+  transition: opacity 400ms ease-out, transform 400ms ease-out;
 }
 
 #gameScreen .recon-comparison.is-visible {
@@ -7750,7 +7750,7 @@ body {
   font-weight: 900;
   opacity: 0;
   transform: scale(0.95);
-  transition: opacity 240ms ease-out, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 400ms ease-out, transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 #gameScreen .recon-verdict.is-visible {
@@ -7845,11 +7845,11 @@ body {
   transform: translate(-50%, -50%);
   pointer-events: none;
   max-width: min(560px, calc(100vw - 24px));
-  animation: round-banner-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: round-banner-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .round-start-banner.is-leaving {
-  animation: round-banner-out 220ms ease-in forwards;
+  animation: round-banner-out 350ms ease-in forwards;
 }
 
 @keyframes round-banner-in {
@@ -8311,11 +8311,11 @@ body {
 
 /* Strength number pulse & card death/revive effects (transform + opacity only) */
 #gameScreen .card-str.str-pulse-up {
-  animation: str-pulse-up 480ms ease-out;
+  animation: str-pulse-up 620ms ease-out;
 }
 
 #gameScreen .card-str.str-pulse-down {
-  animation: str-pulse-down 480ms ease-out;
+  animation: str-pulse-down 620ms ease-out;
 }
 
 @keyframes str-pulse-up {
@@ -8352,7 +8352,7 @@ body {
   background: radial-gradient(circle, rgba(95, 86, 78, 0.78) 0%, rgba(45, 38, 34, 0.45) 52%, transparent 74%);
   pointer-events: none;
   z-index: 90;
-  animation: death-smoke-burst 580ms ease-out forwards;
+  animation: death-smoke-burst 780ms ease-out forwards;
 }
 
 @keyframes death-smoke-burst {
@@ -8384,7 +8384,7 @@ body {
   background: radial-gradient(circle, rgba(255, 244, 198, 0.92) 0%, rgba(169, 240, 184, 0.55) 42%, rgba(210, 200, 185, 0.25) 68%, transparent 78%);
   pointer-events: none;
   z-index: 92;
-  animation: revive-smoke-anim 660ms ease-out forwards;
+  animation: revive-smoke-anim 860ms ease-out forwards;
 }
 
 @keyframes revive-smoke-anim {
