@@ -765,6 +765,10 @@ const supportedLeaderIds = new Set([
   'fr_l1',
   'es_l2',
   'os_l2',
+  'pl_l3',
+  'fr_l3',
+  'es_l3',
+  'os_l3',
   'br_l1',
   'br_l2',
   'br_l3',
@@ -3503,10 +3507,20 @@ export function applyBattleAction(
           damageTop(1, 2, 'close');
           break;
         case 'br_l2':
+        case 'pl_l3':
           boostRow('ranged');
           damageTop(1, 2);
           break;
+        case 'fr_l3':
+          changeWeather({ frost: false, fog: false, rain: false });
+          boostRow('ranged');
+          break;
+        case 'os_l3':
+          drawOne();
+          boostRow('close');
+          break;
         case 'br_l3':
+        case 'es_l3':
           changeWeather({ ...nextState.weather, rain: false });
           boostRow('siege');
           break;

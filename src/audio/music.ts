@@ -28,19 +28,32 @@ async function playAudio(audio: HTMLAudioElement): Promise<void> {
   }
 }
 
-export function startFactionMusic(factionId: string): Promise<void> {
-  const musicUrl = musicByFaction.get(factionId);
-  if (!musicUrl) throw new RangeError(`Unknown faction music: ${factionId}`);
+function startMusic(key: string, volume: number): Promise<void> {
+  const musicUrl = musicByFaction.get(key);
+  if (!musicUrl) throw new RangeError(`Unknown faction music: ${key}`);
 
-  if (activeFaction !== factionId || !activeAudio) {
+  if (activeFaction !== key || !activeAudio) {
     activeAudio?.pause();
     activeAudio = new Audio(musicUrl);
     activeAudio.loop = true;
-    activeAudio.volume = MUSIC_VOLUME;
-    activeFaction = factionId;
+    activeFaction = key;
   }
+  activeAudio.volume = volume;
 
   return musicEnabled ? playAudio(activeAudio) : Promise.resolve();
+}
+
+export function startFactionMusic(factionId: string): Promise<void> {
+  return startMusic(factionId, MUSIC_VOLUME);
+}
+
+/**
+ * Spokojne tło kampanii: dłuższy miks utworu nacji (wolniejszy, przygaszony,
+ * z przenikaniem), grany ciszej niż muzyka bitewna.
+ */
+export function startCampaignMusic(factionId: string): Promise<void> {
+  const key = `campaign-${factionId}`;
+  return startMusic(musicByFaction.has(key) ? key : factionId, 0.26);
 }
 
 export function setMusicEnabled(enabled: boolean): Promise<void> {

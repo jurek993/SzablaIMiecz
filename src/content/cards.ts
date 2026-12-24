@@ -9,7 +9,7 @@ export const CardDefinitionSchema = z
     row: z.string().min(1),
     ability: z.string(),
     faction: z.string().min(1),
-    source: z.enum(['faction', 'special', 'historical']),
+    source: z.enum(['faction', 'special', 'historical', 'campaign']),
     armTag: z.string().optional(),
     artillery: z.boolean().optional(),
     charges: z.number().int().positive().optional(),

@@ -99,11 +99,41 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
 
   await expect(page.locator('.campaign-map')).toBeVisible();
   const map = page.locator('.campaign-map');
+  await expect(map).toHaveClass(/is-3d/);
+  await expect(map.locator('.campaign-map-3d-canvas')).toBeVisible();
+  await expect(map.locator('.campaign-region-label')).toHaveCount(5);
+  const azimuthBefore = await map.getAttribute('data-camera-azimuth');
+  const targetBefore = await map.getAttribute('data-camera-target');
+  const mapBox = await map.boundingBox();
+  expect(mapBox).not.toBeNull();
+  // Zwykłe przeciąganie przesuwa mapę pod palcem (pan), nie obraca stołu.
+  await page.mouse.move(mapBox!.x + mapBox!.width * 0.14, mapBox!.y + mapBox!.height * 0.82);
+  await page.mouse.down();
+  await page.mouse.move(mapBox!.x + mapBox!.width * 0.42, mapBox!.y + mapBox!.height * 0.72, { steps: 8 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => map.getAttribute('data-camera-target'))
+    .not.toBe(targetBefore);
+  // Obrót stołu: Shift+przeciąganie zmienia azymut kamery.
+  await page.keyboard.down('Shift');
+  await page.mouse.move(mapBox!.x + mapBox!.width * 0.14, mapBox!.y + mapBox!.height * 0.82);
+  await page.mouse.down();
+  await page.mouse.move(mapBox!.x + mapBox!.width * 0.42, mapBox!.y + mapBox!.height * 0.72, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect
+    .poll(async () => map.getAttribute('data-camera-azimuth'))
+    .not.toBe(azimuthBefore);
+  await page.locator('[data-map-action="reset-camera"]').click();
+  await page.locator('[data-map-action="toggle-3d"]').click();
+  await expect(map).not.toHaveClass(/is-3d/);
   await expect(map).toHaveCSS('background-image', /bg_camp_europe/);
+  await page.locator('[data-map-action="toggle-3d"]').click();
+  await expect(map).toHaveClass(/is-3d/);
   await expect(map.locator('.campaign-territory-fill')).toHaveCount(5);
   await expect(
     map.locator('.campaign-territory-fill[data-faction="poland"]'),
-  ).toHaveAttribute('fill', '#c8372d');
+  ).toHaveAttribute('fill', '#e01e14');
   await expect(
     map.locator('.campaign-territory-fill[data-faction="poland"]'),
   ).toHaveAttribute('d', /M/);
@@ -120,8 +150,11 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   const panelBounds = await page.locator('.campaign-panel').boundingBox();
   expect(mapBounds).not.toBeNull();
   expect(panelBounds).not.toBeNull();
-  expect(mapBounds!.y).toBeLessThan(panelBounds!.y);
-  expect(mapBounds!.width).toBeLessThanOrEqual(920);
+  // Układ horyzontalny: panel HUD jest obok mapy (lub pod nią w pionie).
+  expect(
+    panelBounds!.x >= mapBounds!.x + mapBounds!.width - 1 ||
+      panelBounds!.y >= mapBounds!.y + mapBounds!.height - 1,
+  ).toBe(true);
   await expect(page.getByRole('button', { name: 'Wycisz muzykę' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -139,11 +172,10 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   await page.locator('[data-army-id]').first().click();
   await page.locator('button[data-province-id="krak"]').click();
   await expect(
-    page.locator('button[data-province-id="krak"] .campaign-army-marker'),
+    page.locator('button[data-province-id="krak"] .campaign-army-token'),
   ).toHaveCount(1);
-  await expect(page.locator('.campaign-movement-hint')).toContainText(
-    'Wszystkie armie wykonały ruch',
-  );
+  // Kraków (wzgórza) kosztuje 2 z 3 pkt ruchu — armia może iść dalej.
+  await expect(page.locator('.campaign-hud')).toContainText('1/3');
   await expect(page.getByRole('button', { name: 'Koniec roku' })).toBeEnabled();
 
   await page.evaluate(async () => {
@@ -172,10 +204,63 @@ test('starts, saves, and resumes a campaign from its map', async ({ page }) => {
   await page.reload();
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
   await expect(
-    page.locator('button[data-province-id="krak"] .campaign-army-marker'),
+    page.locator('button[data-province-id="krak"] .campaign-army-token'),
   ).toHaveCount(1);
   await expect(page.locator('.campaign-battle-report')).toContainText('strata 2 kart');
   await expect(page.locator('.campaign-battle-report')).toContainText('odwrót do');
+});
+
+test('campaign HUD shows turn data and faction diplomacy with truces', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 915, height: 412 });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+
+  const hud = page.locator('.campaign-hud');
+  await expect(hud).toContainText('1650');
+  await expect(hud).toContainText('Tura');
+  await expect(hud).toContainText('Punkty ruchu');
+  await expect(hud).toContainText('3/3');
+  await expect(hud).toContainText('5/35');
+  await expect(page.locator('.campaign-army-status.is-ready')).toHaveCount(1);
+
+  const diplomacy = page.locator('.campaign-diplomacy');
+  await expect(diplomacy).toContainText('Stoły nacji');
+  await expect(diplomacy.locator('.campaign-nation-card')).toHaveCount(5);
+  await expect(diplomacy).toContainText('Dwór Rzeczypospolitej');
+  await expect(diplomacy).toContainText('Wyposażone karty historyczne');
+  await expect(diplomacy.locator('.campaign-mini-card').first()).toBeVisible();
+  await expect(page.locator('.campaign-terrain-legend')).toContainText('Góry (szczyty na mapie) — 3 pkt');
+  await expect(page.locator('.campaign-terrain-marker')).toHaveCount(0);
+  await expect(page.locator('.campaign-move-cost').first()).toBeVisible();
+  await expect(diplomacy.locator('.campaign-diplomacy-status.is-war')).toHaveCount(4);
+
+  await page.locator('[data-truce-faction="ottoman"]').click();
+  await expect(diplomacy).toContainText('Rozejm · jeszcze 3 lata');
+  await expect(diplomacy).toContainText('Rozejm zawarty na 3 lata');
+  // Drugi rozejm naraz jest zablokowany.
+  await expect(page.locator('[data-truce-faction="france"]')).toBeDisabled();
+});
+
+test('portrait phones get the rotate animation before the campaign', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.getByRole('button', { name: '🗺️ Nowa kampania' }).click();
+  await page.getByRole('button', { name: 'Rozpocznij kampanię' }).click();
+
+  await expect(page.locator('.campaign-rotate')).toBeVisible();
+  await expect(page.locator('.campaign-rotate')).toContainText(
+    'Obróć telefon poziomo',
+  );
+  await page.getByRole('button', { name: 'Gram w pionie' }).click();
+  await expect(page.locator('.campaign-rotate')).toBeHidden();
+  await expect(page.locator('.campaign-map')).toBeVisible();
 });
 
 test('opens the campaign council before a player defense battle', async ({ page }) => {
@@ -253,7 +338,7 @@ test('ends a campaign year with the player army still unmoved', async ({
   await page.getByRole('button', { name: 'Wznów kampanię' }).click();
 
   await expect(page.locator('.campaign-movement-hint')).toContainText(
-    'pomijając 1 niewykorzystany ruch',
+    'pomijając 3 pkt ruchu',
   );
   await page.getByRole('button', { name: 'Koniec roku' }).click();
   await expect(page.locator('.campaign-header')).toContainText('1651');
@@ -364,6 +449,7 @@ test('shows distinct campaign victory and defeat endings', async ({ page }) => {
     const key = 'szabla-i-muszkiet.campaign';
     const save = JSON.parse(localStorage.getItem(key) ?? 'null');
     save.campaign.isOver = true;
+    save.campaign.campaignWinner = 'poland';
     for (const provinceId of Object.keys(save.campaign.ownership)) {
       save.campaign.ownership[provinceId] = 'poland';
     }

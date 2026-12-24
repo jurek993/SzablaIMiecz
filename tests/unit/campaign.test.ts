@@ -12,6 +12,17 @@ import {
   createCampaignState,
   getCampaignSiege,
   getAvailableCampaignMoves,
+  campaignMoveCost,
+  campaignCardShop,
+  campaignRoutes,
+  CAMPAIGN_ECONOMY,
+  campaignIncome,
+  campaignPoints,
+  campaignStandings,
+  buyCampaignCard,
+  recruitCampaignArmy,
+  getCampaignDiplomacy,
+  proposeCampaignTruce,
   moveCampaignArmy,
   moveCampaignArmyForFaction,
   repositionCampaignArmyForFaction,
@@ -70,7 +81,7 @@ describe('campaign setup', () => {
         id: 'poland-1',
         provinceId: 'wars',
         leaderIndex: 0,
-        deckSize: 20,
+        deckSize: 14,
       }),
     ]);
     expect(state.historicalUnlocks).toEqual({
@@ -193,7 +204,9 @@ describe('campaign setup', () => {
     expect(march.type).toBe('moved');
     if (march.type !== 'moved') throw new Error('Expected a friendly march');
     expect(march.state.armies.poland[0]?.provinceId).toBe('krak');
-    expect(march.state.armies.poland[0]?.movedThisTurn).toBe(true);
+    // Kraków to wzgórza: koszt 2 z 3 punktów ruchu, armia może iść dalej.
+    expect(march.state.armies.poland[0]?.movementPointsLeft).toBe(1);
+    expect(march.state.armies.poland[0]?.movedThisTurn).toBe(false);
 
     const nextTurn = advanceCampaignTurn(march.state);
     const attack = moveCampaignArmy(nextTurn, army.id, 'wied');
@@ -205,8 +218,8 @@ describe('campaign setup', () => {
       fromProvinceId: 'krak',
       targetProvinceId: 'wied',
       terrainId: 'fortress',
-      attackerDeckSize: 20,
-      defenderDeckSize: 20,
+      attackerDeckSize: 14,
+      defenderDeckSize: 14,
       defenderHasArmy: true,
     });
 
@@ -257,18 +270,18 @@ describe('campaign setup', () => {
       attackerLeaderId: 'pl_l1',
       defenderLeaderId: 'br_l1',
       attackerDeckSize: 15,
-      defenderDeckSize: 20,
+      defenderDeckSize: 14,
       defenderHasArmy: true,
     } as const;
 
     const defeated = resolveCampaignBattle(state, battle, 'defender');
-    expect(defeated.armies.poland[0]?.deckSize).toBe(14);
+    expect(defeated.armies.poland[0]?.deckSize).toBe(13);
     expect(defeated.conquests.poland).toBe(campaign.conquests.poland);
     expect(defeated.lastBattleReport).toMatchObject({
       winner: 'barbarian',
       losses: [
-        { factionId: 'poland', cardsLost: 2, deckSize: 14 },
-        { factionId: 'barbarian', cardsLost: 1, deckSize: 19 },
+        { factionId: 'poland', cardsLost: 2, deckSize: 13 },
+        { factionId: 'barbarian', cardsLost: 1, deckSize: 13 },
       ],
     });
   });
@@ -350,7 +363,7 @@ describe('campaign setup', () => {
       terrainId: 'fortress',
       attackerLeaderId: 'pl_l1',
       defenderLeaderId: 'br_l1',
-      attackerDeckSize: 20,
+      attackerDeckSize: 14,
       defenderDeckSize: 14,
       defenderHasArmy: true,
     } as const;
@@ -478,8 +491,9 @@ describe('campaign setup', () => {
 
     const march = moveCampaignArmy(campaign, army.id, 'krak');
     if (march.type !== 'moved') throw new Error('Expected a friendly march');
+    // Wiedeń (wzgórza, koszt 2) jest za trudny przy 1 pozostałym punkcie.
     expect(() => moveCampaignArmy(march.state, army.id, 'wied')).toThrow(
-      'Campaign army has already moved this year',
+      'Campaign terrain too difficult this year',
     );
   });
 
@@ -611,7 +625,7 @@ describe('campaign setup', () => {
       })),
       barbarian: campaign.armies.barbarian.map((army, index) =>
         index === 0
-          ? { ...army, deckSize: 14, moveStreak: 2, movedThisTurn: false }
+          ? { ...army, deckSize: 12, moveStreak: 2, movedThisTurn: false }
           : army,
       ),
     };
@@ -619,7 +633,7 @@ describe('campaign setup', () => {
     const nextYear = advanceCampaignTurn({ ...campaign, armies });
 
     expect(nextYear.armies.barbarian[0]).toMatchObject({
-      deckSize: 15,
+      deckSize: 13,
       moveStreak: 0,
       movedThisTurn: false,
     });
@@ -645,8 +659,8 @@ describe('campaign setup', () => {
     const afterSiegeYear = advanceCampaignTurn(siege);
 
     expect(getCampaignSiege(afterSiegeYear, 'wied')?.turns).toBe(2);
-    expect(afterSiegeYear.armies.poland[0]?.deckSize).toBe(19);
-    expect(afterSiegeYear.armies.barbarian[0]?.deckSize).toBe(19);
+    expect(afterSiegeYear.armies.poland[0]?.deckSize).toBe(13);
+    expect(afterSiegeYear.armies.barbarian[0]?.deckSize).toBe(13);
   });
 
   it('starves a garrison deck without recovering it like an army', () => {
@@ -667,10 +681,10 @@ describe('campaign setup', () => {
     const siege = beginCampaignSiege(ready, army.id, 'wied');
     const nextYear = advanceCampaignTurn(siege);
 
-    expect(nextYear.garrisonDeck.wied).toBe(12);
+    expect(nextYear.garrisonDeck.wied).toBe(10);
   });
 
-  it('creates a conquest army without reusing an existing army id', () => {
+  it('conquest grants victory points instead of a free army', () => {
     const initial = createCampaignState(922);
     const startingArmy = initial.armies.poland[0];
     if (!startingArmy) throw new Error('Expected the Polish starting army');
@@ -695,9 +709,315 @@ describe('campaign setup', () => {
 
     const conquered = resolveCampaignBattle(state, attack.battle, 'attacker');
 
-    expect(conquered.armies.poland.map(({ id }) => id)).toEqual([
-      'poland-2',
-      'poland-3',
-    ]);
+    expect(conquered.armies.poland.map(({ id }) => id)).toEqual(['poland-2']);
+    expect(campaignPoints(conquered, 'poland')).toBe(
+      CAMPAIGN_ECONOMY.startingPoints + CAMPAIGN_ECONOMY.startingBonus.poland + CAMPAIGN_ECONOMY.conquestPoints - 1, // Wiedeń: zbójcy dają o 1 PW mniej
+    );
+  });
+});
+
+describe('campaign truces', () => {
+  it('starts at war with every faction and accepts a 3-year truce at parity', () => {
+    const state = createCampaignState(42);
+    expect(getCampaignDiplomacy(state, 'france')).toEqual({
+      status: 'war',
+      yearsRemaining: 0,
+    });
+    expect(getCampaignDiplomacy(state, 'barbarian').status).toBe('war');
+
+    const proposal = proposeCampaignTruce(state, 'france');
+    expect(proposal.accepted).toBe(true);
+    if (!proposal.accepted) throw new Error('Expected truce acceptance');
+    expect(proposal.years).toBe(3);
+    expect(getCampaignDiplomacy(proposal.state, 'france')).toEqual({
+      status: 'truce',
+      yearsRemaining: 3,
+    });
+
+    // Tylko jeden rozejm naraz.
+    const second = proposeCampaignTruce(proposal.state, 'spain');
+    expect(second.accepted).toBe(false);
+  });
+
+  it('rejects a truce when the faction is clearly stronger', () => {
+    const state = createCampaignState(42);
+    const ownership = { ...state.ownership };
+    for (const province of CAMPAIGN_PROVINCES) {
+      if (ownership[province.id] === 'poland' && province.id !== 'wars') {
+        ownership[province.id] = 'france';
+      }
+    }
+    const proposal = proposeCampaignTruce({ ...state, ownership }, 'france');
+    expect(proposal.accepted).toBe(false);
+  });
+
+  it('blocks attacks both ways and expires after the agreed years', () => {
+    const state = createCampaignState(42);
+    const proposal = proposeCampaignTruce(state, 'ottoman');
+    if (!proposal.accepted) throw new Error('Expected truce acceptance');
+    let current = proposal.state;
+
+    // Armia gracza przy granicy z Osmanami nie może ich zaatakować.
+    const army = current.armies.poland[0];
+    if (!army) throw new Error('Expected player army');
+    const borderProvince = CAMPAIGN_PROVINCES.find(
+      (province) =>
+        current.ownership[province.id] === 'poland' &&
+        CAMPAIGN_EDGES.some(
+          ([left, right]) =>
+            (left === province.id &&
+              current.ownership[right] === 'ottoman') ||
+            (right === province.id &&
+              current.ownership[left] === 'ottoman'),
+        ),
+    );
+    if (borderProvince) {
+      const target = CAMPAIGN_EDGES.flatMap(([left, right]) =>
+        left === borderProvince.id
+          ? [right]
+          : right === borderProvince.id
+            ? [left]
+            : [],
+      ).find((id) => current.ownership[id] === 'ottoman');
+      if (target) {
+        const staged = {
+          ...current,
+          armies: {
+            ...current.armies,
+            poland: [{ ...army, provinceId: borderProvince.id }],
+          },
+          selectedArmyId: army.id,
+        };
+        expect(getAvailableCampaignMoves(staged)).not.toContain(target);
+        expect(() =>
+          moveCampaignArmyForFaction(staged, 'poland', army.id, target),
+        ).toThrow(/truce/);
+      }
+    }
+
+    for (let year = 0; year < 3; year += 1) {
+      current = advanceCampaignTurn(current);
+    }
+    expect(getCampaignDiplomacy(current, 'ottoman')).toEqual({
+      status: 'war',
+      yearsRemaining: 0,
+    });
+  });
+
+  it('migrates saves created before truces existed', () => {
+    const state = createCampaignState(42);
+    const legacy = { ...state } as Record<string, unknown>;
+    delete legacy.truces;
+    const parsed = CampaignStateSchema.parse(legacy);
+    expect(parsed.truces).toEqual({});
+  });
+});
+
+describe('campaign terrain travel time', () => {
+  it('prices provinces by relief: plain 1, hills and forest 2, mountains 3', () => {
+    expect(campaignMoveCost('wars')).toBe(1);
+    expect(campaignMoveCost('krak')).toBe(2);
+    expect(campaignMoveCost('wiln')).toBe(2);
+    expect(campaignMoveCost('madr')).toBe(3);
+    expect(campaignMoveCost('aten')).toBe(3);
+    const reliefs = new Set(CAMPAIGN_PROVINCES.map((p) => p.relief));
+    expect(reliefs).toEqual(new Set(['plain', 'hills', 'forest', 'mountains']));
+  });
+
+  it('lets an army cross several plains in one year but mountains end the march', () => {
+    const state = createCampaignState(7);
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected player army');
+    // Warszawa (nizina) -> Kraków (wzgórza, 2 pkt) zostawia 1 pkt:
+    // dostępny jest tylko sąsiad o koszcie 1.
+    const staged = selectCampaignArmy(state, army.id);
+    expect(getAvailableCampaignMoves(staged)).toContain('krak');
+    const march = moveCampaignArmy(staged, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected friendly march');
+    const after = selectCampaignArmy(march.state, army.id);
+    const moves = getAvailableCampaignMoves(after);
+    for (const target of moves) {
+      expect(campaignMoveCost(target)).toBeLessThanOrEqual(1);
+    }
+    expect(moves).not.toContain('wied');
+
+    // Nowy rok odnawia punkty ruchu.
+    const nextYear = advanceCampaignTurn(march.state);
+    expect(nextYear.armies.poland[0]?.movementPointsLeft).toBe(3);
+  });
+
+  it('a battle consumes the rest of the year', () => {
+    const state = createCampaignState(7);
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected player army');
+    const march = moveCampaignArmy(state, army.id, 'krak');
+    if (march.type !== 'moved') throw new Error('Expected friendly march');
+    const nextYear = advanceCampaignTurn(march.state);
+    const attack = moveCampaignArmy(nextYear, army.id, 'wied');
+    expect(attack.type).toBe('battle');
+    expect(attack.state.armies.poland[0]?.movementPointsLeft).toBe(0);
+    expect(attack.state.armies.poland[0]?.movedThisTurn).toBe(true);
+  });
+});
+
+describe('campaign improvements batch', () => {
+  it('has a balanced relief mix with real mountain provinces', () => {
+    const counts = { plain: 0, hills: 0, forest: 0, mountains: 0 };
+    for (const province of CAMPAIGN_PROVINCES) counts[province.relief] += 1;
+    expect(counts).toEqual({ plain: 14, hills: 7, forest: 6, mountains: 8 });
+    expect(campaignMoveCost('lyon')).toBe(3);
+    expect(campaignMoveCost('medi')).toBe(3);
+  });
+
+  it('keeps an event log of conquests, truces and expiries', () => {
+    let state = createCampaignState(11);
+    expect(state.eventLog[0]?.text).toContain('Kampania rozpoczęta');
+    const truce = proposeCampaignTruce(state, 'ottoman');
+    if (!truce.accepted) throw new Error('Expected truce');
+    state = truce.state;
+    expect(state.eventLog.at(-1)?.text).toContain('Rozejm');
+    state = advanceCampaignTurn(state);
+    state = advanceCampaignTurn(state);
+    state = advanceCampaignTurn(state);
+    expect(state.eventLog.some((entry) => entry.text.includes('wygasł'))).toBe(true);
+  });
+});
+
+describe('campaign routes preview', () => {
+  it('prices every destination with cost, years and path', () => {
+    const state = createCampaignState(3);
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected player army');
+    const routes = campaignRoutes(state, army.id);
+    expect(routes).toHaveLength(34);
+    const krakow = routes.find((r) => r.targetProvinceId === 'krak');
+    expect(krakow).toMatchObject({
+      totalCost: 2,
+      years: 1,
+      reachableThisYear: true,
+      endsInBattle: false,
+    });
+    const vienna = routes.find((r) => r.targetProvinceId === 'wied');
+    expect(vienna?.endsInBattle).toBe(true);
+    expect(vienna?.totalCost).toBeGreaterThan(3);
+    expect(vienna?.years).toBeGreaterThanOrEqual(2);
+    expect(vienna?.path.at(-1)).toBe('wied');
+    const sorted = [...routes].sort((a, b) => a.totalCost - b.totalCost);
+    expect(routes.map((r) => r.targetProvinceId)).toEqual(
+      sorted.map((r) => r.targetProvinceId),
+    );
+  });
+});
+
+
+describe('campaign economy', () => {
+  it('pays capital, province and empire income each year', () => {
+    const state = createCampaignState(5);
+    // Start Polski: stolica 6 + 4 prowincje x1 + premia 0 = 10 PW/rok.
+    expect(campaignIncome(state, 'poland')).toBe(10);
+    const next = advanceCampaignTurn(state);
+    expect(campaignPoints(next, 'poland')).toBe(
+      CAMPAIGN_ECONOMY.startingPoints +
+        CAMPAIGN_ECONOMY.startingBonus.poland +
+        10,
+    );
+  });
+
+  it('spends points on a bigger deck and a new army', () => {
+    let state = createCampaignState(5);
+    state = {
+      ...state,
+      victoryPoints: { ...state.victoryPoints, poland: 40 },
+    };
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected army');
+    const offer = campaignCardShop(state, 'poland', army.id).find(
+      (candidate) => candidate.cardId === 'pl_husaria',
+    );
+    if (!offer) throw new Error('Expected husaria offer');
+    state = buyCampaignCard(state, 'poland', army.id, 'pl_husaria');
+    expect(state.armies.poland[0]?.maxDeckSize).toBe(15);
+    expect(state.armies.poland[0]?.deckSize).toBe(15);
+    expect(state.armies.poland[0]?.purchasedCards).toEqual(['pl_husaria']);
+    state = recruitCampaignArmy(state, 'poland');
+    expect(state.armies.poland).toHaveLength(2);
+    expect(state.armies.poland[1]?.provinceId).toBe('wars');
+    expect(state.armies.poland[1]?.movementPointsLeft).toBe(0);
+    expect(campaignPoints(state, 'poland')).toBe(
+      40 - offer.cost - CAMPAIGN_ECONOMY.newArmyCost,
+    );
+  });
+
+  it('battle wins add points and defeats subtract them', () => {
+    const state = createCampaignState(922);
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected army');
+    const attack = moveCampaignArmyForFaction(
+      { ...state, armies: { ...state.armies, poland: [{ ...army, provinceId: 'krak' }] } },
+      'poland',
+      army.id,
+      'wied',
+    );
+    if (attack.type !== 'battle') throw new Error('Expected battle');
+    const base = { ...state, armies: { ...state.armies, poland: [{ ...army, provinceId: 'krak' }] } };
+    const lost = resolveCampaignBattle(base, attack.battle, 'defender');
+    expect(campaignPoints(lost, 'poland')).toBe(
+      CAMPAIGN_ECONOMY.startingPoints +
+        CAMPAIGN_ECONOMY.startingBonus.poland +
+        CAMPAIGN_ECONOMY.defeatPoints,
+    );
+  });
+
+  it('ends after the chosen years with the points leader as winner', () => {
+    let state = createCampaignState(5, { gameLengthYears: 2 });
+    state = {
+      ...state,
+      victoryPoints: { poland: 50, france: 10, spain: 10, ottoman: 10 },
+    };
+    state = advanceCampaignTurn(state);
+    expect(state.isOver).toBe(false);
+    state = advanceCampaignTurn(state);
+    expect(state.isOver).toBe(true);
+    expect(state.campaignWinner).toBe('poland');
+    expect(campaignStandings(state)[0]?.factionId).toBe('poland');
+  });
+});
+
+
+describe('card shop pricing', () => {
+  it('prices every nation with the same formula and stock limits', () => {
+    const averages: number[] = [];
+    for (const factionId of ['poland', 'france', 'spain', 'ottoman'] as const) {
+      const state = createCampaignState(9, { playerFactionId: factionId });
+      const army = state.armies[factionId][0];
+      if (!army) throw new Error('Expected army');
+      const shop = campaignCardShop(state, factionId, army.id);
+      expect(shop.length).toBeGreaterThanOrEqual(8);
+      expect(shop.every((offer) => offer.cost >= 2 && offer.cost <= 9)).toBe(true);
+      expect(shop.every((offer) => offer.stock >= 1 && offer.stock <= 3)).toBe(true);
+      averages.push(
+        shop.reduce((sum, offer) => sum + offer.cost, 0) / shop.length,
+      );
+    }
+    // Średnie ceny nacji różnią się o mniej niż 1,5 PW — równe szanse.
+    expect(Math.max(...averages) - Math.min(...averages)).toBeLessThan(1.5);
+  });
+
+  it('enforces stock limits per army', () => {
+    let state = createCampaignState(9);
+    state = {
+      ...state,
+      victoryPoints: { ...state.victoryPoints, poland: 99 },
+    };
+    const army = state.armies.poland[0];
+    if (!army) throw new Error('Expected army');
+    const medic = campaignCardShop(state, 'poland', army.id).find(
+      (offer) => offer.ability === 'medic',
+    );
+    if (!medic) throw new Error('Expected medic offer');
+    state = buyCampaignCard(state, 'poland', army.id, medic.cardId);
+    expect(() =>
+      buyCampaignCard(state, 'poland', army.id, medic.cardId),
+    ).toThrow(/limit|kartę/);
   });
 });

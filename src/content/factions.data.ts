@@ -17,12 +17,20 @@ export const FACTION_DATA = {
       {
         "id": "pl_l1",
         "name": "Jan III Sobieski — Szarża spod Wiednia",
-        "desc": "Aktywuje Róg Dowódcy w Twojej Walce Wręcz (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny)."
+        "desc": "Aktywuje Róg Dowódcy w Twojej Walce Wręcz (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny).",
+        "art": "pl_jan_iii_sobieski"
       },
       {
         "id": "pl_l2",
         "name": "Stefan Czarniecki — Przełamanie",
-        "desc": "Usuwa całą pogodę ze stołu i daje +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Walce Wręcz."
+        "desc": "Usuwa całą pogodę ze stołu i daje +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Walce Wręcz.",
+        "art": "pl_hetman"
+      },
+      {
+        "id": "pl_l3",
+        "name": "Stanisław Koniecpolski — Zagon na Tyły",
+        "desc": "Daje +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Dystansie i zadaje 2 obrażenia najsilniejszemu nie-bohaterskiemu wrogowi. Hetman wielki koronny, pogromca Tatarów pod Martynowem i Szwedów pod Trzcianą.",
+        "art": "leader_pl_koniecpolski"
       }
     ]
   },
@@ -44,12 +52,20 @@ export const FACTION_DATA = {
       {
         "id": "fr_l1",
         "name": "Kardynał Richelieu — Sieć Szpiegów",
-        "desc": "Dobierasz 1 kartę z talii i zadajesz po 2 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana)."
+        "desc": "Dobierasz 1 kartę z talii i zadajesz po 2 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana).",
+        "art": "fr_richelieu"
       },
       {
         "id": "fr_l2",
         "name": "Ludwik XIII — Król Muszkieterów",
-        "desc": "Aktywuje Róg Dowódcy w Twoim Dystansie (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny)."
+        "desc": "Aktywuje Róg Dowódcy w Twoim Dystansie (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny).",
+        "art": "fr_ludwik_xiii"
+      },
+      {
+        "id": "fr_l3",
+        "name": "Henri de Turenne — Marsz nad Ren",
+        "desc": "Usuwa całą pogodę ze stołu i daje +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Dystansie. Marszałek Francji, mistrz manewru i wojny podjazdowej nad Renem.",
+        "art": "leader_fr_turenne"
       }
     ]
   },
@@ -71,12 +87,20 @@ export const FACTION_DATA = {
       {
         "id": "es_l1",
         "name": "Król Filip IV — Salwa Tercio",
-        "desc": "Aktywuje Róg Dowódcy w Twoim Dystansie (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny)."
+        "desc": "Aktywuje Róg Dowódcy w Twoim Dystansie (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny).",
+        "art": "es_filip_iv"
       },
       {
         "id": "es_l2",
         "name": "Książę Alba — Ogień Zaporowy",
-        "desc": "Rzuca Front Syberyjski (Walka Wręcz) i zadaje po 2 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana)."
+        "desc": "Rzuca Front Syberyjski (Walka Wręcz) i zadaje po 2 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana).",
+        "art": "hist_es_alba"
+      },
+      {
+        "id": "es_l3",
+        "name": "Ambrogio Spinola — Oblężenie Bredy",
+        "desc": "Zdejmuje Ulewny Deszcz i daje +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Oblężeniu. Genueński generał Hiszpanii, zdobywca Bredy w 1625 r.",
+        "art": "leader_es_spinola"
       }
     ]
   },
@@ -98,12 +122,20 @@ export const FACTION_DATA = {
       {
         "id": "os_l1",
         "name": "Sułtan Murad IV — Wielkie Działa",
-        "desc": "Aktywuje Róg Dowódcy w Twoim Oblężeniu (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny)."
+        "desc": "Aktywuje Róg Dowódcy w Twoim Oblężeniu (+2 siły każdej nie-bohaterskiej jednostce; nie działa przy Panice -2 i gdy Róg już jest aktywny).",
+        "art": "os_sultan_murad_iv"
       },
       {
         "id": "os_l2",
         "name": "Kara Mustafa — Nawała Artyleryjska",
-        "desc": "Zdejmuje Ulewny Deszcz i zadaje po 3 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana)."
+        "desc": "Zdejmuje Ulewny Deszcz i zadaje po 3 obrażenia dwóm najsilniejszym nie-bohaterskim wrogom (działają Osłona strzelców, Las i Bastion Vaubana).",
+        "art": "os_pasza_gwardia"
+      },
+      {
+        "id": "os_l3",
+        "name": "Köprülü Mehmed Pasza — Reforma Korpusu",
+        "desc": "Dobierasz 1 kartę z talii i dajesz +2 siły wszystkim Twoim nie-bohaterskim jednostkom w Walce Wręcz. Wielki wezyr, który żelazną ręką odbudował potęgę imperium.",
+        "art": "leader_os_koprulu"
       }
     ]
   },
@@ -150,4 +182,4 @@ export const FACTION_DATA = {
       }
     ]
   }
-} as const;
+};

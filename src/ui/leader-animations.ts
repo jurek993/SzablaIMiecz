@@ -18,7 +18,11 @@ export type LeaderVisualKind =
   | 'ambush-arrow'
   | 'burning-battery'
   | 'poison-daggers'
-  | 'carpathian-fog';
+  | 'carpathian-fog'
+  | 'steppe-raid'
+  | 'rhine-march'
+  | 'breda-siege'
+  | 'divan-reform';
 
 export type LeaderPalette =
   | 'gold-crimson'
@@ -143,6 +147,42 @@ const LEADER_PROFILE_SPECS: Readonly<Record<string, LeaderProfileSpec>> = {
     weatherMode: 'clear-rain',
     attackStyle: 'artillery-heavy',
     hasCardDrawFlash: false,
+  },
+  pl_l3: {
+    visualKind: 'steppe-raid',
+    palette: 'gold-crimson',
+    ownerRows: ['ranged'],
+    weatherScope: null,
+    weatherMode: null,
+    attackStyle: 'ambush-arrow',
+    hasCardDrawFlash: false,
+  },
+  fr_l3: {
+    visualKind: 'rhine-march',
+    palette: 'royal-blue-gold',
+    ownerRows: ['ranged'],
+    weatherScope: 'all',
+    weatherMode: 'clear-all',
+    attackStyle: null,
+    hasCardDrawFlash: false,
+  },
+  es_l3: {
+    visualKind: 'breda-siege',
+    palette: 'gold-iron',
+    ownerRows: ['siege'],
+    weatherScope: 'siege',
+    weatherMode: 'clear-rain',
+    attackStyle: null,
+    hasCardDrawFlash: false,
+  },
+  os_l3: {
+    visualKind: 'divan-reform',
+    palette: 'amber-gold',
+    ownerRows: ['close'],
+    weatherScope: null,
+    weatherMode: null,
+    attackStyle: null,
+    hasCardDrawFlash: true,
   },
   br_l1: {
     visualKind: 'raid-cleave',

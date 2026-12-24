@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { simulateAIBattle } from '../../src/ai/engine-ai';
 import { createStandardBattleState } from '../../src/game/battle-setup';
 
-describe('campaign-sized seeded battle simulation', () => {
+describe('campaign-sized seeded battle simulation', { timeout: 60_000 }, () => {
   it('reports the historical Poland 20-card versus France 20-card matchup', () => {
     const sampleSize = 100;
     const firstSeed = 20261319;

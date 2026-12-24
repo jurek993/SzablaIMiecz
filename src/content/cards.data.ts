@@ -1721,68 +1721,451 @@ export const CARD_DATA = [
     "flavor": "„Nikt go nie zapraszał. Wszyscy żałują, że stanęli mu na drodze do żołędzi.”",
     "lore": "Odyniec z prastarych kniei Rzeczypospolitej i Rzeszy. W XVII w. gęste puszcze graniczyły z polami bitew — rozjuszony zwierz potrafił wpaść prosto między szyki po rozsypane żołędzie i obozowy prowiant.",
     "factionKey": "neutral"
+  },
+  {
+    "source": "historical",
+    "faction": "poland",
+    "id": "hist_pl_wozy_amunicyjne",
+    "name": "Wozy amunicyjne",
+    "str": 2,
+    "row": "siege",
+    "poolGroup": "poland",
+    "ability": "logistics_pl",
+    "logistics": true,
+    "powderOnPlay": 1,
+    "explosionDamage": 2,
+    "armTag": "Logistyka",
+    "factionKey": "poland",
+    "desc": "Logistyka: przy zagraniu +1 Proch (+1 dodatkowo na Równinie). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.",
+    "flavor": "Bez wozów husaria jest tylko bardzo szybką piechotą."
+  },
+  {
+    "source": "historical",
+    "faction": "france",
+    "id": "hist_fr_konwoj_prochowy",
+    "name": "Konwój prochowy",
+    "str": 3,
+    "row": "siege",
+    "poolGroup": "france",
+    "ability": "logistics_fr",
+    "logistics": true,
+    "powderOnPlay": 1,
+    "explosionDamage": 1,
+    "armTag": "Logistyka",
+    "factionKey": "france",
+    "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 1 obrażenie Twoim jednostkom w tym rzędzie.",
+    "flavor": "Intendentura królewska: najpierw proch, potem chwała."
+  },
+  {
+    "source": "historical",
+    "faction": "spain",
+    "id": "hist_es_magazyn_antwerpia",
+    "name": "Magazyn w Antwerpii",
+    "str": 2,
+    "row": "siege",
+    "poolGroup": "spain",
+    "ability": "logistics_es",
+    "logistics": true,
+    "powderOnPlay": 2,
+    "explosionDamage": 3,
+    "armTag": "Logistyka",
+    "factionKey": "spain",
+    "desc": "Logistyka: przy zagraniu +2 Prochu, morale własnego Oblężenia -1. Wybuch po zniszczeniu obrażeniami: 3 obrażenia Twoim jednostkom w tym rzędzie.",
+    "flavor": "Antwerpia ma wszystko. Trzeba tylko zapłacić — i przeprosić resztę armii."
+  },
+  {
+    "source": "historical",
+    "faction": "ottoman",
+    "id": "hist_os_cebeci",
+    "name": "Cebeci",
+    "str": 3,
+    "row": "siege",
+    "poolGroup": "ottoman",
+    "ability": "logistics_os",
+    "logistics": true,
+    "powderOnPlay": 1,
+    "fireOnPlay": 1,
+    "explosionDamage": 2,
+    "armTag": "Logistyka",
+    "factionKey": "ottoman",
+    "desc": "Logistyka: przy zagraniu +1 Proch i +1 Ogień (maks. 3). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie; Ogień spada do 0.",
+    "flavor": "Cebeci noszą proch i broń janczarów. Bez nich korpus jest tylko paradą."
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_woz_beczki_prochu",
+    "name": "Wóz z beczkami prochu",
+    "str": 2,
+    "row": "siege",
+    "poolGroup": "neutral",
+    "ability": "logistics_nt",
+    "logistics": true,
+    "powderOnPlay": 1,
+    "explosionDamage": 2,
+    "armTag": "Logistyka",
+    "factionKey": "neutral",
+    "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.",
+    "flavor": "Nie strzelać do wozu. Powtarzam: nie strzelać do wozu."
+  },
+  {
+    "source": "historical",
+    "faction": "poland",
+    "id": "hist_pl_jasna_gora",
+    "name": "Jasna Góra",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "poland",
+    "ability": "fortification_pl",
+    "fortification": true,
+    "defense": 6,
+    "armTag": "Umocnienie",
+    "effectIcon": "🛡️",
+    "factionKey": "poland",
+    "desc": "Umocnienie (Obrona 6): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu: morale Walki Wręcz właściciela +1.",
+    "flavor": "Mur pękł. Ludzie — nie."
+  },
+  {
+    "source": "historical",
+    "faction": "france",
+    "id": "hist_fr_linie_vaubana",
+    "name": "Linie Vaubana",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "france",
+    "ability": "fortification_fr",
+    "fortification": true,
+    "defense": 4,
+    "armTag": "Umocnienie",
+    "effectIcon": "🛡️",
+    "factionKey": "france",
+    "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Od następnej rundy na starcie każdej rundy odzyskuje 1 Obrony (maks. 4).",
+    "flavor": "Vauban nie budował murów. Budował geometrię, która strzela."
+  },
+  {
+    "source": "historical",
+    "faction": "spain",
+    "id": "hist_es_tercio_szyk",
+    "name": "Tercio w szyku",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "spain",
+    "ability": "fortification_es",
+    "fortification": true,
+    "defense": 5,
+    "armTag": "Umocnienie",
+    "effectIcon": "🛡️",
+    "factionKey": "spain",
+    "desc": "Umocnienie (Obrona 5): przechwytuje ostrzał, artylerię, wybuchy, efekty dystansowe oraz jako jedyne obrażenia z efektów wręcz w Walkę Wręcz; nie przechwytuje pogody, Pożogi, przejęcia, morale ani Prochu.",
+    "flavor": "Piki w ziemię. Muszkiety na ramię. Czekać."
+  },
+  {
+    "source": "historical",
+    "faction": "ottoman",
+    "id": "hist_os_tabor_janczarski",
+    "name": "Tabor janczarski",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "ottoman",
+    "ability": "fortification_os",
+    "fortification": true,
+    "defense": 5,
+    "armTag": "Umocnienie",
+    "effectIcon": "🛡️",
+    "factionKey": "ottoman",
+    "desc": "Umocnienie (Obrona 5): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu zadaje 2 obrażenia najsilniejszej wrogiej jednostce Walki Wręcz.",
+    "flavor": "Wozy płoną. Janczarzy strzelają dalej."
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_tabor_wojenny",
+    "name": "Tabor wojenny",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "neutral",
+    "ability": "fortification_nt",
+    "fortification": true,
+    "defense": 4,
+    "powderOnPlay": 1,
+    "armTag": "Umocnienie",
+    "effectIcon": "🛡️",
+    "factionKey": "neutral",
+    "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Przy zagraniu +1 Proch (maks. 3).",
+    "flavor": "Łańcuch, wozy w krąg i cisza przed szarżą."
+  },
+  {
+    "source": "historical",
+    "faction": "poland",
+    "id": "hist_pl_szkoci_koronne",
+    "name": "Szkoci w służbie koronnej",
+    "str": 7,
+    "row": "close",
+    "poolGroup": "poland",
+    "ability": "mercenary_pl",
+    "mercenary": true,
+    "armTag": "Najemnik",
+    "subTags": [
+      "najemnik",
+      "piechota"
+    ],
+    "effectIcon": "💰",
+    "factionKey": "poland",
+    "desc": "Najemnik (Walka Wręcz): testuje lojalność tylko przy Panice lub zagraniu bohatera/Dowódcy przeciwnika. Chwiejne go nie rusza i wahanie go nie dotyczy — albo stoi, albo ucieka. Przekupienie działa normalnie.",
+    "flavor": "Szkoci nie uciekają. Szkoci zmieniają pracodawcę — ale nie w środku bitwy."
+  },
+  {
+    "source": "historical",
+    "faction": "france",
+    "id": "hist_fr_pulk_niemiecki",
+    "name": "Pułk niemiecki",
+    "str": 8,
+    "row": "close",
+    "poolGroup": "france",
+    "ability": "mercenary_fr",
+    "mercenary": true,
+    "armTag": "Najemnik",
+    "subTags": [
+      "najemnik",
+      "piechota"
+    ],
+    "effectIcon": "💰",
+    "factionKey": "france",
+    "desc": "Najemnik (Walka Wręcz): przy teście z bohatera lub Dowódcy przeciwnika nigdy nie ucieka (w najgorszym razie waha się -2 siły). Ucieka tylko przy Panice. Przekupienie działa normalnie.",
+    "flavor": "Pułk niemiecki maszeruje za króla. I za zaległy żołd."
+  },
+  {
+    "source": "historical",
+    "faction": "spain",
+    "id": "hist_es_landsknechci",
+    "name": "Landsknechci cesarscy",
+    "str": 8,
+    "row": "close",
+    "poolGroup": "spain",
+    "ability": "mercenary_es",
+    "mercenary": true,
+    "armTag": "Najemnik",
+    "subTags": [
+      "najemnik",
+      "piechota"
+    ],
+    "effectIcon": "💰",
+    "factionKey": "spain",
+    "desc": "Najemnik (Walka Wręcz): przy morale rzędu Zapał otrzymuje +2 siły (łącznie 10); bonus znika, gdy morale spadnie. Test lojalności, Panika i przekupienie działają normalnie.",
+    "flavor": "Doppelsöldner bierze podwójny żołd i idzie pierwszy. Zawsze."
+  },
+  {
+    "source": "historical",
+    "faction": "ottoman",
+    "id": "hist_os_wolosi_hospodarscy",
+    "name": "Wołosi hospodarscy",
+    "str": 7,
+    "row": "ranged",
+    "poolGroup": "ottoman",
+    "ability": "mercenary_os",
+    "mercenary": true,
+    "armTag": "Najemnik",
+    "subTags": [
+      "najemnik",
+      "jazda"
+    ],
+    "effectIcon": "💰",
+    "factionKey": "ottoman",
+    "desc": "Najemnik (Dystans): gdy ucieka przez Panikę albo przekupienie, właściciel zyskuje +1 Proch (maks. 3; nadwyżka przepada). Test lojalności i przekupienie działają normalnie.",
+    "flavor": "Odjechali. Ale beczki z prochem zostały u nas."
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_kompania_najemna",
+    "name": "Kompania najemna",
+    "str": 7,
+    "row": "agile",
+    "poolGroup": "neutral",
+    "ability": "mercenary_nt",
+    "mercenary": true,
+    "armTag": "Najemnik",
+    "subTags": [
+      "najemnik"
+    ],
+    "effectIcon": "💰",
+    "factionKey": "neutral",
+    "desc": "Najemnik (Walka Wręcz albo Dystans): wybierz rząd przy zagraniu. Test lojalności (maks. raz na rundę) i przekupienie działają normalnie.",
+    "flavor": "Kapitan kompanii pyta tylko o dwie rzeczy: ile i kiedy."
+  },
+  {
+    "source": "historical",
+    "faction": "poland",
+    "id": "hist_pl_zasadzka_las",
+    "name": "Zasadzka w lesie",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "poland",
+    "ability": "hidden_order_pl",
+    "hiddenOrder": true,
+    "armTag": "Ukryty rozkaz",
+    "effectIcon": "📜",
+    "factionKey": "poland",
+    "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 5 obrażeń wybranej wrogiej jednostce (bohaterowi maks. 4). Na terenie Las: 7 obrażeń (bohaterowi maks. 5). Brak legalnego celu: przepada na cmentarz.",
+    "flavor": "Las milczał za długo."
+  },
+  {
+    "source": "historical",
+    "faction": "france",
+    "id": "hist_fr_pajeczyna_richelieu",
+    "name": "Pajęczyna Richelieugo",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "france",
+    "ability": "hidden_order_fr",
+    "hiddenOrder": true,
+    "armTag": "Ukryty rozkaz",
+    "effectIcon": "📜",
+    "factionKey": "france",
+    "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji obniża morale wybranego wrogiego rzędu o 2, a właściciel dobiera 1 kartę.",
+    "flavor": "Kardynał nie wysyłał armii. Wysyłał listy."
+  },
+  {
+    "source": "historical",
+    "faction": "spain",
+    "id": "hist_es_emboscada",
+    "name": "Emboscada",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "spain",
+    "ability": "hidden_order_es",
+    "hiddenOrder": true,
+    "armTag": "Ukryty rozkaz",
+    "effectIcon": "📜",
+    "factionKey": "spain",
+    "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 4 obrażenia wybranej wrogiej jednostce Dystansu albo Oblężenia i obniża morale jej rzędu o 1. Brak takich jednostek: 4 obrażenia dowolnej wrogiej jednostce i morale jej rzędu -1.",
+    "flavor": "Droga była pusta. Za pusta."
+  },
+  {
+    "source": "historical",
+    "faction": "ottoman",
+    "id": "hist_os_rajd_akinci",
+    "name": "Rajd akıncı",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "ottoman",
+    "ability": "hidden_order_os",
+    "hiddenOrder": true,
+    "armTag": "Ukryty rozkaz",
+    "effectIcon": "📜",
+    "factionKey": "ottoman",
+    "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji kradnie przeciwnikowi do 2 Prochu (właściciel zyskuje tyle samo, maks. 3, nadwyżka przepada) i zadaje 3 obrażenia wybranej wrogiej jednostce Oblężenia albo Dystansu (brak celu obrażeń: sama kradzież Prochu działa). Jeśli przeciwnik nie miał Prochu: zamiast tego 5 obrażeń wybranej wrogiej jednostce.",
+    "flavor": "Przyszli po zapasy. Zostawili tylko kurz."
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_falszywy_odwrot",
+    "name": "Fałszywy odwrót",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "neutral",
+    "ability": "hidden_order_nt",
+    "hiddenOrder": true,
+    "armTag": "Ukryty rozkaz",
+    "effectIcon": "📜",
+    "factionKey": "neutral",
+    "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji daje wybranemu własnemu rzędowi +4 do wyniku do końca rundy i morale tego rzędu +1.",
+    "flavor": "Uciekają! …Dlaczego się odwracają?"
+  },
+  {
+    "source": "historical",
+    "faction": "neutral",
+    "id": "hist_nt_zwiad_podsluch",
+    "name": "Zwiad i podsłuch",
+    "str": 0,
+    "row": "special",
+    "special": true,
+    "poolGroup": "neutral",
+    "ability": "hidden_order_counter",
+    "hiddenOrderCounter": true,
+    "armTag": "Kontra",
+    "effectIcon": "👁️",
+    "factionKey": "neutral",
+    "desc": "Kontra (zagrywana jawnie): przeciw Pustemu rozkazowi (blefowi) wysyła go na cmentarz i dobiera 1 kartę; przeciw prawdziwemu rozkazowi podnosi jego licznik o 1, daje +1 Proch (maks. 3) i odkrywa jego tożsamość dla właściciela Zwiadu do końca bitwy; bez zakrytej karty wroga daje +1 Proch (maks. 3) i morale wybranego własnego rzędu +1.",
+    "flavor": "Jeden człowiek w krzakach wart jest kompanii."
+  },
+  {
+    "source": "campaign",
+    "faction": "poland",
+    "id": "camp_pl_zagloba",
+    "name": "Pijany Zagłoba",
+    "str": 4,
+    "row": "close",
+    "ability": "camp_zagloba",
+    "desc": "Karta kampanijna (tylko kampania, za podbój stolicy). Zagłoba stawia wszystkim kolejkę: każda nie-bohaterska jednostka na stole (obie strony) dostaje losowo od -2 do +2 siły. Chaos sprzyja odważnym!",
+    "armTag": "Szlachcic / Jazda",
+    "subTags": [
+      "szlachta",
+      "jazda"
+    ],
+    "factionKey": "poland",
+    "effectIcon": "🍺"
+  },
+  {
+    "source": "campaign",
+    "faction": "france",
+    "id": "camp_fr_zelazna_maska",
+    "name": "Człowiek w żelaznej masce",
+    "str": 3,
+    "row": "ranged",
+    "ability": "camp_iron_mask",
+    "desc": "Karta kampanijna (tylko kampania, za podbój stolicy). Nikt nie wie, kim jest naprawdę: najsilniejsza nie-bohaterska jednostka wroga przechodzi na Twoją stronę stołu.",
+    "armTag": "Tajemnica / Dystans",
+    "subTags": [
+      "szpieg",
+      "dystans"
+    ],
+    "factionKey": "france",
+    "effectIcon": "🎭"
+  },
+  {
+    "source": "campaign",
+    "faction": "spain",
+    "id": "camp_es_szkieletor",
+    "name": "Konkwistador Szkieletor",
+    "str": 6,
+    "row": "close",
+    "ability": "camp_skeleton",
+    "desc": "Karta kampanijna (tylko kampania, za podbój stolicy). Zmora wraca po swoje złoto: każda nie-bohaterska jednostka wroga dostaje 2 obrażenia, a Twoje jednostki +1 siły ze strachu przed nim.",
+    "armTag": "Zmora / Jazda",
+    "subTags": [
+      "zmora",
+      "jazda"
+    ],
+    "factionKey": "spain",
+    "effectIcon": "💀"
+  },
+  {
+    "source": "campaign",
+    "faction": "ottoman",
+    "id": "camp_os_kebab",
+    "name": "Turek z budy z kebabem",
+    "str": 5,
+    "row": "siege",
+    "ability": "camp_kebab",
+    "desc": "Karta kampanijna (tylko kampania, za podbój stolicy). Najlepszy kebab w imperium: leczysz wszystkie obrażenia swoich jednostek, dostają +1 siły i dobierasz 2 karty.",
+    "armTag": "Kucharz / Oblężenie",
+    "subTags": [
+      "kucharz",
+      "oblegzenie"
+    ],
+    "factionKey": "ottoman",
+    "effectIcon": "🌯"
   }
-  ,{
-    "source": "historical", "faction": "poland", "id": "hist_pl_wozy_amunicyjne", "name": "Wozy amunicyjne", "str": 2, "row": "siege", "poolGroup": "poland", "ability": "logistics_pl", "logistics": true, "powderOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "poland", "desc": "Logistyka: przy zagraniu +1 Proch (+1 dodatkowo na Równinie). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Bez wozów husaria jest tylko bardzo szybką piechotą."
-  },
-  {
-    "source": "historical", "faction": "france", "id": "hist_fr_konwoj_prochowy", "name": "Konwój prochowy", "str": 3, "row": "siege", "poolGroup": "france", "ability": "logistics_fr", "logistics": true, "powderOnPlay": 1, "explosionDamage": 1, "armTag": "Logistyka", "factionKey": "france", "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 1 obrażenie Twoim jednostkom w tym rzędzie.", "flavor": "Intendentura królewska: najpierw proch, potem chwała."
-  },
-  {
-    "source": "historical", "faction": "spain", "id": "hist_es_magazyn_antwerpia", "name": "Magazyn w Antwerpii", "str": 2, "row": "siege", "poolGroup": "spain", "ability": "logistics_es", "logistics": true, "powderOnPlay": 2, "explosionDamage": 3, "armTag": "Logistyka", "factionKey": "spain", "desc": "Logistyka: przy zagraniu +2 Prochu, morale własnego Oblężenia -1. Wybuch po zniszczeniu obrażeniami: 3 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Antwerpia ma wszystko. Trzeba tylko zapłacić — i przeprosić resztę armii."
-  },
-  {
-    "source": "historical", "faction": "ottoman", "id": "hist_os_cebeci", "name": "Cebeci", "str": 3, "row": "siege", "poolGroup": "ottoman", "ability": "logistics_os", "logistics": true, "powderOnPlay": 1, "fireOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "ottoman", "desc": "Logistyka: przy zagraniu +1 Proch i +1 Ogień (maks. 3). Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie; Ogień spada do 0.", "flavor": "Cebeci noszą proch i broń janczarów. Bez nich korpus jest tylko paradą."
-  },
-  {
-    "source": "historical", "faction": "neutral", "id": "hist_nt_woz_beczki_prochu", "name": "Wóz z beczkami prochu", "str": 2, "row": "siege", "poolGroup": "neutral", "ability": "logistics_nt", "logistics": true, "powderOnPlay": 1, "explosionDamage": 2, "armTag": "Logistyka", "factionKey": "neutral", "desc": "Logistyka: przy zagraniu +1 Proch. Wybuch po zniszczeniu obrażeniami: 2 obrażenia Twoim jednostkom w tym rzędzie.", "flavor": "Nie strzelać do wozu. Powtarzam: nie strzelać do wozu."
-  },
-  {
-    "source": "historical", "faction": "poland", "id": "hist_pl_jasna_gora", "name": "Jasna Góra", "str": 0, "row": "special", "special": true, "poolGroup": "poland", "ability": "fortification_pl", "fortification": true, "defense": 6, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "poland", "desc": "Umocnienie (Obrona 6): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu: morale Walki Wręcz właściciela +1.", "flavor": "Mur pękł. Ludzie — nie."
-  },
-  {
-    "source": "historical", "faction": "france", "id": "hist_fr_linie_vaubana", "name": "Linie Vaubana", "str": 0, "row": "special", "special": true, "poolGroup": "france", "ability": "fortification_fr", "fortification": true, "defense": 4, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "france", "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Od następnej rundy na starcie każdej rundy odzyskuje 1 Obrony (maks. 4).", "flavor": "Vauban nie budował murów. Budował geometrię, która strzela."
-  },
-  {
-    "source": "historical", "faction": "spain", "id": "hist_es_tercio_szyk", "name": "Tercio w szyku", "str": 0, "row": "special", "special": true, "poolGroup": "spain", "ability": "fortification_es", "fortification": true, "defense": 5, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "spain", "desc": "Umocnienie (Obrona 5): przechwytuje ostrzał, artylerię, wybuchy, efekty dystansowe oraz jako jedyne obrażenia z efektów wręcz w Walkę Wręcz; nie przechwytuje pogody, Pożogi, przejęcia, morale ani Prochu.", "flavor": "Piki w ziemię. Muszkiety na ramię. Czekać."
-  },
-  {
-    "source": "historical", "faction": "ottoman", "id": "hist_os_tabor_janczarski", "name": "Tabor janczarski", "str": 0, "row": "special", "special": true, "poolGroup": "ottoman", "ability": "fortification_os", "fortification": true, "defense": 5, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "ottoman", "desc": "Umocnienie (Obrona 5): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Po zniszczeniu zadaje 2 obrażenia najsilniejszej wrogiej jednostce Walki Wręcz.", "flavor": "Wozy płoną. Janczarzy strzelają dalej."
-  },
-  {
-    "source": "historical", "faction": "neutral", "id": "hist_nt_tabor_wojenny", "name": "Tabor wojenny", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "fortification_nt", "fortification": true, "defense": 4, "powderOnPlay": 1, "armTag": "Umocnienie", "effectIcon": "🛡️", "factionKey": "neutral", "desc": "Umocnienie (Obrona 4): przechwytuje obrażenia od ostrzału, artylerii, wybuchów i efektów dystansowych; nie przechwytuje pogody, Pożogi, przejęcia, morale, Prochu ani efektów wręcz. Przy zagraniu +1 Proch (maks. 3).", "flavor": "Łańcuch, wozy w krąg i cisza przed szarżą."
-  },
-  {
-    "source": "historical", "faction": "poland", "id": "hist_pl_szkoci_koronne", "name": "Szkoci w służbie koronnej", "str": 7, "row": "close", "poolGroup": "poland", "ability": "mercenary_pl", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "poland", "desc": "Najemnik (Walka Wręcz): testuje lojalność tylko przy Panice lub zagraniu bohatera/Dowódcy przeciwnika. Chwiejne go nie rusza i wahanie go nie dotyczy — albo stoi, albo ucieka. Przekupienie działa normalnie.", "flavor": "Szkoci nie uciekają. Szkoci zmieniają pracodawcę — ale nie w środku bitwy."
-  },
-  {
-    "source": "historical", "faction": "france", "id": "hist_fr_pulk_niemiecki", "name": "Pułk niemiecki", "str": 8, "row": "close", "poolGroup": "france", "ability": "mercenary_fr", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "france", "desc": "Najemnik (Walka Wręcz): przy teście z bohatera lub Dowódcy przeciwnika nigdy nie ucieka (w najgorszym razie waha się -2 siły). Ucieka tylko przy Panice. Przekupienie działa normalnie.", "flavor": "Pułk niemiecki maszeruje za króla. I za zaległy żołd."
-  },
-  {
-    "source": "historical", "faction": "spain", "id": "hist_es_landsknechci", "name": "Landsknechci cesarscy", "str": 8, "row": "close", "poolGroup": "spain", "ability": "mercenary_es", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "piechota"], "effectIcon": "💰", "factionKey": "spain", "desc": "Najemnik (Walka Wręcz): przy morale rzędu Zapał otrzymuje +2 siły (łącznie 10); bonus znika, gdy morale spadnie. Test lojalności, Panika i przekupienie działają normalnie.", "flavor": "Doppelsöldner bierze podwójny żołd i idzie pierwszy. Zawsze."
-  },
-  {
-    "source": "historical", "faction": "ottoman", "id": "hist_os_wolosi_hospodarscy", "name": "Wołosi hospodarscy", "str": 7, "row": "ranged", "poolGroup": "ottoman", "ability": "mercenary_os", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik", "jazda"], "effectIcon": "💰", "factionKey": "ottoman", "desc": "Najemnik (Dystans): gdy ucieka przez Panikę albo przekupienie, właściciel zyskuje +1 Proch (maks. 3; nadwyżka przepada). Test lojalności i przekupienie działają normalnie.", "flavor": "Odjechali. Ale beczki z prochem zostały u nas."
-  },
-  {
-    "source": "historical", "faction": "neutral", "id": "hist_nt_kompania_najemna", "name": "Kompania najemna", "str": 7, "row": "agile", "poolGroup": "neutral", "ability": "mercenary_nt", "mercenary": true, "armTag": "Najemnik", "subTags": ["najemnik"], "effectIcon": "💰", "factionKey": "neutral", "desc": "Najemnik (Walka Wręcz albo Dystans): wybierz rząd przy zagraniu. Test lojalności (maks. raz na rundę) i przekupienie działają normalnie.", "flavor": "Kapitan kompanii pyta tylko o dwie rzeczy: ile i kiedy."
-  },
-  {
-    "source": "historical", "faction": "poland", "id": "hist_pl_zasadzka_las", "name": "Zasadzka w lesie", "str": 0, "row": "special", "special": true, "poolGroup": "poland", "ability": "hidden_order_pl", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "poland", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 5 obrażeń wybranej wrogiej jednostce (bohaterowi maks. 4). Na terenie Las: 7 obrażeń (bohaterowi maks. 5). Brak legalnego celu: przepada na cmentarz.", "flavor": "Las milczał za długo."
-  },
-  {
-    "source": "historical", "faction": "france", "id": "hist_fr_pajeczyna_richelieu", "name": "Pajęczyna Richelieugo", "str": 0, "row": "special", "special": true, "poolGroup": "france", "ability": "hidden_order_fr", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "france", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji obniża morale wybranego wrogiego rzędu o 2, a właściciel dobiera 1 kartę.", "flavor": "Kardynał nie wysyłał armii. Wysyłał listy."
-  },
-  {
-    "source": "historical", "faction": "spain", "id": "hist_es_emboscada", "name": "Emboscada", "str": 0, "row": "special", "special": true, "poolGroup": "spain", "ability": "hidden_order_es", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "spain", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji zadaje 4 obrażenia wybranej wrogiej jednostce Dystansu albo Oblężenia i obniża morale jej rzędu o 1. Brak takich jednostek: 4 obrażenia dowolnej wrogiej jednostce i morale jej rzędu -1.", "flavor": "Droga była pusta. Za pusta."
-  },
-  {
-    "source": "historical", "faction": "ottoman", "id": "hist_os_rajd_akinci", "name": "Rajd akıncı", "str": 0, "row": "special", "special": true, "poolGroup": "ottoman", "ability": "hidden_order_os", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "ottoman", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji kradnie przeciwnikowi do 2 Prochu (właściciel zyskuje tyle samo, maks. 3, nadwyżka przepada) i zadaje 3 obrażenia wybranej wrogiej jednostce Oblężenia albo Dystansu (brak celu obrażeń: sama kradzież Prochu działa). Jeśli przeciwnik nie miał Prochu: zamiast tego 5 obrażeń wybranej wrogiej jednostce.", "flavor": "Przyszli po zapasy. Zostawili tylko kurz."
-  },
-  {
-    "source": "historical", "faction": "neutral", "id": "hist_nt_falszywy_odwrot", "name": "Fałszywy odwrót", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "hidden_order_nt", "hiddenOrder": true, "armTag": "Ukryty rozkaz", "effectIcon": "📜", "factionKey": "neutral", "desc": "Ukryty rozkaz (licznik 2, Wytrzymałość 3): przy aktywacji daje wybranemu własnemu rzędowi +4 do wyniku do końca rundy i morale tego rzędu +1.", "flavor": "Uciekają! …Dlaczego się odwracają?"
-  },
-  {
-    "source": "historical", "faction": "neutral", "id": "hist_nt_zwiad_podsluch", "name": "Zwiad i podsłuch", "str": 0, "row": "special", "special": true, "poolGroup": "neutral", "ability": "hidden_order_counter", "hiddenOrderCounter": true, "armTag": "Kontra", "effectIcon": "👁️", "factionKey": "neutral", "desc": "Kontra (zagrywana jawnie): przeciw Pustemu rozkazowi (blefowi) wysyła go na cmentarz i dobiera 1 kartę; przeciw prawdziwemu rozkazowi podnosi jego licznik o 1, daje +1 Proch (maks. 3) i odkrywa jego tożsamość dla właściciela Zwiadu do końca bitwy; bez zakrytej karty wroga daje +1 Proch (maks. 3) i morale wybranego własnego rzędu +1.", "flavor": "Jeden człowiek w krzakach wart jest kompanii."
-  }
-] as const;
+];

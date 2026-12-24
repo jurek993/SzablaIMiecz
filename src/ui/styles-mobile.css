@@ -666,3 +666,236 @@
     flex: 0 0 24px;
   }
 }
+
+/* --- Kampania 3D na telefonie: wyższy stół, większe cele dotykowe --- */
+@media (max-width: 699px) {
+  .campaign-active .campaign-map.is-3d {
+    aspect-ratio: 4 / 3;
+  }
+
+  .campaign-map-controls {
+    top: 6px;
+    right: 6px;
+  }
+
+  .campaign-map-controls button {
+    width: 38px;
+    height: 38px;
+    font-size: 15px;
+  }
+
+  .campaign-map-hint {
+    right: 6px;
+    bottom: 27px;
+    max-width: calc(100% - 12px);
+    font-size: 9px;
+    text-align: right;
+  }
+
+  .campaign-region-label {
+    letter-spacing: .1em;
+    opacity: .7;
+  }
+
+  .campaign-map.is-3d .campaign-province {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  .campaign-map.is-3d .campaign-province.is-reachable,
+  .campaign-map.is-3d .campaign-province.has-army {
+    min-height: 24px;
+  }
+}
+
+/* Kampania w poziomie na telefonie: czytelniejsze etykiety i cele dotykowe. */
+@media (orientation: landscape) and (max-width: 999px) {
+  .campaign-active .campaign-province-name {
+    font-size: 13.5px;
+  }
+
+  .campaign-map-controls button {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .campaign-diplomacy-row {
+    flex-wrap: wrap;
+  }
+
+  .campaign-truce-btn {
+    min-height: 36px;
+  }
+}
+
+/* ==========================================================================
+   OTWIERANIE NA SMARTFONIE: menu, konfiguracja kampanii, HUD w poziomie
+   ========================================================================== */
+@media (max-width: 699px) {
+  /* Ekran konfiguracji kampanii mieści się w oknie telefonu:
+     kompaktowy nagłówek, dowódcy w 3 kolumnach, przycisk startu przyklejony. */
+  .campaign-screen.campaign-setup {
+    min-height: 100dvh;
+    padding: 8px;
+  }
+
+  .campaign-setup-form {
+    width: 100%;
+    gap: 8px;
+    margin: 0 auto;
+    padding: 12px;
+  }
+
+  .campaign-setup-form h1 {
+    margin: 0;
+    font-size: 24px;
+  }
+
+  .campaign-setup-form label {
+    gap: 3px;
+    font-size: 13px;
+  }
+
+  .campaign-setup-form select {
+    min-height: 40px;
+    font-size: 15px;
+  }
+
+  .campaign-leader-field {
+    padding: 6px;
+  }
+
+  .campaign-leader-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .campaign-leader-card {
+    padding: 4px;
+    gap: 3px;
+  }
+
+  .campaign-leader-card img {
+    height: 74px;
+  }
+
+  .campaign-leader-card strong {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .campaign-leader-card small {
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+
+  .campaign-setup-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .campaign-setup-form .menu-btn.primary {
+    position: sticky;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    z-index: 5;
+    min-height: 50px;
+    font-size: 16px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .7);
+  }
+
+  /* Menu główne na niskim oknie (przeglądarka w aplikacji): bez przewijania. */
+  .main-menu {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-height: 700px) and (max-width: 699px) {
+  .hero-crest img,
+  .hero-crest svg {
+    max-height: 26dvh;
+    width: auto;
+  }
+
+  .main-menu .menu-btn {
+    min-height: 48px;
+    padding: 10px 14px;
+    font-size: 16px;
+  }
+}
+
+/* Telefon w poziomie: HUD w jednym zwartym rzędzie, mapa dostaje resztę. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .campaign-active .campaign-header {
+    padding: 4px 8px;
+    gap: 8px;
+  }
+
+  .campaign-identity img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .campaign-identity h1 {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .campaign-identity p {
+    display: none;
+  }
+
+  .campaign-hud {
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .campaign-hud::-webkit-scrollbar {
+    display: none;
+  }
+
+  .campaign-hud-chip {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+  }
+
+  .campaign-hud-chip small {
+    font-size: 8px;
+  }
+
+  .campaign-hud-chip strong {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .campaign-header-actions .menu-btn {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 13px;
+  }
+
+  .music-toggle {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Konfiguracja kampanii w poziomie też zwarta. */
+  .campaign-setup-form {
+    margin: 0 auto;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .campaign-setup-form h1 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .campaign-leader-card img {
+    height: 64px;
+  }
+}

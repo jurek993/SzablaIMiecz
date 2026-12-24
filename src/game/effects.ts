@@ -1066,6 +1066,169 @@ const liberumVetoEffect: CardEffectHandler = (context) => {
   return { state: nextState, events };
 };
 
+
+// --- Karty kampanijne (tylko kampania, za podbój stolicy) ---
+
+const zaglobaEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  let rngState = state.rngState;
+  const events: BattleActionResult['events'] = [];
+  const sides = { ...state.sides };
+  for (const sideId of ['player', 'ai'] as const) {
+    const side = sides[sideId];
+    const board = { ...side.board };
+    for (const row of ['close', 'ranged', 'siege'] as const) {
+      board[row] = board[row].map((instance) => {
+        if (cardDefinitions.get(instance.definitionId)?.hero) return instance;
+        const random = nextRandom(rngState);
+        rngState = random.nextState;
+        const delta = Math.floor(random.value * 5) - 2;
+        if (delta !== 0) {
+          events.push({
+            type: 'card-boosted',
+            actor,
+            row,
+            cardUid: instance.uid,
+            delta,
+          });
+        }
+        return { ...instance, bonus: instance.bonus + delta };
+      });
+    }
+    sides[sideId] = { ...side, board };
+  }
+  return { state: { ...state, rngState, sides }, events };
+};
+
+const ironMaskEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  let best: { row: BattleRow; uid: string; score: number } | null = null;
+  for (const row of ['close', 'ranged', 'siege'] as const) {
+    for (const instance of state.sides[opponent].board[row]) {
+      if (cardDefinitions.get(instance.definitionId)?.hero) continue;
+      const score = scoreBattleCard(state, opponent, row, instance);
+      if (!best || score > best.score) best = { row, uid: instance.uid, score };
+    }
+  }
+  if (!best) return { state, events: [] };
+  const stolen = state.sides[opponent].board[best.row].find(
+    (instance) => instance.uid === best.uid,
+  );
+  if (!stolen) return { state, events: [] };
+  const ownSide = state.sides[actor];
+  const opponentSide = state.sides[opponent];
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: {
+          ...ownSide,
+          board: {
+            ...ownSide.board,
+            [best.row]: [...ownSide.board[best.row], { ...stolen }],
+          },
+        },
+        [opponent]: {
+          ...opponentSide,
+          board: {
+            ...opponentSide.board,
+            [best.row]: opponentSide.board[best.row].filter(
+              (instance) => instance.uid !== best.uid,
+            ),
+          },
+        },
+      },
+    },
+    events: [
+      {
+        type: 'card-boosted',
+        actor,
+        row: best.row,
+        cardUid: best.uid,
+        delta: 0,
+      },
+    ],
+  };
+};
+
+const skeletonEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
+  let nextState = state;
+  const events: BattleActionResult['events'] = [];
+  for (const row of ['close', 'ranged', 'siege'] as const) {
+    const targets = nextState.sides[opponent].board[row].filter(
+      (instance) => !cardDefinitions.get(instance.definitionId)?.hero,
+    );
+    if (targets.length === 0) continue;
+    const result = context.dealRowDamage(
+      nextState,
+      opponent,
+      row,
+      targets.map((target) => target.uid),
+      2,
+      { source: 'melee' },
+    );
+    nextState = result.state;
+    events.push(...result.events);
+  }
+  const ownSide = nextState.sides[actor];
+  const board = { ...ownSide.board };
+  for (const row of ['close', 'ranged', 'siege'] as const) {
+    board[row] = board[row].map((instance) =>
+      cardDefinitions.get(instance.definitionId)?.hero
+        ? instance
+        : { ...instance, bonus: instance.bonus + 1 },
+    );
+  }
+  nextState = {
+    ...nextState,
+    sides: { ...nextState.sides, [actor]: { ...ownSide, board } },
+  };
+  return { state: nextState, events };
+};
+
+const campaignKebabEffect: CardEffectHandler = (context) => {
+  const { state, actor } = context;
+  const side = state.sides[actor];
+  const deck = [...side.deck];
+  const drawn: CardInstance[] = [];
+  while (drawn.length < 2 && deck.length > 0) {
+    const card = deck.pop();
+    if (card) drawn.push(card);
+  }
+  const board = { ...side.board };
+  for (const row of ['close', 'ranged', 'siege'] as const) {
+    board[row] = board[row].map((instance) =>
+      cardDefinitions.get(instance.definitionId)?.hero
+        ? instance
+        : { ...instance, damage: 0, bonus: instance.bonus + 1 },
+    );
+  }
+  return {
+    state: {
+      ...state,
+      sides: {
+        ...state.sides,
+        [actor]: { ...side, board, deck, hand: [...side.hand, ...drawn] },
+      },
+    },
+    events:
+      drawn.length > 0
+        ? [
+            {
+              type: 'cards-drawn' as const,
+              actor,
+              count: drawn.length,
+              cardUids: drawn.map((card) => card.uid),
+            },
+          ]
+        : [],
+  };
+};
+
 const typhusEffect: CardEffectHandler = (context) => {
   const { state, actor, row } = context;
   const opponent: PlayerId = actor === 'player' ? 'ai' : 'player';
@@ -2263,6 +2426,10 @@ const cardEffectHandlers = new Map<string, CardEffectHandler>([
   ['sp_gemuse_kebab', kebabEffect],
   ['sp_liberum_veto', liberumVetoEffect],
   ['hist_tyfus', typhusEffect],
+  ['camp_zagloba', zaglobaEffect],
+  ['camp_iron_mask', ironMaskEffect],
+  ['camp_skeleton', skeletonEffect],
+  ['camp_kebab', campaignKebabEffect],
   ['hist_kontrmarsz', countermarchEffect],
   ['spy', spyEffect],
   ['medic', medicEffect],

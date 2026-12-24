@@ -13,7 +13,7 @@ import {
 describe('faction, commander, and terrain definitions', () => {
   it('contains all validated factions, commanders, and terrains', () => {
     expect(FACTION_DEFINITIONS).toHaveLength(5);
-    expect(COMMANDER_DEFINITIONS).toHaveLength(13);
+    expect(COMMANDER_DEFINITIONS).toHaveLength(17);
     expect(TERRAIN_DEFINITIONS).toHaveLength(5);
     expect(FactionDefinitionsSchema.parse(FACTION_DEFINITIONS)).toEqual(
       FACTION_DEFINITIONS,

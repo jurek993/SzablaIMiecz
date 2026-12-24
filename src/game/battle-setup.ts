@@ -15,6 +15,7 @@ import {
 } from './campaign';
 
 const DECK_SIZE = 20;
+const MAX_DECK_SIZE = 26;
 const MIN_DECK_SIZE = 10;
 const TERRAIN_ORDER = ['plain', 'fortress', 'port', 'river', 'forest'] as const;
 const SPECIAL_CARD_IDS = [
@@ -91,6 +92,11 @@ export interface StandardBattleOptions {
   playerDeckSize?: number;
   aiDeckSize?: number;
   playerHistoricalSwaps?: HistoricalCardSwaps;
+  playerExtraCards?: readonly string[];
+  aiExtraCards?: readonly string[];
+  /** Kara/bonus siły kart z plag i cudów regionalnych. */
+  playerPowerDelta?: number;
+  aiPowerDelta?: number;
   playerNoHeroes?: boolean;
   aiNoHeroes?: boolean;
   recon?: boolean;
@@ -133,6 +139,18 @@ export function createCampaignBattleOptions(
       ? battle.defenderDeckSize
       : battle.attackerDeckSize,
     playerHistoricalSwaps: historicalSwaps,
+    playerExtraCards: playerIsAttacker
+      ? (battle.attackerExtraCards ?? [])
+      : (battle.defenderExtraCards ?? []),
+    aiExtraCards: playerIsAttacker
+      ? (battle.defenderExtraCards ?? [])
+      : (battle.attackerExtraCards ?? []),
+    playerPowerDelta: playerIsAttacker
+      ? (battle.attackerPowerDelta ?? 0)
+      : (battle.defenderPowerDelta ?? 0),
+    aiPowerDelta: playerIsAttacker
+      ? (battle.defenderPowerDelta ?? 0)
+      : (battle.attackerPowerDelta ?? 0),
     ...(playerIsAttacker
       ? { aiNoHeroes: !battle.defenderHasArmy }
       : { playerNoHeroes: !battle.defenderHasArmy }),
@@ -162,15 +180,16 @@ function validateDeckSize(deckSize: number): void {
   if (
     !Number.isInteger(deckSize) ||
     deckSize < MIN_DECK_SIZE ||
-    deckSize > DECK_SIZE
+    deckSize > MAX_DECK_SIZE
   ) {
     throw new RangeError(
-      `Battle deck size must be an integer from ${MIN_DECK_SIZE} to ${DECK_SIZE}`,
+      `Battle deck size must be an integer from ${MIN_DECK_SIZE} to ${MAX_DECK_SIZE}`,
     );
   }
 }
 
 function openingHandSize(deckSize: number): number {
+  if (deckSize >= 24) return 11;
   if (deckSize >= 20) return 10;
   if (deckSize >= 18) return 9;
   if (deckSize >= 16) return 8;
@@ -200,6 +219,7 @@ function buildDeck(
   season: BattleSeason | undefined,
   noHeroes: boolean,
   historicalSwaps: HistoricalCardSwaps,
+  extraCardIds: readonly string[] = [],
 ): { cards: CardDefinition[]; nextState: number } {
   const swapLimits = validateHistoricalSwapLimits(factionId, historicalSwaps);
   if (!swapLimits.valid) {
@@ -365,6 +385,11 @@ function buildDeck(
     replaceHistorical(historicalSwaps.faction, factionId, 3);
     replaceHistorical(historicalSwaps.neutral, 'neutral', 2);
   }
+  // Karty dokupione za PW zawsze wchodzą do talii (ponad bazowy skład).
+  for (const cardId of extraCardIds) {
+    const definition = CARD_DEFINITIONS.find((card) => card.id === cardId);
+    if (definition) pool.push(definition);
+  }
   state = shuffleWithSeed(pool, state.nextState);
   return { cards: state.items, nextState: state.nextState };
 }
@@ -378,20 +403,23 @@ function makeSide(
   season: BattleSeason | undefined,
   noHeroes: boolean,
   historicalSwaps: HistoricalCardSwaps,
+  extraCardIds: readonly string[] = [],
+  powerDelta = 0,
 ): { setup: BattleSideSetup; nextState: number } {
   const shuffled = buildDeck(
     factionId,
     seed,
-    deckSize,
+    Math.max(MIN_DECK_SIZE, deckSize - extraCardIds.length),
     season,
     noHeroes,
     historicalSwaps,
+    extraCardIds,
   );
   const instances = shuffled.cards.slice(0, deckSize).map((card, index) => ({
     uid: `${prefix}-${index + 1}`,
     definitionId: card.id,
     damage: 0,
-    bonus: 0,
+    bonus: card.hero ? 0 : powerDelta,
     ...(card.artillery ? { charges: card.charges } : {}),
   }));
   const hand = [];
@@ -475,6 +503,8 @@ export function createStandardBattleState(
     options.season,
     options.playerNoHeroes ?? false,
     options.playerHistoricalSwaps ?? defaultHistoricalSwaps(playerFaction.id, swapVariant),
+    options.playerExtraCards ?? [],
+    options.playerPowerDelta ?? 0,
   );
   rngState = player.nextState;
   const ai = makeSide(
@@ -486,6 +516,8 @@ export function createStandardBattleState(
     options.season,
     options.aiNoHeroes ?? false,
     defaultHistoricalSwaps(aiFaction.id, swapVariant),
+    options.aiExtraCards ?? [],
+    options.aiPowerDelta ?? 0,
   );
   rngState = ai.nextState;
 

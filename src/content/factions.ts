@@ -6,6 +6,7 @@ export const CommanderDefinitionSchema = z
     id: z.string().min(1),
     name: z.string().min(1),
     desc: z.string().min(1),
+    art: z.string().min(1).optional(),
   })
   .strict();
 
@@ -58,7 +59,7 @@ export const FactionDefinitionsSchema = z
 
 export const CommanderDefinitionsSchema = z
   .array(CommanderDefinitionSchema)
-  .length(13)
+  .length(17)
   .superRefine((commanders, context) => {
     const seenIds = new Set<string>();
 

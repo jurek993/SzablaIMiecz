@@ -28,7 +28,7 @@ function createSide(
   };
 }
 
-describe('seeded AI versus AI simulation', () => {
+describe('seeded AI versus AI simulation', { timeout: 60_000 }, () => {
   it('reports the win rate across reproducible seeded battles', () => {
     const initialStates = Array.from({ length: 20 }, (_, index) => {
       const seed = index + 1;

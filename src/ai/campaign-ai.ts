@@ -4,6 +4,8 @@ import {
 } from '../content/campaign';
 import {
   advanceCampaignTurn,
+  campaignMoveCost,
+  hasCampaignTruce,
   moveCampaignArmyForFaction,
   repositionCampaignArmyForFaction,
   resolveCampaignBattle,
@@ -132,7 +134,7 @@ function movement(
   };
 }
 
-export function runCampaignAiArmyTurn(
+function runCampaignAiArmyStep(
   initialState: CampaignState,
   factionId: CampaignFactionId,
   armyId: string,
@@ -145,12 +147,12 @@ export function runCampaignAiArmyTurn(
     (candidate) => candidate.id === armyId,
   );
   if (!army) throw new RangeError(`Unknown ${factionId} campaign army: ${armyId}`);
-  if (army.movedThisTurn) {
+  if (army.movementPointsLeft <= 0) {
     throw new RangeError(`Campaign army has already moved this year: ${armyId}`);
   }
 
   let state = initialState;
-  if (army.deckSize <= 14) {
+  if (army.deckSize <= 11) {
     const rest = randomValue(state);
     state = rest.state;
     if (rest.value < 0.42) {
@@ -171,7 +173,14 @@ export function runCampaignAiArmyTurn(
 
   const adjacent = adjacency.get(army.provinceId) ?? [];
   let candidates = adjacent.filter(
-    (provinceId) => state.ownership[provinceId] !== factionId,
+    (provinceId) =>
+      campaignMoveCost(provinceId) <= army.movementPointsLeft &&
+      state.ownership[provinceId] !== factionId &&
+      // Rozejm z graczem: AI nie atakuje jego prowincji.
+      !(
+        state.ownership[provinceId] === state.playerFactionId &&
+        hasCampaignTruce(state, factionId)
+      ),
   );
   if (candidates.length === 0) {
     const frontLine = CAMPAIGN_PROVINCES.filter(
@@ -213,7 +222,9 @@ export function runCampaignAiArmyTurn(
     state = patrol.state;
     if (patrol.value < 0.35) {
       const friendly = adjacent.filter(
-        (provinceId) => state.ownership[provinceId] === factionId,
+        (provinceId) =>
+          state.ownership[provinceId] === factionId &&
+          campaignMoveCost(provinceId) <= army.movementPointsLeft,
       );
       if (friendly.length > 0) {
         const selection = randomValue(state);
@@ -297,7 +308,7 @@ export function runCampaignAiArmyTurn(
   const attackerStrength =
     (ownedProvinceCount(state, factionId) + 3) *
     (factionId === 'barbarian' ? 0.8 : 1) *
-    (result.battle.attackerDeckSize / 20);
+    ((result.battle.attackerDeckSize + (result.battle.attackerPowerDelta ?? 0) * 3) / 20);
   const defenderArmy = state.armies[result.battle.defenderFactionId].find(
     (candidate) =>
       candidate.provinceId === result.battle.targetProvinceId,
@@ -306,7 +317,7 @@ export function runCampaignAiArmyTurn(
     (ownedProvinceCount(state, result.battle.defenderFactionId) + 2) *
     (result.battle.defenderFactionId === 'barbarian' ? 0.8 : 1) *
     1.1 *
-    ((defenderArmy?.deckSize ?? 18) / 20);
+    (((defenderArmy?.deckSize ?? 18) + (result.battle.defenderPowerDelta ?? 0) * 3) / 20);
   const battleRoll = randomValue(state);
   state = battleRoll.state;
   if (
@@ -326,6 +337,35 @@ export function runCampaignAiArmyTurn(
           : 'repelled',
     },
   };
+}
+
+/** Armia AI wykorzystuje punkty ruchu: po marszu po nizinach idzie dalej. */
+export function runCampaignAiArmyTurn(
+  initialState: CampaignState,
+  factionId: CampaignFactionId,
+  armyId: string,
+): CampaignAiArmyTurn {
+  let result = runCampaignAiArmyStep(initialState, factionId, armyId);
+  while (
+    !result.battle &&
+    result.movement &&
+    (result.movement.outcome === 'march' ||
+      result.movement.outcome === 'patrol') &&
+    !result.state.isOver
+  ) {
+    const army = result.state.armies[factionId].find(
+      (candidate) => candidate.id === armyId,
+    );
+    if (!army || army.movementPointsLeft <= 0) break;
+    const next = runCampaignAiArmyStep(result.state, factionId, armyId);
+    if (!next.movement && !next.battle) break;
+    result = {
+      state: next.state,
+      battle: next.battle,
+      movement: next.movement ?? result.movement,
+    };
+  }
+  return result;
 }
 
 export function createCampaignAiTurn(
@@ -359,7 +399,8 @@ export function advanceCampaignAiTurnStep(
     if (!current) break;
     if (
       !state.armies[current.factionId].some(
-        (army) => army.id === current.armyId,
+        (army) =>
+          army.id === current.armyId && army.movementPointsLeft > 0,
       )
     ) {
       continue;

@@ -353,13 +353,13 @@ function createMockBattleDom() {
 }
 
 describe('commander ability animation profiles', () => {
-  it('defines a distinct, non-fallback profile for all 13 commander IDs in FACTION_DEFINITIONS', () => {
+  it('defines a distinct, non-fallback profile for all 17 commander IDs in FACTION_DEFINITIONS', () => {
     const allLeaders = FACTION_DEFINITIONS.flatMap((faction) =>
       faction.leaders.map((leader) => ({ faction, leader })),
     );
-    expect(allLeaders).toHaveLength(13);
-    expect(COMMANDER_DEFINITIONS).toHaveLength(13);
-    expect(Object.keys(LEADER_ANIMATION_PROFILES)).toHaveLength(13);
+    expect(allLeaders).toHaveLength(17);
+    expect(COMMANDER_DEFINITIONS).toHaveLength(17);
+    expect(Object.keys(LEADER_ANIMATION_PROFILES)).toHaveLength(17);
 
     const seenVisualKinds = new Set<string>();
     for (const { faction, leader } of allLeaders) {
@@ -377,8 +377,8 @@ describe('commander ability animation profiles', () => {
       seenVisualKinds.add(profile!.visualKind);
     }
 
-    // Every single one of the 13 commanders has its own unique visualKind
-    expect(seenVisualKinds.size).toBe(13);
+    // Every single one of the 17 commanders has its own unique visualKind
+    expect(seenVisualKinds.size).toBe(17);
     expect(getLeaderAnimationProfile('unknown_leader_id')).toBeUndefined();
   });
 });
@@ -395,7 +395,7 @@ describe('commander ability DOM choreography, fortification interception & reduc
     }
   });
 
-  it('spawns the heraldic banner and unique FX for all 13 commanders and cleans up all temporary DOM <= 900 ms', () => {
+  it('spawns the heraldic banner and unique FX for all 17 commanders and cleans up all temporary DOM <= 900 ms', () => {
     vi.useFakeTimers();
     globalThis.matchMedia = vi.fn().mockReturnValue({ matches: false });
 

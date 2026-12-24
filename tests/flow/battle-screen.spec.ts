@@ -963,6 +963,9 @@ test('renders distinct commander banner and FX without duplicate toasts, horizon
         ...initial.sides,
         player: {
           ...initial.sides.player,
+          // Karta w ręce: bez niej auto-zakończenie rundy (puste ręce obu
+          // stron) kasuje panel potwierdzenia dowódcy przed kliknięciem.
+          hand: [{ uid: 'p-h1', definitionId: rangedUnit.id, damage: 0, bonus: 0 }],
           board: {
             ...initial.sides.player.board,
             close: [{ uid: 'p-c1', definitionId: closeUnit.id, damage: 0, bonus: 0 }],

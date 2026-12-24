@@ -1,0 +1,180 @@
+export interface RegionalEventDefinition {
+  readonly id: string;
+  readonly kind: 'plague' | 'wonder';
+  readonly year: number;
+  readonly name: string;
+  readonly provinceIds: readonly string[];
+  readonly durationYears: number;
+  readonly powerDelta: number;
+  readonly note: string;
+}
+
+/**
+ * Historyczne plagi i cuda regionalne XVII wieku.
+ * Plaga: armie w regionie tracą 2 karty z talii, garnizony 1, a karty
+ * walczące w regionie mają karę siły przez czas trwania zarazy.
+ * Cud (rzadszy i słabszy): armie w regionie losują kartę do talii,
+ * właściciele prowincji regionu dostają PW, a karty mają bonus siły.
+ */
+export const REGIONAL_EVENTS: readonly RegionalEventDefinition[] = [
+  {
+    id: 'plague-seville-1651',
+    kind: 'plague',
+    year: 1651,
+    name: 'Wielka zaraza Andaluzji',
+    provinceIds: ['sewi', 'lizb'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'Dżuma lat 1647–1652 spustoszyła Sewillę i południe Półwyspu Iberyjskiego.',
+  },
+  {
+    id: 'plague-warsaw-1652',
+    kind: 'plague',
+    year: 1652,
+    name: 'Zaraza w Warszawie',
+    provinceIds: ['wars', 'gdan'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'W latach 1652–1653 morowe powietrze wyludniło Warszawę i miasta nad Wisłą.',
+  },
+  {
+    id: 'plague-moscow-1654',
+    kind: 'plague',
+    year: 1654,
+    name: 'Dżuma w Moskwie',
+    provinceIds: ['mosk', 'kijo'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'Zaraza lat 1654–1655 zebrała w Moskwie i na ziemiach ruskich straszliwe żniwo.',
+  },
+  {
+    id: 'wonder-jasna-gora-1655',
+    kind: 'wonder',
+    year: 1655,
+    name: 'Cud obrony Jasnej Góry',
+    provinceIds: ['krak', 'wars'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'Obrona klasztoru przed Szwedami w 1655 r. obudziła ducha oporu w całej Rzeczypospolitej.',
+  },
+  {
+    id: 'plague-naples-1656',
+    kind: 'plague',
+    year: 1656,
+    name: 'Dżuma w Neapolu',
+    provinceIds: ['neap', 'rzym'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'W 1656 r. dżuma zdziesiątkowała Neapol i Italię; zginęła niemal połowa mieszkańców miasta.',
+  },
+  {
+    id: 'plague-amsterdam-1663',
+    kind: 'plague',
+    year: 1663,
+    name: 'Dżuma w Amsterdamie',
+    provinceIds: ['amst', 'brux'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'W latach 1663–1664 dżuma nawiedziła Amsterdam i Niderlandy.',
+  },
+  {
+    id: 'plague-london-1665',
+    kind: 'plague',
+    year: 1665,
+    name: 'Wielka zaraza w Londynie',
+    provinceIds: ['lond', 'edyn'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'Wielka zaraza lat 1665–1666 zabiła około stu tysięcy londyńczyków.',
+  },
+  {
+    id: 'plague-murcia-1676',
+    kind: 'plague',
+    year: 1676,
+    name: 'Zaraza w Hiszpanii',
+    provinceIds: ['barc', 'madr'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'W latach 1676–1685 zaraza wracała falami do Murcji, Walencji i innych ziem Hiszpanii.',
+  },
+  {
+    id: 'plague-vienna-1679',
+    kind: 'plague',
+    year: 1679,
+    name: 'Dżuma w Wiedniu',
+    provinceIds: ['wied', 'prag'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'Wielka dżuma wiedeńska 1679 r. pochłonęła dziesiątki tysięcy ofiar.',
+  },
+  {
+    id: 'plague-prague-1680',
+    kind: 'plague',
+    year: 1680,
+    name: 'Zaraza w Pradze',
+    provinceIds: ['prag', 'berl'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'W 1680 r. morowe powietrze przeszło przez Czechy i ziemie niemieckie.',
+  },
+  {
+    id: 'wonder-vienna-1683',
+    kind: 'wonder',
+    year: 1683,
+    name: 'Odsiecz wiedeńska',
+    provinceIds: ['wied', 'krak'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'Szarża husarii pod Wiedniem w 1683 r. złamała oblężenie i odmieniła losy Europy Środkowej.',
+  },
+  {
+    id: 'plague-istanbul-1690',
+    kind: 'plague',
+    year: 1690,
+    name: 'Zaraza w Stambule',
+    provinceIds: ['stam', 'anka'],
+    durationYears: 2,
+    powerDelta: -1,
+    note: 'Stambuł i Anatolia regularnie cierpiały od nawrotów dżumy w końcu XVII wieku.',
+  },
+  {
+    id: 'wonder-pyrenees-1659',
+    kind: 'wonder',
+    year: 1659,
+    name: 'Pokój pirenejski',
+    provinceIds: ['bord', 'barc'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'Traktat pirenejski z 1659 r. zakończył wojnę Francji z Hiszpanią i przyniósł odbudowę pogranicza.',
+  },
+  {
+    id: 'wonder-candia-1669',
+    kind: 'wonder',
+    year: 1669,
+    name: 'Zdobycie Kandii',
+    provinceIds: ['aten', 'stam'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'W 1669 r. Osmanowie po 21 latach oblężenia zdobyli Kretę — triumf podniósł morale imperium.',
+  },
+  {
+    id: 'wonder-nijmegen-1678',
+    kind: 'wonder',
+    year: 1678,
+    name: 'Pokój w Nijmegen',
+    provinceIds: ['amst', 'brux'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'Traktaty z Nijmegen (1678–1679) zakończyły wojnę Francji z Holandią i Hiszpanią.',
+  },
+  {
+    id: 'wonder-ryswick-1697',
+    kind: 'wonder',
+    year: 1697,
+    name: 'Pokój w Ryswick',
+    provinceIds: ['stra', 'brux'],
+    durationYears: 3,
+    powerDelta: 1,
+    note: 'Pokój w Ryswick z 1697 r. zakończył wojnę Francji z Ligą Augsburską.',
+  },
+];
